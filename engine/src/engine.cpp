@@ -68,7 +68,10 @@ double bandSample(int64_t pos) {
 pv_output_profile defaultProfile() {
   pv_output_profile p{};
   p.struct_size = sizeof(pv_output_profile);
-  std::strncpy(p.name, "padrao-split", sizeof(p.name) - 1);
+  // memcpy com o terminador incluído: o MSVC rejeita strncpy (C4996) com /WX.
+  constexpr char kDefaultName[] = "padrao-split";
+  static_assert(sizeof(kDefaultName) <= sizeof(p.name), "nome do perfil padrão não cabe");
+  std::memcpy(p.name, kDefaultName, sizeof(kDefaultName));
   p.channel_for_bus[PV_BUS_CLICK] = 0;
   p.channel_for_bus[PV_BUS_BAND] = 1;
   return p;
