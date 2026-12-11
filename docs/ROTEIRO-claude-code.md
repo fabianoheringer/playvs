@@ -7,7 +7,7 @@ no Windows, dentro da pasta onde você copiou o `playvs`.
 
 - Git e Git LFS (`git lfs install`).
 - CMake 3.22 ou mais novo e Visual Studio 2022 com "Desenvolvimento para desktop com C++".
-- GitHub CLI (`gh auth login`), só se for você quem cria o repositório.
+- GitHub CLI (`gh auth login`), para abrir pull requests pelo terminal (opcional).
 - Driver ASIO da Behringer para a UMC202HD.
 
 ## 2. Primeiro build e testes
@@ -24,13 +24,14 @@ O esperado: 13 testes passando, e o `devices` mostrando o tipo ASIO com a UMC202
 
 ## 3. Repositório no GitHub
 
-Se o repositório ainda não existir e você quiser criar por aqui:
+O repositório é privado: https://github.com/fabianoheringer/playvs
+
+Para trazer para a sua máquina:
 
 ```sh
-git init -b main
-git add .
-git commit -m "Esqueleto do monorepo e spec 0002"
-gh repo create playvs --private --source . --push
+git clone https://github.com/fabianoheringer/playvs
+cd playvs
+git lfs install
 ```
 
 Depois, no GitHub, proteja o `main` (CI verde obrigatório, sem push direto).

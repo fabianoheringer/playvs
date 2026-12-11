@@ -13,6 +13,13 @@ namespace playvs {
 // 64 serve para x86-64; os chips Apple usam 128, e o valor maior não faz mal.
 inline constexpr std::size_t kCacheLine = 128;
 
+// O preenchimento entre head_ e tail_ é proposital (evita falso compartilhamento de linha de cache);
+// o MSVC avisa disso com C4324, que com /WX vira erro.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
+
 template <typename T>
 class SpscQueue {
   static_assert(std::is_trivially_copyable_v<T>, "a fila só guarda tipos copiáveis sem custo");
@@ -67,5 +74,9 @@ class SpscQueue {
   alignas(kCacheLine) std::atomic<std::size_t> head_{0};
   alignas(kCacheLine) std::atomic<std::size_t> tail_{0};
 };
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 }  // namespace playvs
