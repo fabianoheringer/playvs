@@ -1,0 +1,21 @@
+# Build
+/build/
+/out/
+/cmake-build-*/
+CMakeUserPresets.json
+# IDEs
+.vs/
+.vscode/
+.idea/
+*.user
+# macOS / Xcode
+.DS_Store
+xcuserdata/
+DerivedData/
+# Flutter (quando existir)
+app/**/.dart_tool/
+app/**/build/
+# Saídas de teste locais
+/logs/
+/testes/
+*.jsonl

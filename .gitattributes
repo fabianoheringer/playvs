@@ -1,0 +1,16 @@
+# Texto com fim de linha normalizado
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Áudio e binários de teste no Git LFS
+*.wav filter=lfs diff=lfs merge=lfs -text
+*.flac filter=lfs diff=lfs merge=lfs -text
+*.aif filter=lfs diff=lfs merge=lfs -text
+*.aiff filter=lfs diff=lfs merge=lfs -text
+*.playvs filter=lfs diff=lfs merge=lfs -text
+*.f32 filter=lfs diff=lfs merge=lfs -text
+test-assets/** filter=lfs diff=lfs merge=lfs -text
+test-assets/**/*.md text eol=lf -filter -diff -merge
+test-assets/**/*.json text eol=lf -filter -diff -merge

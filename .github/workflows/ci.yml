@@ -1,0 +1,91 @@
+# CI do motor (planejamento: checagens obrigatórias em todo pull request).
+# Compila e testa o núcleo sem JUCE nos três executores, mais o RealtimeSanitizer
+# e o ThreadSanitizer em tarefas próprias. Os stems de teste não vêm do LFS aqui.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows (MSVC)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - name: Configurar
+        run: cmake -S . -B build
+      - name: Compilar
+        run: cmake --build build --config Release --parallel
+      - name: Testar
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  windows-poc:
+    name: Windows (playvs-poc com JUCE e ASIO)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - name: Configurar
+        run: cmake -S . -B build -DPLAYVS_WITH_JUCE=ON -DPLAYVS_BUILD_TESTS=OFF
+      - name: Compilar
+        run: cmake --build build --config Release --parallel
+
+  macos:
+    name: macOS (Apple Clang)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - name: Configurar
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar
+        run: cmake --build build --parallel
+      - name: Testar
+        run: ctest --test-dir build --output-on-failure
+
+  rtsan:
+    name: RealtimeSanitizer (LLVM 20)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - name: Instalar LLVM 20
+        run: brew install llvm@20
+      - name: Configurar
+        run: |
+          LLVM="$(brew --prefix llvm@20)"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DPLAYVS_RTSAN=ON \
+            -DCMAKE_C_COMPILER="$LLVM/bin/clang" -DCMAKE_CXX_COMPILER="$LLVM/bin/clang++"
+      - name: Compilar
+        run: cmake --build build --parallel
+      - name: Testar
+        run: ctest --test-dir build --output-on-failure
+
+  tsan:
+    name: ThreadSanitizer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - name: Configurar
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DPLAYVS_TSAN=ON
+      - name: Compilar
+        run: cmake --build build --parallel
+      - name: Testar
+        run: ctest --test-dir build --output-on-failure
