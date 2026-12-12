@@ -18,6 +18,7 @@ if(PLAYVS_BUILD_TESTS)
 endif()
 
 add_subdirectory(engine)
+add_subdirectory(tools/stem-gen)
 
 if(PLAYVS_WITH_JUCE)
   add_subdirectory(tools/poc-cli)

@@ -10,6 +10,7 @@ add_executable(playvs_engine_tests
   abi_test.cpp
   spsc_queue_test.cpp
   render_offline_test.cpp
+  wav_reader_test.cpp
   c_header_check.c
 )
 target_link_libraries(playvs_engine_tests PRIVATE playvs_engine GTest::gtest_main)

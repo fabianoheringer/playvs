@@ -21,6 +21,7 @@ target_compile_definitions(playvs_poc PRIVATE
 
 target_link_libraries(playvs_poc PRIVATE
   playvs_engine
+  playvs_stemgen
   juce::juce_audio_devices
   juce::juce_recommended_config_flags
   juce::juce_recommended_warning_flags)
