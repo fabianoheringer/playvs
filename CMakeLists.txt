@@ -21,5 +21,13 @@ add_subdirectory(engine)
 add_subdirectory(tools/stem-gen)
 
 if(PLAYVS_WITH_JUCE)
+  # A JUCE entra só pelos módulos de áudio, na camada de dispositivo e no playvs-poc.
+  include(FetchContent)
+  FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 9.0.7
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(JUCE)
+  add_subdirectory(engine/device-juce)
   add_subdirectory(tools/poc-cli)
 endif()
