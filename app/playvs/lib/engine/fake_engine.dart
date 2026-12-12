@@ -1,0 +1,276 @@
+// Motor falso (spec 0004, R13 e testes A3 a A9): imita a ponte sem áudio. Nos testes o tempo
+// anda por advance(); no modo de demonstração, por um relógio de parede.
+import 'dart:async';
+import 'dart:convert';
+
+import 'engine.dart';
+
+class FakeSong {
+  FakeSong(this.frames, {this.title = '', this.stems = const []});
+  final int frames;
+  final String title;
+
+  /// [{id, role, bus}]
+  final List<Map<String, Object>> stems;
+}
+
+class FakeEngine implements Engine {
+  FakeEngine({this.demoReason = '', this.realtime = false});
+
+  @override
+  final String demoReason;
+
+  /// Verdadeiro: o tempo anda sozinho (modo de demonstração).
+  final bool realtime;
+
+  /// Manifesto -> música. Sem entrada, a música tem 3 min e nenhum stem.
+  final Map<String, FakeSong> songs = {};
+
+  /// Pasta -> resposta de scanFolder.
+  final Map<String, List<Map<String, Object>>> folders = {};
+
+  /// Manifestos que falham no set_playlist.
+  final Set<String> badPaths = {};
+
+  /// Comandos recebidos, para os testes conferirem (os de ganho ficam em [gainCalls]).
+  final List<String> calls = [];
+  final List<String> gainCalls = [];
+
+  bool failOpen = false;
+
+  /// Imita a ponte dizendo que a linha do motor está travada.
+  bool stale = false;
+  bool _open = false;
+  String _device = '';
+  int _buffer = 256;
+  List<String> _playlist = const [];
+  int _song = 0;
+  int _position = 0;
+  int _clock = 0;
+  int _transport = Transport.stopped;
+  bool _ended = false;
+  final List<EngineEvent> _events = [];
+  final Map<String, int> counters = {
+    'late_callbacks': 0,
+    'missed_callbacks': 0,
+    'disk_underruns': 0,
+    'loopback_glitches': 0,
+  };
+  final Map<String, double> gains = {};
+  Timer? _timer;
+  DateTime? _lastTick;
+
+  @override
+  bool get isDemo => true;
+
+  int framesOf(int i) => songs[_playlist[i]]?.frames ?? 48000 * 180;
+
+  void _emit(String type, {int value = 0, String detail = ''}) {
+    _events.add(EngineEvent(type,
+        clock: _clock, wallUs: DateTime.now().toUtc().microsecondsSinceEpoch, value: value, detail: detail));
+  }
+
+  /// Injeta um evento (teste A4). Falhas de áudio sobem o contador certo.
+  void inject(String type, {String detail = ''}) {
+    switch (type) {
+      case 'DISK_UNDERRUN':
+        counters['disk_underruns'] = counters['disk_underruns']! + 1;
+      case 'MISSED_CALLBACK':
+        counters['missed_callbacks'] = counters['missed_callbacks']! + 1;
+      case 'LATE_CALLBACK':
+        counters['late_callbacks'] = counters['late_callbacks']! + 1;
+      case 'LOOPBACK_GLITCH':
+        counters['loopback_glitches'] = counters['loopback_glitches']! + 1;
+      case 'DEVICE_LOST':
+        _transport = Transport.stopped;
+    }
+    _emit(type, detail: detail);
+  }
+
+  /// Avança o tempo do aparelho em [frames] amostras.
+  void advance(int frames) {
+    if (!_open) return;
+    _clock += frames;
+    if (_transport != Transport.playing) return;
+    var left = frames;
+    while (left > 0 && _transport == Transport.playing) {
+      final room = framesOf(_song) - _position;
+      if (left < room) {
+        _position += left;
+        left = 0;
+      } else {
+        left -= room;
+        _emit('SONG_ENDED', value: _song);
+        if (_song + 1 < _playlist.length) {
+          _song++;
+          _position = 0;
+          _emit('SONG_STARTED', value: _song);
+        } else {
+          _position = framesOf(_song);
+          _transport = Transport.stopped;
+          _ended = true;
+        }
+      }
+    }
+  }
+
+  void _tick() {
+    final now = DateTime.now();
+    final last = _lastTick ?? now;
+    _lastTick = now;
+    advance((now.difference(last).inMicroseconds * 48000 / 1e6).round());
+  }
+
+  @override
+  Future<DeviceList> devices(int deviceType) async =>
+      DeviceList(deviceType == DeviceType.asio ? ['Demonstração (sem áudio)'] : const [], 0);
+
+  @override
+  Future<EngineResult> open({
+    required int deviceType,
+    required String deviceName,
+    required int bufferFrames,
+    int loopbackInput = -1,
+    String logPath = '',
+  }) async {
+    calls.add('open:$deviceType:$bufferFrames');
+    if (failOpen) return EngineResult.error('PV_ERR_DEVICE', 'aparelho não encontrado: $deviceName');
+    _open = true;
+    _device = deviceName.isEmpty ? 'Demonstração (sem áudio)' : deviceName;
+    _buffer = bufferFrames;
+    _emit('DEVICE_OPENED');
+    if (realtime) {
+      _lastTick = DateTime.now();
+      _timer = Timer.periodic(const Duration(milliseconds: 20), (_) => _tick());
+    }
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> close() async {
+    calls.add('close');
+    _timer?.cancel();
+    _timer = null;
+    _open = false;
+    _transport = Transport.stopped;
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> setPlaylist(List<String> manifestPaths) async {
+    calls.add('set_playlist:${manifestPaths.join('|')}');
+    if (!_open) return EngineResult.error('PV_ERR_STATE', 'aparelho fechado');
+    if (_transport != Transport.stopped) return EngineResult.error('PV_ERR_STATE', 'tocando');
+    for (final p in manifestPaths) {
+      if (badPaths.contains(p)) {
+        _emit('ERROR', detail: 'arquivo ausente: $p');
+        return EngineResult.error('PV_ERR_IO', 'arquivo ausente: $p');
+      }
+    }
+    _playlist = List.of(manifestPaths);
+    _song = 0;
+    _position = 0;
+    _ended = false;
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> setOutputProfile(String name, int clickChannel, int bandChannel, double clickDb, double bandDb) async {
+    calls.add('profile:$name:$clickChannel:$bandChannel');
+    return _open ? EngineResult.ok() : EngineResult.error('PV_ERR_STATE', 'aparelho fechado');
+  }
+
+  @override
+  Future<EngineResult> play() async {
+    calls.add('play');
+    if (!_open) return EngineResult.error('PV_ERR_STATE', 'aparelho fechado');
+    if (_playlist.isEmpty || _ended) return EngineResult.error('PV_ERR_STATE', 'sem lista');
+    if (_transport == Transport.stopped) {
+      _transport = Transport.playing;
+      _emit('SONG_STARTED', value: _song);
+    }
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> stop() async {
+    calls.add('stop');
+    _transport = Transport.stopped;
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> nextSong() async {
+    calls.add('next_song');
+    if (_playlist.isEmpty) return EngineResult.error('PV_ERR_STATE', 'sem lista');
+    if (_song + 1 < _playlist.length) {
+      _emit('SONG_ENDED', value: _song);
+      _song++;
+      _position = 0;
+      if (_transport == Transport.playing) _emit('SONG_STARTED', value: _song);
+    }
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> setStemGain(String stemId, double gainDb) async {
+    gainCalls.add('$stemId:${gainDb.toStringAsFixed(1)}');
+    gains[stemId] = gainDb;
+    return EngineResult.ok();
+  }
+
+  @override
+  EngineStatus readStatus() {
+    if (!_open) return EngineStatus.closed;
+    return EngineStatus.parse(jsonEncode({'open': true, 'device': _device, 'stale': stale, 'stats': {
+      'sample_rate': 48000,
+      'buffer_frames': _buffer,
+      'output_channels': 2,
+      'input_channels': 0,
+      'transport': _transport,
+      'song_index': _song,
+      'clock_sample': _clock,
+      'song_position_sample': _position,
+      'callbacks': _clock ~/ _buffer,
+      ...counters,
+      'driver_xruns': 0,
+      'roundtrip_frames_measured': -1,
+      'cpu_p99_10s': 0.02,
+      'cpu_peak_total': 0.03,
+      'private_bytes': 26 * 1024 * 1024,
+    }}));
+  }
+
+  @override
+  List<EngineEvent> pollEvents() {
+    final out = List.of(_events);
+    _events.clear();
+    return out;
+  }
+
+  @override
+  Future<EngineResult> songInfo(String manifestPath) async {
+    final s = songs[manifestPath];
+    if (s == null) return EngineResult.error('PV_ERR_IO', 'sem motor: não consigo ler $manifestPath');
+    return EngineResult.ok({'title': s.title, 'frames': s.frames, 'stems': s.stems});
+  }
+
+  @override
+  Future<EngineResult> scanFolder(String folder) async {
+    final f = folders[folder];
+    if (f == null) return EngineResult.error('NO_ENGINE', 'sem motor: a importação precisa da ponte');
+    return EngineResult.ok({'files': f});
+  }
+
+  @override
+  Future<EngineResult> genStemsStart(String folder, int songs, double minutes) async =>
+      EngineResult.error('NO_ENGINE', 'sem motor: o gerador precisa da ponte');
+
+  @override
+  GenStatus genStemsStatus() => GenStatus(const {'running': false});
+
+  @override
+  Future<void> dispose() async {
+    _timer?.cancel();
+  }
+}

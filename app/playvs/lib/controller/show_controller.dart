@@ -1,0 +1,734 @@
+// O "cérebro" do app (spec 0004, Design): setlist, transporte, mix, faixa de estado e cifras.
+// A tela só chama este controlador; ele fala com o motor pela interface Engine.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+
+import '../engine/engine.dart';
+import '../model/app_data.dart';
+import '../model/chord_chart.dart';
+import '../model/importer.dart';
+import '../model/mix.dart';
+import '../model/store.dart';
+
+enum AlertLevel { info, warning, error }
+
+class StatusAlert {
+  StatusAlert(this.level, this.text) : at = DateTime.now();
+  final AlertLevel level;
+  final String text;
+  final DateTime at;
+}
+
+class ShowController extends ChangeNotifier {
+  ShowController({
+    required this.engine,
+    required this.store,
+    required this.data,
+    this.pollPeriod = const Duration(milliseconds: 250),
+    bool autoPoll = true,
+  }) {
+    if (store.warning != null) alert = StatusAlert(AlertLevel.warning, store.warning!);
+    if (engine.isDemo) {
+      alert = StatusAlert(AlertLevel.warning,
+          'Sem motor: demonstração${engine.demoReason.isEmpty ? '' : ' (${engine.demoReason})'}');
+    }
+    if (autoPoll) _timer = Timer.periodic(pollPeriod, (_) => poll());
+  }
+
+  static const int rate = 48000;
+
+  final Engine engine;
+  final AppStore store;
+  final AppData data;
+  final Duration pollPeriod;
+  Timer? _timer;
+  Timer? _saveTimer;
+
+  // ------------------------------------------------------------ estado do palco
+
+  /// Música escolhida (índice na setlist atual).
+  int selected = 0;
+
+  /// Trecho da setlist que está no motor: começa em [segmentStart] e tem [segmentLength] músicas.
+  int segmentStart = 0;
+  int segmentLength = 0;
+
+  /// O motor tem o trecho que começa em [selected], na posição 0 ou na guardada.
+  bool loaded = false;
+
+  EngineStatus status = EngineStatus.closed;
+  DateTime statusAt = DateTime.now();
+  StatusAlert? alert;
+  bool deviceLost = false;
+  bool busy = false;
+
+  int failures = 0;
+  DateTime? firstFailureAt;
+  String? lastFailure;
+
+  bool _segmentEnded = false;
+  int _songEndedValue = -1;
+  int _lastFailureCount = 0;
+
+  final Map<String, ChordChart?> _charts = {};
+  final Map<String, String> chartErrors = {};
+
+  // Gerador de músicas de teste.
+  GenStatus? genStatus;
+  Timer? _genTimer;
+
+  bool get isOpen => status.open;
+  bool get isPlaying => status.open && status.transport != Transport.stopped;
+  bool get mixLocked => data.mixLocked;
+
+  Setlist? get setlist => data.currentSetlist;
+  List<SetlistEntry> get entries => setlist?.entries ?? const [];
+
+  Song? songAt(int i) => (i >= 0 && i < entries.length) ? data.songs[entries[i].songId] : null;
+
+  /// Música que soa (ou vai soar ao tocar).
+  int get currentIndex {
+    if (loaded && status.open) {
+      final i = segmentStart + status.songIndex;
+      if (i >= 0 && i < entries.length) return i;
+    }
+    return selected.clamp(0, entries.isEmpty ? 0 : entries.length - 1);
+  }
+
+  Song? get currentSong => songAt(currentIndex);
+  SetlistEntry? get currentEntry => currentIndex < entries.length ? entries[currentIndex] : null;
+  int get nextIndex => currentIndex + 1 < entries.length ? currentIndex + 1 : -1;
+
+  /// Posição da música atual em segundos, interpolada entre leituras quando toca.
+  double positionSeconds([DateTime? now]) {
+    if (!status.open || !loaded) return 0;
+    var s = status.songPositionSample / rate;
+    if (status.transport == Transport.playing) {
+      final dt = (now ?? DateTime.now()).difference(statusAt).inMicroseconds / 1e6;
+      s += dt.clamp(0, 0.5);
+    }
+    final song = currentSong;
+    if (song != null && song.frames > 0) s = s.clamp(0, song.seconds);
+    return s;
+  }
+
+  // ------------------------------------------------------------ leitura do motor
+
+  void poll() {
+    final before = status;
+    status = engine.readStatus();
+    statusAt = DateTime.now();
+    for (final e in engine.pollEvents()) {
+      _handleEvent(e);
+    }
+    if (status.open) {
+      final f = status.failures;
+      if (f > _lastFailureCount) {
+        firstFailureAt ??= DateTime.now();
+        failures = f;
+      }
+      _lastFailureCount = f;
+    }
+    if (_resendMixAfterStart) {
+      _resendMixAfterStart = false;
+      final song = currentSong;
+      if (song != null) _sendMix(song);
+    }
+    if (_segmentEnded && status.transport == Transport.stopped) {
+      _segmentEnded = false;
+      final last = segmentStart + segmentLength - 1;
+      loaded = false;
+      if (last + 1 < entries.length) {
+        selectSong(last + 1);
+      } else {
+        selected = last.clamp(0, entries.isEmpty ? 0 : entries.length - 1);
+      }
+    }
+    if (loaded && status.open && status.transport != Transport.stopped) selected = currentIndex;
+    if (before.open && !status.open) loaded = false;
+    if (status.stale && !before.stale) {
+      alert = StatusAlert(AlertLevel.error, 'O motor não responde (driver travado?): o estado na tela está parado');
+    }
+    notifyListeners();
+  }
+
+  void _handleEvent(EngineEvent e) {
+    switch (e.type) {
+      case 'DEVICE_LOST':
+        deviceLost = true;
+        loaded = false;
+        alert = StatusAlert(AlertLevel.error, 'Interface desconectada: reabra em Saídas');
+      case 'SONG_ENDED':
+        _songEndedValue = e.value;
+        if (_songEndedValue >= segmentLength - 1) _segmentEnded = true;
+      case 'SONG_STARTED':
+        _segmentEnded = false;
+        // A música nova começa com a mix do manifesto, que pode ter sido gravado antes de uma
+        // mudança (trecho "seguir"): manda de novo a mix atual dela.
+        _sentGains.clear();
+        _resendMixAfterStart = true;
+      case 'ERROR':
+        alert = StatusAlert(AlertLevel.error, 'Erro: ${e.detail}');
+      case 'BUFFER_SIZE_CHANGED':
+        alert = StatusAlert(AlertLevel.warning, 'O driver mudou o buffer para ${e.value}');
+      case 'SAMPLE_RATE_CHANGED':
+        alert = StatusAlert(AlertLevel.error, 'A taxa mudou para ${e.value} Hz: o motor só toca a 48 kHz');
+      default:
+        if (e.isAudioFailure) {
+          firstFailureAt ??= e.time;
+          final what = switch (e.type) {
+            'DISK_UNDERRUN' => 'disco atrasou${e.detail.isEmpty ? '' : ' (${e.detail})'}',
+            'MISSED_CALLBACK' => 'buffer perdido',
+            'LATE_CALLBACK' => 'processamento atrasado',
+            'LOOPBACK_GLITCH' => 'falha no teste de retorno',
+            'DRIVER_XRUN' => 'o driver avisou falha',
+            _ => e.type,
+          };
+          lastFailure = '$what às ${_hms(e.time)}';
+          alert = StatusAlert(AlertLevel.error, 'Falha de áudio: $lastFailure');
+        }
+    }
+  }
+
+  static String _hms(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
+
+  void resetFailures() {
+    failures = 0;
+    firstFailureAt = null;
+    lastFailure = null;
+    _lastFailureCount = status.failures;
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ aparelho
+
+  Future<EngineResult> openDevice() async {
+    busy = true;
+    notifyListeners();
+    try {
+      return await _openDevice();
+    } catch (e) {
+      alert = StatusAlert(AlertLevel.error, 'A interface não abriu: $e');
+      return EngineResult.error('DART', '$e');
+    } finally {
+      busy = false;
+      poll();
+    }
+  }
+
+  Future<EngineResult> _openDevice() async {
+    final o = data.output;
+    String logPath = '';
+    if (o.writeLog) {
+      final dir = Directory(p.join(store.dir, 'logs'));
+      try {
+        dir.createSync(recursive: true);
+        final t = DateTime.now();
+        final stamp = '${t.year}${_two(t.month)}${_two(t.day)}-${_two(t.hour)}${_two(t.minute)}${_two(t.second)}';
+        logPath = p.join(dir.path, 'show-$stamp.jsonl');
+      } catch (_) {}
+    }
+    final r = await engine.open(
+      deviceType: o.deviceType,
+      deviceName: o.deviceName,
+      bufferFrames: o.bufferFrames,
+      loopbackInput: o.loopbackInput,
+      logPath: logPath,
+    );
+    lastLogPath = r.ok ? logPath : lastLogPath;
+    if (r.ok) {
+      deviceLost = false;
+      loaded = false;
+      _lastFailureCount = 0;
+      await applyOutputProfile();
+      alert = StatusAlert(AlertLevel.info, 'Interface aberta');
+      poll();
+      await _load(selected);
+    } else {
+      alert = StatusAlert(AlertLevel.error, 'A interface não abriu: ${r.error}');
+    }
+    return r;
+  }
+
+  String? lastLogPath;
+
+  static String _two(int v) => v.toString().padLeft(2, '0');
+
+  Future<void> closeDevice() async {
+    busy = true;
+    notifyListeners();
+    try {
+      final r = await engine.close();
+      if (!r.ok) alert = StatusAlert(AlertLevel.error, 'A interface não fechou direito: ${r.error}');
+    } finally {
+      loaded = false;
+      busy = false;
+      poll();
+    }
+  }
+
+  /// Fecha a interface e a ponte (fim do app).
+  Future<void> shutdown() async {
+    _timer?.cancel();
+    if (_saveTimer?.isActive ?? false) {
+      _saveTimer!.cancel();
+      save();
+    }
+    await engine.dispose();
+  }
+
+  Future<EngineResult> applyOutputProfile() async {
+    final o = data.output;
+    return engine.setOutputProfile(o.profileName, o.clickChannel, o.bandChannel, o.clickGainDb, o.bandGainDb);
+  }
+
+  void updateOutput(void Function(OutputSettings o) change) {
+    change(data.output);
+    save();
+    if (status.open) applyOutputProfile();
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ transporte
+
+  /// Trecho que vai para o motor a partir de [i]: [i] e as seguintes enquanto a transição for
+  /// "seguir" (spec 0004, Música atual).
+  List<int> segmentFrom(int i) {
+    final out = <int>[i];
+    var k = i;
+    while (k + 1 < entries.length && entries[k].transition == Transition.follow) {
+      out.add(++k);
+    }
+    return out;
+  }
+
+  /// Escolhe a música [i] com o transporte parado. Tocando, não faz nada.
+  Future<bool> selectSong(int i) async {
+    if (isPlaying || i < 0 || i >= entries.length) return false;
+    selected = i;
+    notifyListeners();
+    return _load(i);
+  }
+
+  Future<bool> _load(int i) async {
+    loaded = false;
+    if (!status.open || entries.isEmpty || i < 0 || i >= entries.length) {
+      notifyListeners();
+      return false;
+    }
+    final seg = segmentFrom(i);
+    final paths = <String>[];
+    for (final k in seg) {
+      final song = songAt(k);
+      if (song == null) {
+        alert = StatusAlert(AlertLevel.error, 'Música ${k + 1} não está na biblioteca');
+        notifyListeners();
+        return false;
+      }
+      try {
+        writeManifest(song);
+      } catch (e) {
+        song.error = 'não consegui gravar o manifesto: $e';
+      }
+      paths.add(song.manifestPath);
+    }
+    final r = await engine.setPlaylist(paths);
+    if (!r.ok) {
+      final bad = songAt(i);
+      bad?.error = r.error;
+      alert = StatusAlert(AlertLevel.error, 'Não deu para carregar "${bad?.title ?? '?'}": ${r.error}');
+      notifyListeners();
+      return false;
+    }
+    for (final k in seg) {
+      songAt(k)?.error = null;
+    }
+    segmentStart = i;
+    segmentLength = seg.length;
+    _segmentEnded = false;
+    loaded = true;
+    poll();
+    return true;
+  }
+
+  Future<void> play() async {
+    if (!status.open) {
+      alert = StatusAlert(AlertLevel.warning, 'Abra a interface em Saídas para tocar');
+      notifyListeners();
+      return;
+    }
+    if (isPlaying) return;
+    if (!loaded && !await _load(selected)) return;
+    final r = await engine.play();
+    if (!r.ok) alert = StatusAlert(AlertLevel.error, 'Não tocou: ${r.error}');
+    poll();
+  }
+
+  Future<void> stop() async {
+    if (!status.open) return;
+    final r = await engine.stop();
+    if (!r.ok) alert = StatusAlert(AlertLevel.error, 'Não parou: ${r.error}');
+    poll();
+  }
+
+  /// Um comando de navegação por vez: duas batidas rápidas no pedal não pulam duas músicas
+  /// com o índice velho.
+  bool _navigating = false;
+
+  Future<void> _nav(Future<void> Function() action) async {
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      await action();
+    } finally {
+      _navigating = false;
+    }
+  }
+
+  Future<void> next() => _nav(_next);
+  Future<void> previous() => _nav(_previous);
+
+  Future<void> _next() async {
+    if (entries.isEmpty) return;
+    if (isPlaying) {
+      final idx = currentIndex;
+      if (idx + 1 < segmentStart + segmentLength) {
+        final r = await engine.nextSong();
+        if (!r.ok) alert = StatusAlert(AlertLevel.error, 'Próxima falhou: ${r.error}');
+        // Espera o motor trocar, para a próxima batida não usar o índice velho.
+        for (var i = 0; i < 40 && r.ok && currentIndex == idx; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          poll();
+        }
+      } else if (idx + 1 < entries.length) {
+        // A próxima não está no motor: para, carrega e toca (corta a atual).
+        final r = await engine.stop();
+        if (!r.ok || !await _waitStopped()) {
+          alert = StatusAlert(AlertLevel.error, 'Não consegui parar para ir à próxima${r.ok ? '' : ': ${r.error}'}');
+          poll();
+          return;
+        }
+        if (await selectSong(idx + 1)) await play();
+      }
+      poll();
+      return;
+    }
+    if (selected + 1 < entries.length) await selectSong(selected + 1);
+  }
+
+  Future<void> _previous() async {
+    if (isPlaying || entries.isEmpty) return;
+    final pos = loaded ? status.songPositionSample : 0;
+    if (pos < 3 * rate && selected > 0) {
+      await selectSong(selected - 1);
+    } else {
+      await selectSong(selected);
+    }
+  }
+
+  Future<bool> _waitStopped() async {
+    for (var i = 0; i < 40; i++) {
+      poll();
+      if (!isPlaying) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    return false;
+  }
+
+  // ------------------------------------------------------------ mix
+
+  void setGain(Song song, String stemId, double db) {
+    if (mixLocked) return;
+    song.mixOf(stemId).gainDb = db.clamp(-60.0, 6.0);
+    _mixChanged(song);
+  }
+
+  void toggleMute(Song song, String stemId) {
+    if (mixLocked) return;
+    final m = song.mixOf(stemId);
+    m.mute = !m.mute;
+    _mixChanged(song);
+  }
+
+  void toggleSolo(Song song, String stemId) {
+    if (mixLocked) return;
+    final m = song.mixOf(stemId);
+    m.solo = !m.solo;
+    _mixChanged(song);
+  }
+
+  /// Mudo rápido do Palco para todos os stems de um papel (click, guide).
+  void toggleRoleMute(Song song, String role) {
+    if (mixLocked) return;
+    final ids = [for (final s in song.stems) if (s.role == role) s.id];
+    if (ids.isEmpty) return;
+    final mute = !ids.every((id) => song.mixOf(id).mute);
+    for (final id in ids) {
+      song.mixOf(id).mute = mute;
+    }
+    _mixChanged(song);
+  }
+
+  bool roleMuted(Song song, String role) {
+    final ids = [for (final s in song.stems) if (s.role == role) s.id];
+    return ids.isNotEmpty && ids.every((id) => song.mixOf(id).mute);
+  }
+
+  void setMixLocked(bool v) {
+    data.mixLocked = v;
+    save();
+    notifyListeners();
+  }
+
+  /// Ganho que o motor já confirmou para cada stem da música atual.
+  final Map<String, double> _sentGains = {};
+  bool _resendMixAfterStart = false;
+
+  void _mixChanged(Song song) {
+    if (loaded && status.open && currentSong?.id == song.id) _sendMix(song);
+    saveSoon();
+    notifyListeners();
+  }
+
+  void _sendMix(Song song) {
+    final gains = effectiveGains(song);
+    for (final e in gains.entries) {
+      final key = '${song.id}/${e.key}';
+      if (_sentGains[key] == e.value) continue;
+      engine.setStemGain(e.key, e.value).then((r) {
+        // Só guarda o que deu certo: se falhou, a próxima mudança manda de novo.
+        if (r.ok) {
+          _sentGains[key] = e.value;
+        } else {
+          _sentGains.remove(key);
+          alert = StatusAlert(AlertLevel.warning, 'Ganho de ${e.key} não aplicado: ${r.error}');
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ setlists e músicas
+
+  Setlist ensureSetlist() {
+    final s = setlist;
+    if (s != null) return s;
+    final fresh = Setlist(id: newId(), name: 'Setlist');
+    data.setlists.add(fresh);
+    data.currentSetlistId = fresh.id;
+    return fresh;
+  }
+
+  void newSetlist(String name) {
+    if (isPlaying) return;
+    final s = Setlist(id: newId(), name: name);
+    data.setlists.add(s);
+    chooseSetlist(s.id);
+  }
+
+  void chooseSetlist(String id) {
+    if (isPlaying) return;
+    data.currentSetlistId = id;
+    selected = 0;
+    loaded = false;
+    save();
+    if (status.open) _load(0);
+    notifyListeners();
+  }
+
+  void renameSetlist(Setlist s, String name) {
+    s.name = name;
+    save();
+    notifyListeners();
+  }
+
+  void deleteSetlist(Setlist s) {
+    if (isPlaying) return;
+    data.setlists.remove(s);
+    if (data.currentSetlistId == s.id) data.currentSetlistId = data.setlists.isEmpty ? null : data.setlists.first.id;
+    selected = 0;
+    loaded = false;
+    save();
+    notifyListeners();
+  }
+
+  /// Importa pastas de WAVs e põe as músicas no fim da setlist atual. Devolve os problemas.
+  Future<List<String>> addFolders(List<String> folders) async {
+    final problems = <String>[];
+    final s = ensureSetlist();
+    for (final f in folders) {
+      final existing = data.songs.values.where((x) => p.equals(x.folder, f)).toList();
+      final r = await importFolder(engine, f, id: existing.isEmpty ? null : existing.first.id);
+      problems.addAll(r.problems.map((x) => '${p.basename(f)}: $x'));
+      final song = r.song;
+      if (song == null) continue;
+      if (existing.isNotEmpty) song.mix.addAll(existing.first.mix);
+      data.songs[song.id] = song;
+      _charts.remove(song.id);
+      s.entries.add(SetlistEntry(songId: song.id));
+    }
+    save();
+    if (!isPlaying) {
+      loaded = false;
+      if (status.open) await _load(selected);
+    }
+    notifyListeners();
+    return problems;
+  }
+
+  void removeEntry(int i) {
+    if (isPlaying || i < 0 || i >= entries.length) return;
+    entries.removeAt(i);
+    if (selected >= entries.length) selected = entries.isEmpty ? 0 : entries.length - 1;
+    loaded = false;
+    save();
+    if (status.open && entries.isNotEmpty) _load(selected);
+    notifyListeners();
+  }
+
+  void moveEntry(int from, int to) {
+    if (isPlaying || from == to) return;
+    final e = entries.removeAt(from);
+    entries.insert(to.clamp(0, entries.length), e);
+    selected = to.clamp(0, entries.length - 1);
+    loaded = false;
+    save();
+    if (status.open) _load(selected);
+    notifyListeners();
+  }
+
+  void setTranspose(int i, int semitones) {
+    entries[i].transpose = semitones.clamp(-11, 11);
+    save();
+    notifyListeners();
+  }
+
+  void setTransition(int i, String transition) {
+    if (isPlaying) return;
+    entries[i].transition = transition;
+    loaded = false;
+    save();
+    if (status.open) _load(selected);
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ cifra
+
+  ChordChart? chartFor(Song song) {
+    if (_charts.containsKey(song.id)) return _charts[song.id];
+    ChordChart? chart;
+    chartErrors.remove(song.id);
+    final path = song.chartPath ?? p.join(song.folder, kChartName);
+    final f = File(path);
+    if (f.existsSync()) {
+      try {
+        chart = ChordChart.parse(f.readAsStringSync());
+        song.chartPath = path;
+      } on ChordChartError catch (e) {
+        chartErrors[song.id] = e.toString();
+      } catch (e) {
+        chartErrors[song.id] = 'não consegui ler $path: $e';
+      }
+    }
+    _charts[song.id] = chart;
+    return chart;
+  }
+
+  /// Lê um arquivo de cifra escolhido pelo usuário; devolve o erro, ou nulo se deu certo.
+  String? loadChartText(Song song, String text) {
+    try {
+      final chart = ChordChart.parse(text);
+      return saveChart(song, chart);
+    } on ChordChartError catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Grava a cifra na pasta da música; devolve o erro, ou nulo se deu certo.
+  String? saveChart(Song song, ChordChart chart) {
+    final path = p.join(song.folder, kChartName);
+    try {
+      File(path).writeAsStringSync(chart.write(), flush: true);
+    } catch (e) {
+      return 'não consegui gravar $path: $e';
+    }
+    song.chartPath = path;
+    _charts[song.id] = chart;
+    chartErrors.remove(song.id);
+    save();
+    notifyListeners();
+    return null;
+  }
+
+  /// Transposição do dia em semitons para a música [i].
+  int transposeOf(int i) => i >= 0 && i < entries.length ? entries[i].transpose : 0;
+
+  /// Tom do dia para mostrar (tom da cifra transposto), ou nulo.
+  String? dayKey(int i) {
+    final song = songAt(i);
+    if (song == null) return null;
+    final chart = chartFor(song);
+    if (chart?.key == null) return null;
+    return transposeKey(chart!.key!, transposeOf(i));
+  }
+
+  // ------------------------------------------------------------ gerador de músicas de teste
+
+  Future<String?> generateTestSongs(String folder, int songs, double minutes) async {
+    final r = await engine.genStemsStart(folder, songs, minutes);
+    if (!r.ok) return r.error;
+    genStatus = engine.genStemsStatus();
+    _genTimer?.cancel();
+    _genTimer = Timer.periodic(const Duration(milliseconds: 300), (t) async {
+      genStatus = engine.genStemsStatus();
+      notifyListeners();
+      if (genStatus!.running) return;
+      t.cancel();
+      if (!genStatus!.done) {
+        alert = StatusAlert(AlertLevel.error, 'O gerador falhou: ${genStatus!.error}');
+        notifyListeners();
+        return;
+      }
+      if (isPlaying) return;
+      newSetlist('Músicas de teste');
+      final problems = await addFolders([for (var k = 1; k <= songs; k++) p.join(folder, 'musica-$k')]);
+      alert = problems.isEmpty
+          ? StatusAlert(AlertLevel.info, '$songs músicas de teste prontas')
+          : StatusAlert(AlertLevel.warning, problems.join('; '));
+      genStatus = null;
+      notifyListeners();
+    });
+    notifyListeners();
+    return null;
+  }
+
+  // ------------------------------------------------------------ gravação
+
+  void save() {
+    try {
+      store.save(data);
+    } catch (e) {
+      alert = StatusAlert(AlertLevel.warning, 'Não consegui gravar os ajustes: $e');
+    }
+  }
+
+  void saveSoon() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 500), save);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _genTimer?.cancel();
+    if (_saveTimer?.isActive ?? false) {
+      _saveTimer!.cancel();
+      save();
+    }
+    super.dispose();
+  }
+}

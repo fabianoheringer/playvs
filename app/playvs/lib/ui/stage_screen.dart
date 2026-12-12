@@ -1,0 +1,461 @@
+// Tela Palco (spec 0003, tela 1; spec 0004): setlist à esquerda, música, tempo e cifra no
+// centro, próxima música e mudos rápidos à direita, transporte embaixo. Sem rolagem no centro.
+import 'package:material_ui/material_ui.dart';
+
+import '../controller/show_controller.dart';
+import '../engine/engine.dart';
+import '../model/app_data.dart';
+import '../model/chord_chart.dart';
+import 'theme.dart';
+import 'widgets/chord_strip.dart';
+import 'widgets/hold_button.dart';
+
+String formatTime(double seconds) {
+  final s = seconds.isFinite ? seconds.floor().clamp(0, 359999) : 0;
+  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+class StageScreen extends StatelessWidget {
+  const StageScreen({super.key, required this.c});
+  final ShowController c;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(width: 250, child: _SetlistPanel(c: c)),
+        const SizedBox(width: 10),
+        Expanded(child: _Center(c: c)),
+        const SizedBox(width: 10),
+        SizedBox(width: 240, child: _RightPanel(c: c)),
+      ]),
+    );
+  }
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child, this.padding = const EdgeInsets.all(10)});
+  final Widget child;
+  final EdgeInsets padding;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: PvColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: PvColors.line),
+        ),
+        child: child,
+      );
+}
+
+class _SetlistPanel extends StatelessWidget {
+  const _SetlistPanel({required this.c});
+  final ShowController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = c.entries;
+    final current = c.currentIndex;
+    return _Panel(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+          child: Text(c.setlist?.name ?? 'Sem setlist',
+              style: const TextStyle(fontSize: 15, color: PvColors.textDim, fontWeight: FontWeight.w700)),
+        ),
+        if (entries.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text('Adicione músicas na aba Setlist.', style: TextStyle(color: PvColors.textDim)),
+          ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: entries.length,
+            itemBuilder: (context, i) {
+              final song = c.songAt(i);
+              final isCurrent = i == current;
+              final isNext = i == current + 1;
+              final key = c.dayKey(i);
+              return InkWell(
+                key: Key('stage-song-$i'),
+                onTap: c.isPlaying ? null : () => c.selectSong(i),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 52),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isCurrent ? PvColors.accent.withValues(alpha: 0.16) : null,
+                    border: Border(left: BorderSide(color: isCurrent ? PvColors.accent : Colors.transparent, width: 4)),
+                  ),
+                  child: Row(children: [
+                    SizedBox(
+                        width: 24,
+                        child: Text('${i + 1}', style: const TextStyle(color: PvColors.textDim, fontSize: 14))),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(song?.title ?? '(música sumiu)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w500)),
+                        Text(
+                          [
+                            if (isCurrent) (c.isPlaying ? 'Tocando' : 'Escolhida'),
+                            if (isNext) 'Próxima',
+                            ?key,
+                            if (song != null) formatTime(song.seconds),
+                            if (song?.error != null) 'ERRO',
+                          ].join(' · '),
+                          style: TextStyle(
+                              fontSize: 13, color: song?.error != null ? PvColors.error : PvColors.textDim),
+                        ),
+                      ]),
+                    ),
+                    if (i + 1 < entries.length)
+                      Tooltip(
+                        message: entries[i].transition == Transition.follow ? 'Segue direto' : 'Para no fim',
+                        child: Icon(
+                            entries[i].transition == Transition.follow ? Icons.fast_forward : Icons.stop_circle_outlined,
+                            size: 18,
+                            color: PvColors.textDim),
+                      ),
+                  ]),
+                ),
+              );
+            },
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Center extends StatelessWidget {
+  const _Center({required this.c});
+  final ShowController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final song = c.currentSong;
+    final idx = c.currentIndex;
+    final chart = song == null ? null : c.chartFor(song);
+    final pos = c.positionSeconds();
+    final total = song?.seconds ?? 0;
+    final key = c.dayKey(idx);
+    final transpose = c.transposeOf(idx);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _Panel(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(song?.title ?? 'Nenhuma música',
+                  key: const Key('stage-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(
+                [
+                  if (key != null) 'Tom $key${transpose != 0 ? ' (${transpose > 0 ? '+' : ''}$transpose)' : ''}',
+                  if (chart != null) '${chart.bpm.toStringAsFixed(chart.bpm % 1 == 0 ? 0 : 1)} BPM',
+                  if (chart != null) '${chart.beatsPerBar}/${chart.beatUnit}',
+                  if (song != null && c.chartErrors[song.id] != null) 'cifra com erro',
+                ].join('  ·  '),
+                style: const TextStyle(fontSize: 20, color: PvColors.textDim),
+              ),
+            ]),
+          ),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(formatTime(pos),
+                key: const Key('stage-elapsed'),
+                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
+            Text('−${formatTime(total - pos)}',
+                key: const Key('stage-remaining'),
+                style: const TextStyle(
+                    fontSize: 24, color: PvColors.textDim, fontFeatures: [FontFeature.tabularFigures()])),
+          ]),
+        ]),
+      ),
+      const SizedBox(height: 10),
+      Expanded(
+        child: ChordStrip(
+          chart: chart,
+          positionSeconds: c.positionSeconds,
+          playing: c.status.transport == Transport.playing,
+          transpose: transpose,
+          dayKey: key,
+        ),
+      ),
+      const SizedBox(height: 8),
+      if (chart != null) _LyricAndSections(c: c, chart: chart, pos: pos),
+      const SizedBox(height: 10),
+      _Transport(c: c),
+    ]);
+  }
+}
+
+class _LyricAndSections extends StatelessWidget {
+  const _LyricAndSections({required this.c, required this.chart, required this.pos});
+  final ShowController c;
+  final ChordChart chart;
+  final double pos;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = chart.timeline();
+    final state = ChordStripState.at(chart, t, pos);
+    final totalBeats = t.totalBeats <= 0 ? 1.0 : t.totalBeats;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: 34,
+        child: Text(state.lyric ?? '',
+            key: const Key('stage-lyric'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
+      ),
+      const SizedBox(height: 4),
+      SizedBox(
+        height: 36,
+        child: LayoutBuilder(builder: (context, box) {
+          final w = box.maxWidth;
+          return Stack(children: [
+            for (final s in t.sections)
+              Positioned(
+                left: s.startBeat / totalBeats * w,
+                width: (s.endBeat - s.startBeat) / totalBeats * w,
+                top: 0,
+                bottom: 0,
+                child: Container(
+                  margin: const EdgeInsets.only(right: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(
+                    color: identical(s, state.section) ? PvColors.surfaceHigh : PvColors.surface,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: identical(s, state.section) ? PvColors.accent : PvColors.line),
+                  ),
+                  child: Text(s.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.clip,
+                      style: const TextStyle(fontSize: 13, color: PvColors.textDim)),
+                ),
+              ),
+            Positioned(
+              left: (state.beat / totalBeats).clamp(0.0, 1.0) * w - 1,
+              width: 3,
+              top: 0,
+              bottom: 0,
+              child: const ColoredBox(color: PvColors.text),
+            ),
+          ]);
+        }),
+      ),
+    ]);
+  }
+}
+
+class _Transport extends StatelessWidget {
+  const _Transport({required this.c});
+  final ShowController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final playing = c.isPlaying;
+    final preparing = c.status.transport == Transport.preparing;
+    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      _SquareButton(
+        key: const Key('btn-previous'),
+        icon: Icons.skip_previous,
+        label: 'Anterior',
+        enabled: !playing,
+        onTap: c.previous,
+      ),
+      const SizedBox(width: 12),
+      HoldButton(
+        key: const Key('btn-stop'),
+        semanticLabel: 'Parar (segure 1 s)',
+        width: 130,
+        height: 84,
+        enabled: playing,
+        onHeld: c.stop,
+        child: const FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.stop, size: 34),
+            Text('Segure p/ parar', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
+          ]),
+        ),
+      ),
+      const SizedBox(width: 12),
+      if (!playing)
+        SizedBox(
+          width: 230,
+          height: 88,
+          child: FilledButton(
+            key: const Key('btn-play'),
+            style: FilledButton.styleFrom(
+              backgroundColor: PvColors.accent,
+              foregroundColor: Colors.black,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: c.play,
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.play_arrow, size: 44),
+                SizedBox(width: 6),
+                Text('Tocar', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+        )
+      else
+        HoldButton(
+          key: const Key('btn-play-hold'),
+          semanticLabel: 'Tocando: segure 1 s para parar',
+          width: 230,
+          height: 88,
+          color: PvColors.accent.withValues(alpha: 0.25),
+          onHeld: c.stop,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(preparing ? Icons.hourglass_top : Icons.graphic_eq, size: 36, color: PvColors.accent),
+                const SizedBox(width: 8),
+                Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(preparing ? 'Preparando' : 'Tocando',
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: PvColors.accent)),
+                  const Text('segure para parar', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
+                ]),
+              ]),
+            ),
+          ),
+        ),
+      const SizedBox(width: 12),
+      _SquareButton(
+        key: const Key('btn-next'),
+        icon: Icons.skip_next,
+        label: 'Próxima',
+        enabled: c.nextIndex >= 0,
+        onTap: c.next,
+      ),
+    ]);
+  }
+}
+
+class _SquareButton extends StatelessWidget {
+  const _SquareButton({super.key, required this.icon, required this.label, required this.onTap, this.enabled = true});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool enabled;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 110,
+        height: 84,
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: PvColors.text,
+            side: const BorderSide(color: PvColors.line),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          onPressed: enabled ? onTap : null,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 34),
+              Text(label, style: const TextStyle(fontSize: 13)),
+            ]),
+          ),
+        ),
+      );
+}
+
+class _RightPanel extends StatelessWidget {
+  const _RightPanel({required this.c});
+  final ShowController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final song = c.currentSong;
+    final next = c.nextIndex >= 0 ? c.songAt(c.nextIndex) : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(
+        child: _Panel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Vídeo / letra', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
+            const SizedBox(height: 4),
+            const Text('Reservado (vídeo vem depois)', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
+            const Divider(height: 20),
+            const Text('Próxima música', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
+            const SizedBox(height: 4),
+            Text(next?.title ?? 'Fim da setlist',
+                key: const Key('stage-next-song'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            if (next != null)
+              Text(
+                [
+                  if (c.dayKey(c.nextIndex) != null) 'Tom ${c.dayKey(c.nextIndex)}',
+                  formatTime(next.seconds),
+                  c.entries[c.currentIndex].transition == Transition.follow ? 'entra direto' : 'espera o tocar',
+                ].join(' · '),
+                style: const TextStyle(fontSize: 14, color: PvColors.textDim),
+              ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Text('Mudos rápidos', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
+            const Spacer(),
+            if (c.mixLocked) const Icon(Icons.lock, size: 16, color: PvColors.warning),
+          ]),
+          const SizedBox(height: 8),
+          for (final (role, label) in [('click', 'Click'), ('guide', 'Guia')])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: SizedBox(
+                height: 52,
+                child: _MuteToggle(
+                  key: Key('quick-mute-$role'),
+                  label: label,
+                  muted: song != null && c.roleMuted(song, role),
+                  enabled: song != null && !c.mixLocked && song.stems.any((s) => s.role == role),
+                  onTap: () => c.toggleRoleMute(song!, role),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    ]);
+  }
+}
+
+class _MuteToggle extends StatelessWidget {
+  const _MuteToggle({super.key, required this.label, required this.muted, required this.enabled, required this.onTap});
+  final String label;
+  final bool muted;
+  final bool enabled;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: muted ? PvColors.error.withValues(alpha: 0.2) : null,
+          foregroundColor: muted ? PvColors.error : PvColors.text,
+          side: BorderSide(color: muted ? PvColors.error : PvColors.line),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        onPressed: enabled ? onTap : null,
+        icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
+        label: Text(muted ? '$label mudo' : label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+      );
+}

@@ -10,8 +10,14 @@ option(PLAYVS_BUILD_TESTS "Compila os testes do motor" ON)
 option(PLAYVS_WITH_JUCE "Baixa a JUCE e compila a camada de dispositivo e o playvs-poc" OFF)
 option(PLAYVS_RTSAN "Compila com o RealtimeSanitizer (LLVM 20+)" OFF)
 option(PLAYVS_TSAN "Compila com o ThreadSanitizer" OFF)
+option(PLAYVS_BUILD_BRIDGE "Compila a ponte do app (spec 0004); a DLL só com PLAYVS_WITH_JUCE" ON)
 
 include(cmake/PlayvsWarnings.cmake)
+
+# A ponte do app é uma biblioteca compartilhada que leva o motor dentro.
+if(PLAYVS_BUILD_BRIDGE)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 if(PLAYVS_BUILD_TESTS)
   enable_testing()
@@ -30,4 +36,8 @@ if(PLAYVS_WITH_JUCE)
   FetchContent_MakeAvailable(JUCE)
   add_subdirectory(engine/device-juce)
   add_subdirectory(tools/poc-cli)
+endif()
+
+if(PLAYVS_BUILD_BRIDGE)
+  add_subdirectory(app/native)
 endif()

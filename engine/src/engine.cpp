@@ -1145,7 +1145,8 @@ pv_result pv_engine_set_playlist(pv_engine* engine, const char* const* manifest_
     pv_event ev{};
     ev.struct_size = sizeof(pv_event);
     ev.type = PV_EV_ERROR;
-    ev.clock_sample = engine->clock;
+    // O relógio pertence ao callback, que pode estar rodando: lê o espelho atômico.
+    ev.clock_sample = engine->clockMirror.load(std::memory_order_acquire);
     ev.wall_time_us = nowUtcMicros();
     ev.value = r;
     copyDetail(ev.detail, error);
