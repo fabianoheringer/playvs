@@ -118,10 +118,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           lfs: false
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.50.3
+      # O flutter-action precisa do unzip, que o executor windows-2025 não tem: clone direto.
+      - name: Flutter 3.50.3
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git C:\flutter
+          "C:\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          C:\flutter\bin\flutter.bat config --no-analytics
+          C:\flutter\bin\flutter.bat --version
       - name: Ponte do motor (JUCE e ASIO)
         run: |
           cmake -S . -B build-app -DPLAYVS_WITH_JUCE=ON -DPLAYVS_BUILD_TESTS=OFF
