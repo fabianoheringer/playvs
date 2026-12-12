@@ -40,9 +40,7 @@
 #include "spsc_queue.h"
 
 // Marca o caminho do callback para o RealtimeSanitizer (LLVM 20+). Em outros compiladores some.
-#ifndef PLAYVS_COMMIT
-#define PLAYVS_COMMIT "desconhecido"
-#endif
+#include "playvs_commit.h"  // gerado a cada build (engine/cmake/write_commit.cmake)
 
 #if defined(__clang__) && __clang_major__ >= 20
 #define PV_REALTIME [[clang::nonblocking]]
