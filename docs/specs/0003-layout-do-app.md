@@ -6,7 +6,7 @@ Relacionadas: ADR-001 (stack), ADR-003 (build do iPad), spec 0002 (motor), issue
 sincronizado), documentos "Arquitetura técnica do app de playback de multitracks" e
 "Planejamento de desenvolvimento do app de playback"
 
-Protótipo visual das quatro telas (rascunho, não é código do app):
+Protótipo visual das cinco telas (rascunho, não é código do app):
 https://claude.ai/artifact/LCcBayRchD7rPoHxr1eSBB
 
 ## Objetivo
@@ -21,7 +21,7 @@ ser lida a 1 m de distância, com luz baixa, e não pode atrapalhar o som em nen
 - Código Flutter e a ponte FFI (contrato da ponte é outra spec da fase 3).
 - Tema visual final (cores exatas, ícones, marca). O protótipo usa um tema escuro provisório.
 - Telas de conta, nuvem, loja, equipe e controle remoto por outro aparelho (depois da v1).
-- Edição de seções, cues e mapa de tempo dentro do app (vem pronto no `.playvs`).
+- Edição de cues MIDI e do mapa de tempo dentro do app (vêm prontos no `.playvs`).
 - Vídeo sincronizado: aqui só se reserva o espaço na tela; o comportamento depende da medição e
   da spec própria pedidas na issue #13.
 - Android, Mac e celular (tela pequena).
@@ -64,6 +64,14 @@ estado (aparelho, driver, buffer, taxa, contador de falhas, CPU, disco, pedal e 
    perfil de saída com a matriz bus → saída física e o teste de tom por canal; ajustes do vídeo;
    saúde do show (falhas, CPU, disco, memória) e exportar o log.
 
+5. **Montagem da música:** abre pela Setlist ou pela biblioteca. À esquerda, a estrutura: a
+   sequência das seções (Intro, Verso 1, Refrão...), com o número de compassos e repetições,
+   para arrastar e reordenar. No centro, a seção escolhida como uma grade de compassos, com os
+   acordes de cada compasso (dividido em tempos quando há mais de um acorde) e a linha da letra
+   embaixo, presa ao compasso onde começa. À direita, o upload de cifra e letra, o botão de
+   detecção por IA (desligado, issue #15) e a prévia de como fica no Palco. Seção que repete usa
+   os acordes e a letra da primeira, a não ser que seja editada.
+
 A biblioteca de músicas (importar, analisar LUFS, gerar cache) abre a partir do Setlist e terá
 rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
 
@@ -84,6 +92,7 @@ rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
 | R11 | A tela Palco reserva o painel de vídeo/letra; sem vídeo na música, o painel mostra a próxima música | Desejável |
 | R12 | O app não deixa a tela apagar nem bloquear enquanto o transporte está tocando | Obrigatório |
 | R13 | Faixa de cifra no Palco: acorde atual, próximo e os seguintes, andando com a música; o próximo acorde aparece pelo menos 1 compasso antes de entrar | Obrigatório |
+| R14 | Montagem da música: editar a sequência das seções, os acordes por compasso e tempo e a letra por seção, e carregar cifra e letra por upload | Obrigatório |
 
 ## Design
 
@@ -104,6 +113,11 @@ rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
   tela calcula a posição pelo `song_position_sample` das estatísticas, sem nada novo no callback.
   Com tom do dia diferente do original, a tela transpõe os nomes dos acordes. Guardar os acordes
   no `.playvs` muda o formato: entra na spec do formato v1 (fase 2), com o campo `format`.
+- **Seções, acordes e letra no formato:** hoje o `song.json` da arquitetura tem só `sections`
+  com início e fim em amostras. A montagem pede mais: a sequência (com repetições), os acordes
+  por compasso e tempo e a letra por seção. Isso muda o formato `.playvs` (campo `format`) e
+  entra na spec do formato v1 na fase 2. A tela converte compasso e tempo em amostras pelo mapa
+  de tempo, fora do callback.
 - **Vídeo (reservado):** a prévia fica no painel direito do Palco e a saída vai para uma segunda
   tela (HDMI). O vídeo segue o relógio de amostras do motor, nunca o contrário (issue #13).
 
@@ -131,10 +145,10 @@ rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
 - A4 (R4, R6): teste com motor falso que injeta DEVICE\_LOST, DISK\_UNDERRUN e LOOPBACK\_GLITCH
   durante a música: nenhum diálogo aparece, a faixa de estado muda em até 1 s e o contador mostra
   o horário da primeira falha.
-- A5 (R5): teste de widget: a faixa de estado está presente nas quatro telas.
+- A5 (R5): teste de widget: a faixa de estado está presente em todas as telas.
 - A6 (R7): no aparelho real, travar a linha de interface por 5 s com a música tocando: zero falhas
   no contador e no teste de retorno (critério de pronto da fase 3).
-- A7 (R8): com Wi-Fi desligado, todos os fluxos das quatro telas funcionam.
+- A7 (R8): com Wi-Fi desligado, todos os fluxos de todas as telas funcionam.
 - A8 (R10): teste de integração dispara cada ação do Palco por atalho de teclado e por mensagem
   MIDI simulada.
 - A9 (R12): no iPad e no Windows, tocar 15 min sem tocar na tela: a tela não apaga.
@@ -144,9 +158,13 @@ rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
   amostra do `atSample` com no máximo 1 quadro de atraso (16,7 ms), o próximo acorde aparece pelo
   menos 1 compasso antes, e com tom do dia +2 o acorde D aparece como E.
 
+- A12 (R14): teste de widget: carregar um arquivo de exemplo com 8 seções, mover uma seção,
+  dividir um compasso em dois acordes e editar uma linha de letra; salvar e reabrir mostra
+  tudo igual, e a faixa de cifra do Palco segue a ordem nova.
+
 ## Plano de teste
 
-A1, A2, A3, A4, A5, A8, A10 e A11 rodam no CI (testes de widget e golden do Flutter, motor falso). A6,
+A1, A2, A3, A4, A5, A8, A10, A11 e A12 rodam no CI (testes de widget e golden do Flutter, motor falso). A6,
 A7 e A9 rodam no hardware no fim da fase 3.
 
 ## Riscos e alternativas
