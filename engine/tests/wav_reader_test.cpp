@@ -382,7 +382,10 @@ TEST(WavReaderA16, ArquivoQueEncolheDepoisDeAbertoDaSilencioEPvErrIo) {
   std::vector<float> v(8000, -9.0f);
   uint32_t got = 0;
   EXPECT_EQ(r.read(v.data(), 8000, &got), PV_ERR_IO);
-  EXPECT_EQ(got, 1000u);
+  // O que o sistema já tinha guardado no buffer do arquivo ainda chega (a libc++ e a do MSVC
+  // guardam os primeiros 4 KiB); o contrato é: o que veio do arquivo e silêncio no resto.
+  EXPECT_GE(got, 1000u);
+  EXPECT_LT(got, 8000u);
   for (uint32_t i = 0; i < got; ++i) ASSERT_EQ(v[i], 0.5f) << i;
   for (uint32_t i = got; i < 8000; ++i) ASSERT_EQ(v[i], 0.0f) << i;
   EXPECT_FALSE(r.error().empty());
