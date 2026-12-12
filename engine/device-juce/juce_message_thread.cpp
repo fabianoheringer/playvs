@@ -56,13 +56,20 @@ bool startMessageThread() {
 void stopMessageThread() {
   std::lock_guard<std::mutex> lock(gMu);
   if (!gRunning) return;
+  if (std::this_thread::get_id() == gThread.get_id()) return;  // a própria linha não se espera
   // A parada entra na fila depois das tarefas já postadas.
   juce::MessageManager::callAsync([] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
   if (gThread.joinable()) gThread.join();
   gRunning = false;
 }
 
-void postToMessageThread(std::function<void()> task) { juce::MessageManager::callAsync(std::move(task)); }
+bool postToMessageThread(std::function<void()> task) {
+  {
+    std::lock_guard<std::mutex> lock(gMu);
+    if (!gRunning) return false;
+  }
+  return juce::MessageManager::callAsync(std::move(task));
+}
 
 std::vector<std::string> listDevices(int32_t type, int32_t* defaultIndex) {
   std::vector<std::string> out;

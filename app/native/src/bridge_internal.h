@@ -12,7 +12,8 @@ namespace playvs::bridge {
 class Executor {
  public:
   virtual ~Executor() = default;
-  virtual void post(std::function<void()> task) = 0;
+  // false se a linha já está parando: a tarefa não vai rodar.
+  virtual bool post(std::function<void()> task) = 0;
   // Termina a linha depois das tarefas já postadas; volta só quando ela acabou.
   virtual void shutdown() = 0;
 };
@@ -28,6 +29,9 @@ using DeviceLister = std::vector<std::string> (*)(int32_t type, int32_t* default
 bool start(std::unique_ptr<Executor> executor, DeviceLister lister);
 // Fecha o motor (se aberto), para a leitura do estado e encerra o executor.
 void stop();
+
+// Prazo de uma chamada que espera a linha do cliente (driver travado não prende o app).
+void setCallTimeoutForTests(int milliseconds);
 
 // A1 (spec 0004): quantas chamadas pv_* aconteceram fora da linha do cliente. Deve ser 0.
 uint64_t callsOffClientThread();

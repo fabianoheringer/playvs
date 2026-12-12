@@ -43,12 +43,16 @@ class EngineStatus {
       open: j['open'] == true,
       device: (j['device'] ?? '') as String,
       stats: (j['stats'] as Map<String, dynamic>?) ?? const {},
-    );
+    ).._stale = j['stale'] == true;
   }
   static final closed = EngineStatus(open: false);
 
   final bool open;
   final String device;
+
+  /// A ponte não lê o motor há mais de 1 s: a linha do motor está travada (driver?).
+  bool get stale => _stale;
+  bool _stale = false;
   final Map<String, dynamic> stats;
 
   int _i(String k) => (stats[k] as num?)?.toInt() ?? 0;

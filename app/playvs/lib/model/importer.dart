@@ -59,8 +59,8 @@ void writeManifest(Song song) {
   final f = File(song.manifestPath);
   final tmp = File('${song.manifestPath}.tmp');
   tmp.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(j), flush: true);
-  if (f.existsSync()) f.deleteSync();
-  tmp.renameSync(song.manifestPath);
+  // rename troca o arquivo de uma vez (no Windows, MoveFileEx com substituição).
+  tmp.renameSync(f.path);
 }
 
 Future<ImportResult> importFolder(Engine engine, String folder, {String? id}) async {

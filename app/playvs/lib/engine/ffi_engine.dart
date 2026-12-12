@@ -2,6 +2,7 @@
 // as chamadas que esperam a linha do cliente rodam num isolate de trabalho, nunca no da tela;
 // estado e eventos vêm do cache da ponte, lidos direto.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
@@ -41,12 +42,15 @@ DynamicLibrary _openBridge(String path) {
   return lib;
 }
 
+/// Copia o texto da ponte e libera o ponteiro, mesmo com UTF-8 malformado.
 String _take(DynamicLibrary lib, Pointer<Utf8> p) {
-  final free = lib.lookupFunction<_FreeC, _FreeD>('pvb_free');
   if (p == nullptr) return '{"ok":false,"code":"NULL","error":"a ponte devolveu nulo"}';
-  final s = p.toDartString();
-  free(p);
-  return s;
+  final free = lib.lookupFunction<_FreeC, _FreeD>('pvb_free');
+  try {
+    return utf8.decode(p.cast<Uint8>().asTypedList(p.length), allowMalformed: true);
+  } finally {
+    free(p);
+  }
 }
 
 /// Pedido para o isolate de trabalho.
@@ -106,6 +110,9 @@ void _worker(List<Object> init) {
               lib,
               lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>(
                   'pvb_$op')(s(0)));
+        case 'shutdown':
+          lib.lookupFunction<_VoidC, _VoidD>('pvb_shutdown')();
+          return '{"ok":true}';
         case 'gen_stems_start':
           return _take(
               lib,
@@ -133,6 +140,60 @@ void _worker(List<Object> init) {
   });
 }
 
+/// Um isolate de trabalho com fila própria. Se ele morrer, as chamadas pendentes voltam com erro.
+class _Worker {
+  _Worker(this.path, this.name);
+  final String path;
+  final String name;
+  late final SendPort _to;
+  final ReceivePort _from = ReceivePort();
+  final ReceivePort _exit = ReceivePort();
+  final Map<int, Completer<String>> _pending = {};
+  int _nextId = 1;
+  bool _dead = false;
+  Isolate? _isolate;
+
+  Future<void> start() async {
+    final ready = Completer<SendPort>();
+    _from.listen((msg) {
+      if (msg is SendPort) {
+        ready.complete(msg);
+      } else if (msg is List) {
+        _pending.remove(msg[0] as int)?.complete(msg[1] as String);
+      }
+    });
+    _exit.listen((_) => _failAll('o isolate $name parou'));
+    _isolate = await Isolate.spawn(_worker, [_from.sendPort, path],
+        debugName: name, onExit: _exit.sendPort, onError: _exit.sendPort);
+    _to = await ready.future;
+  }
+
+  void _failAll(String why) {
+    _dead = true;
+    for (final c in _pending.values) {
+      if (!c.isCompleted) c.complete('{"ok":false,"code":"WORKER","error":"$why"}');
+    }
+    _pending.clear();
+  }
+
+  Future<String> call(String op, List<Object> args) {
+    if (_dead) return Future.value('{"ok":false,"code":"WORKER","error":"o isolate $name parou"}');
+    final id = _nextId++;
+    final c = Completer<String>();
+    _pending[id] = c;
+    _to.send(_Request(id, op, args));
+    return c.future;
+  }
+
+  void stop() {
+    if (!_dead) _to.send('fim');
+    _failAll('o app está fechando');
+    _isolate?.kill(priority: Isolate.beforeNextEvent);
+    _from.close();
+    _exit.close();
+  }
+}
+
 class FfiEngine implements Engine {
   FfiEngine._(this._lib, this._path);
 
@@ -149,35 +210,27 @@ class FfiEngine implements Engine {
 
   final DynamicLibrary _lib;
   final String _path;
-  late final SendPort _toWorker;
-  final ReceivePort _fromWorker = ReceivePort();
-  final Map<int, Completer<String>> _pending = {};
-  int _nextId = 1;
-  Isolate? _isolate;
+
+  /// Comandos do motor (esperam a linha do cliente).
+  late final _Worker _engineWorker = _Worker(_path, 'playvs-motor');
+
+  /// Arquivos (pasta, manifesto, gerador): não esperam o motor, não atrasam um parar.
+  late final _Worker _filesWorker = _Worker(_path, 'playvs-arquivos');
+  bool _disposed = false;
 
   late final _stats = _lib.lookupFunction<_StrFn, _StrFn>('pvb_stats_json');
   late final _events = _lib.lookupFunction<_StrFn, _StrFn>('pvb_poll_events_json');
   late final _gen = _lib.lookupFunction<_StrFn, _StrFn>('pvb_gen_stems_status');
 
   Future<void> _startWorker() async {
-    final ready = Completer<SendPort>();
-    _fromWorker.listen((msg) {
-      if (msg is SendPort) {
-        ready.complete(msg);
-      } else if (msg is List) {
-        _pending.remove(msg[0] as int)?.complete(msg[1] as String);
-      }
-    });
-    _isolate = await Isolate.spawn(_worker, [_fromWorker.sendPort, _path], debugName: 'playvs-ponte');
-    _toWorker = await ready.future;
+    await _engineWorker.start();
+    await _filesWorker.start();
   }
 
   Future<EngineResult> _call(String op, [List<Object> args = const []]) async {
-    final id = _nextId++;
-    final c = Completer<String>();
-    _pending[id] = c;
-    _toWorker.send(_Request(id, op, args));
-    return EngineResult.parse(await c.future);
+    const fileOps = {'song_info', 'scan_folder', 'gen_stems_start'};
+    final w = fileOps.contains(op) ? _filesWorker : _engineWorker;
+    return EngineResult.parse(await w.call(op, args));
   }
 
   @override
@@ -235,10 +288,11 @@ class FfiEngine implements Engine {
 
   @override
   Future<void> dispose() async {
-    await close();
-    _toWorker.send('fim');
-    _isolate?.kill(priority: Isolate.beforeNextEvent);
-    _fromWorker.close();
-    _lib.lookupFunction<_VoidC, _VoidD>('pvb_shutdown')();
+    if (_disposed) return;
+    _disposed = true;
+    // Fecha o aparelho e encerra a ponte pelo isolate de trabalho, sem travar a tela.
+    await _engineWorker.call('shutdown', const []);
+    _engineWorker.stop();
+    _filesWorker.stop();
   }
 }

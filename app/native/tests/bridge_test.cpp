@@ -71,6 +71,7 @@ class FakeDevice final : public playvs::Device {
 std::unique_ptr<playvs::Device> makeFake(int32_t) { return std::make_unique<FakeDevice>(); }
 
 std::vector<std::string> fakeList(int32_t type, int32_t* def) {
+  if (type == 99) std::this_thread::sleep_for(1300ms);  // driver travado na linha do cliente
   *def = type == PV_DEVICE_ASIO ? 0 : -1;
   if (type == PV_DEVICE_ASIO) return {"UMC \"ASIO\" Driver", "ASIO4ALL v2"};
   return {};
@@ -246,4 +247,45 @@ TEST(Bridge, GeraMusicaDeTeste) {
   EXPECT_TRUE(ok(info)) << info;
   EXPECT_NE(info.find("\"frames\":96000"), std::string::npos) << info;
   EXPECT_FALSE(ok(take(pvb_gen_stems_start(out.c_str(), 0, 1.0))));
+}
+
+bool validUtf8(const std::string& s) {
+  for (std::size_t i = 0; i < s.size();) {
+    const auto c = static_cast<unsigned char>(s[i]);
+    const std::size_t n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+    if (n == 0 || i + n > s.size()) return false;
+    for (std::size_t k = 1; k < n; ++k)
+      if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) return false;
+    i += n;
+  }
+  return true;
+}
+
+// Revisão do PR #17: o motor corta detail em 127 bytes; a ponte não pode cortar no meio de um
+// caractere (o Dart recusaria o texto e perderia os eventos).
+TEST(Bridge, MotivoComAcentoCortadoSemQuebrarUtf8) {
+  Bridge b;
+  ASSERT_TRUE(ok(take(pvb_open(PV_DEVICE_ASIO, "", 256, -1, ""))));
+  std::string path = "/nao/existe/";
+  for (int i = 0; i < 60; ++i) path += "ção";
+  path += "/m.json";
+  for (int shift = 0; shift < 3; ++shift) {
+    const std::string r = take(pvb_set_playlist((std::string(shift, 'x') + path).c_str()));
+    EXPECT_FALSE(ok(r));
+    EXPECT_TRUE(validUtf8(r)) << r;
+  }
+  EXPECT_TRUE(validUtf8(take(pvb_poll_events_json())));
+}
+
+// Revisão do PR #17: driver travado na linha do cliente não prende quem chama, e o estado
+// avisa que está velho.
+TEST(Bridge, LinhaTravadaDevolvePrazoEsgotado) {
+  Bridge b;
+  playvs::bridge::setCallTimeoutForTests(100);
+  const std::string r = take(pvb_devices_json(99));
+  EXPECT_NE(r.find("TIMEOUT"), std::string::npos) << r;
+  EXPECT_TRUE(waitFor([] { return take(pvb_stats_json()).find("\"stale\":true") != std::string::npos; }, 3s));
+  playvs::bridge::setCallTimeoutForTests(10000);
+  EXPECT_TRUE(waitFor([] { return take(pvb_stats_json()).find("stale") == std::string::npos; }, 3s));
+  EXPECT_TRUE(ok(take(pvb_devices_json(PV_DEVICE_ASIO))));
 }

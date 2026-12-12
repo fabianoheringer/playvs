@@ -108,10 +108,12 @@ void main() {
     // Mix travada: nada muda e nenhum comando sai.
     r.c.setMixLocked(true);
     r.engine.calls.clear();
+    r.engine.gainCalls.clear();
     r.c.setGain(song, 'teclas', -20);
     r.c.toggleRoleMute(song, 'click');
     expect(song.mixOf('teclas').gainDb, 0);
     expect(r.engine.calls, isEmpty);
+    expect(r.engine.gainCalls, isEmpty);
   });
 
   test('mudo rápido do click cala todos os stems de click', () async {
@@ -211,5 +213,39 @@ void main() {
     expect(r.c.dayKey(0), 'G');
     r.c.setTranspose(0, 2);
     expect(r.c.dayKey(0), 'A');
+  });
+
+  test('revisão: duas batidas rápidas em próxima não pulam duas músicas', () async {
+    final r = makeRig(songs: 3, transitions: {0: Transition.follow, 1: Transition.follow});
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    await r.c.play();
+    await Future.wait([r.c.next(), r.c.next()]);
+    expect(r.engine.calls.where((x) => x == 'next_song').length, 1);
+    expect(r.c.currentIndex, 1);
+  });
+
+  test('revisão: a música que entra direto recebe a mix atual dela', () async {
+    final r = makeRig(songs: 2, seconds: 5, transitions: {0: Transition.follow});
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    // Mix da música 2 mudada depois de o trecho ir para o motor.
+    r.c.data.songs['s2']!.mixOf('baixo').mute = true;
+    await r.c.play();
+    r.engine.gainCalls.clear();
+    r.engine.advance(48000 * 6);
+    r.c.poll();
+    await pumpEventQueue();
+    expect(r.c.currentIndex, 1);
+    expect(r.engine.gainCalls, contains('baixo:-120.0'));
+  });
+
+  test('revisão: estado parado da ponte vira aviso', () async {
+    final r = makeRig(songs: 1);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    r.engine.stale = true;
+    r.c.poll();
+    expect(r.c.alert!.text, contains('não responde'));
   });
 }

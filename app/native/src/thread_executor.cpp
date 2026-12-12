@@ -15,13 +15,14 @@ class ThreadExecutor final : public Executor {
   ThreadExecutor() : thread_([this] { run(); }) {}
   ~ThreadExecutor() override { shutdown(); }
 
-  void post(std::function<void()> task) override {
+  bool post(std::function<void()> task) override {
     {
       std::lock_guard<std::mutex> lock(mu_);
-      if (stopping_) return;
+      if (stopping_) return false;
       tasks_.push_back(std::move(task));
     }
     cv_.notify_one();
+    return true;
   }
 
   void shutdown() override {

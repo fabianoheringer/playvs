@@ -49,13 +49,20 @@ struct GenStatus {
 
 struct State {
   ~State() {
-    if (genThread.joinable()) genThread.join();  // gerador ainda gravando no fim do programa
+    // O app deve chamar pvb_shutdown; se não chamou, o processo está saindo: solta as linhas
+    // em vez de abortar no destrutor de std::thread.
+    polling.store(false);
+    if (poller.joinable()) poller.detach();
+    if (genThread.joinable()) genThread.detach();
   }
   std::mutex lifeMu;  // start/stop
-  std::unique_ptr<Executor> executor;
+  std::mutex execMu;  // protege o ponteiro do executor (não a execução das tarefas)
+  std::shared_ptr<Executor> executor;
   DeviceLister lister = nullptr;
   std::atomic<bool> started{false};
   std::thread::id clientThread;
+  std::atomic<int> callTimeoutMs{10000};
+  std::atomic<int64_t> lastPollUs{0};
   std::atomic<uint64_t> offClient{0};
 
   // Só na linha do cliente.
@@ -85,6 +92,29 @@ struct State {
 State& st() {
   static State s;
   return s;
+}
+
+std::shared_ptr<Executor> currentExecutor() {
+  std::lock_guard<std::mutex> lock(st().execMu);
+  return st().executor;
+}
+
+int64_t nowUs() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+// Corta o texto numa fronteira de caractere UTF-8 (o motor corta detail em 127 bytes).
+std::string utf8Safe(const char* text, std::size_t len) {
+  std::size_t end = len;
+  std::size_t i = len;
+  while (i > 0 && (static_cast<unsigned char>(text[i - 1]) & 0xC0) == 0x80) --i;  // bytes de continuação
+  if (i > 0) {
+    const auto lead = static_cast<unsigned char>(text[i - 1]);
+    const std::size_t need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    if (len - (i - 1) < need) end = i - 1;
+  }
+  return std::string(text, end);
 }
 
 // Toda chamada pv_* passa por aqui: confere a linha (A1 da spec 0004).
@@ -146,7 +176,7 @@ std::string eventJson(const pv_event& e) {
   const std::size_t len = strnlen(e.detail, sizeof e.detail);
   return std::string("{\"type\":") + jsonString(eventName(e.type)) + ",\"clock\":" + std::to_string(e.clock_sample) +
          ",\"wall_us\":" + std::to_string(e.wall_time_us) + ",\"value\":" + std::to_string(e.value) +
-         ",\"detail\":" + jsonString(std::string(e.detail, len)) + "}";
+         ",\"detail\":" + jsonString(utf8Safe(e.detail, len)) + "}";
 }
 
 std::string statsJson(const pv_stats& s) {
@@ -208,12 +238,13 @@ void pollOnClient() {
       fresh.push_back(eventJson(ev));
       if (ev.type == PV_EV_ERROR) {
         std::lock_guard<std::mutex> lock(s.cacheMu);
-        s.lastError.assign(ev.detail, strnlen(ev.detail, sizeof ev.detail));
+        s.lastError = utf8Safe(ev.detail, strnlen(ev.detail, sizeof ev.detail));
       }
     }
   }
   std::lock_guard<std::mutex> lock(s.cacheMu);
   s.statsJson = std::move(stats);
+  s.lastPollUs.store(nowUs());
   for (auto& e : fresh) {
     if (s.events.size() >= kMaxCachedEvents) s.events.pop_front();
     s.events.push_back(std::move(e));
@@ -224,10 +255,12 @@ void pollerLoop() {
   State& s = st();
   while (s.polling.load()) {
     if (!s.pollPending.exchange(true)) {
-      s.executor->post([] {
+      const auto ex = currentExecutor();
+      const bool posted = ex != nullptr && ex->post([] {
         pollOnClient();
         st().pollPending.store(false);
       });
+      if (!posted) s.pollPending.store(false);
     }
     std::unique_lock<std::mutex> lock(s.pollMu);
     s.pollCv.wait_for(lock, kPollPeriod, [&s] { return !s.polling.load(); });
@@ -242,8 +275,17 @@ std::string onClientThread(Fn fn) {
   if (std::this_thread::get_id() == s.clientThread) return fn();
   auto task = std::make_shared<std::packaged_task<std::string()>>(std::move(fn));
   std::future<std::string> result = task->get_future();
-  s.executor->post([task] { (*task)(); });
-  return result.get();
+  const auto ex = currentExecutor();
+  if (ex == nullptr || !ex->post([task] { (*task)(); }))
+    return errJson("NOT_STARTED", "a linha do cliente já parou");
+  // Com prazo: um driver travado não prende quem chamou. A tarefa segue na fila e roda depois.
+  if (result.wait_for(std::chrono::milliseconds(s.callTimeoutMs.load())) != std::future_status::ready)
+    return errJson("TIMEOUT", "a linha do motor não respondeu a tempo (driver travado?)");
+  try {
+    return result.get();
+  } catch (const std::exception& e) {
+    return errJson("EXCEPTION", e.what());
+  }
 }
 
 void setKeepAwake(bool on) {
@@ -331,16 +373,20 @@ bool start(std::unique_ptr<Executor> executor, DeviceLister lister) {
   State& s = st();
   std::lock_guard<std::mutex> life(s.lifeMu);
   if (s.started.load() || executor == nullptr) return false;
-  s.executor = std::move(executor);
+  {
+    std::lock_guard<std::mutex> lock(s.execMu);
+    s.executor = std::move(executor);
+  }
   s.lister = lister;
   s.offClient.store(0);
+  s.lastPollUs.store(nowUs());
   {
     std::lock_guard<std::mutex> lock(s.cacheMu);
     s.statsJson = "{\"open\":false}";
     s.events.clear();
   }
   std::promise<std::thread::id> id;
-  s.executor->post([&id] { id.set_value(std::this_thread::get_id()); });
+  currentExecutor()->post([&id] { id.set_value(std::this_thread::get_id()); });
   s.clientThread = id.get_future().get();
   s.started.store(true);
   s.polling.store(true);
@@ -361,13 +407,19 @@ void stop() {
   if (s.poller.joinable()) s.poller.join();
   onClientThread([] { return closeOnClient(); });
   s.started.store(false);
-  s.executor->shutdown();
-  s.executor.reset();
+  std::shared_ptr<Executor> ex;
+  {
+    std::lock_guard<std::mutex> lock(s.execMu);
+    ex = std::move(s.executor);
+  }
+  ex->shutdown();
   // O gerador não tem como cancelar: se ainda estiver gravando, segue até o fim sozinho.
   if (s.genThread.joinable()) s.genThread.detach();
 }
 
 uint64_t callsOffClientThread() { return st().offClient.load(); }
+
+void setCallTimeoutForTests(int milliseconds) { st().callTimeoutMs.store(milliseconds); }
 
 }  // namespace playvs::bridge
 
@@ -520,7 +572,11 @@ char* pvb_keep_awake(int32_t on) {
 char* pvb_stats_json(void) {
   State& s = st();
   std::lock_guard<std::mutex> lock(s.cacheMu);
-  return dup(s.statsJson);
+  // "stale": a linha do cliente não lê o motor há mais de 1 s (driver travado nela).
+  const int64_t last = s.lastPollUs.load();
+  const bool stale = s.started.load() && nowUs() - last > 1000000;
+  if (!stale || s.statsJson.size() < 2) return dup(s.statsJson);
+  return dup(s.statsJson.substr(0, s.statsJson.size() - 1) + ",\"stale\":true}");
 }
 
 char* pvb_poll_events_json(void) {

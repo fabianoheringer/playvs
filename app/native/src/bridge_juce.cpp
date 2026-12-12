@@ -11,7 +11,7 @@ namespace {
 
 class JuceExecutor final : public playvs::bridge::Executor {
  public:
-  void post(std::function<void()> task) override { playvs::juce_device::postToMessageThread(std::move(task)); }
+  bool post(std::function<void()> task) override { return playvs::juce_device::postToMessageThread(std::move(task)); }
   void shutdown() override { playvs::juce_device::stopMessageThread(); }
 };
 

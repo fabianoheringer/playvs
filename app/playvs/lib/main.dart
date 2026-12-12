@@ -1,5 +1,7 @@
 // playvs: app de playback de multitracks ao vivo (spec 0004). Abre a ponte nativa com o motor;
 // sem ela, abre em modo de demonstração com o motor falso (R13).
+import 'dart:ui' show AppExitResponse;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'controller/show_controller.dart';
@@ -20,6 +22,11 @@ Future<void> main() async {
   final store = AppStore(defaultDataDir());
   final data = store.load();
   final controller = ShowController(engine: engine, store: store, data: data);
+  // Ao fechar a janela: fecha a interface de áudio e a ponte antes de sair (libera o ASIO).
+  AppLifecycleListener(onExitRequested: () async {
+    await controller.shutdown();
+    return AppExitResponse.exit;
+  });
   runApp(PlayvsApp(controller: controller));
   // Abre a interface escolhida da última vez, sem diálogo se falhar (a faixa de estado avisa).
   if (!engine.isDemo && data.output.deviceName.isNotEmpty) {

@@ -1,6 +1,7 @@
 // Motor falso (spec 0004, R13 e testes A3 a A9): imita a ponte sem áudio. Nos testes o tempo
 // anda por advance(); no modo de demonstração, por um relógio de parede.
 import 'dart:async';
+import 'dart:convert';
 
 import 'engine.dart';
 
@@ -31,10 +32,14 @@ class FakeEngine implements Engine {
   /// Manifestos que falham no set_playlist.
   final Set<String> badPaths = {};
 
-  /// Comandos recebidos, para os testes conferirem.
+  /// Comandos recebidos, para os testes conferirem (os de ganho ficam em [gainCalls]).
   final List<String> calls = [];
+  final List<String> gainCalls = [];
 
   bool failOpen = false;
+
+  /// Imita a ponte dizendo que a linha do motor está travada.
+  bool stale = false;
   bool _open = false;
   String _device = '';
   int _buffer = 256;
@@ -209,7 +214,7 @@ class FakeEngine implements Engine {
 
   @override
   Future<EngineResult> setStemGain(String stemId, double gainDb) async {
-    calls.add('gain:$stemId:${gainDb.toStringAsFixed(1)}');
+    gainCalls.add('$stemId:${gainDb.toStringAsFixed(1)}');
     gains[stemId] = gainDb;
     return EngineResult.ok();
   }
@@ -217,7 +222,7 @@ class FakeEngine implements Engine {
   @override
   EngineStatus readStatus() {
     if (!_open) return EngineStatus.closed;
-    return EngineStatus(open: true, device: _device, stats: {
+    return EngineStatus.parse(jsonEncode({'open': true, 'device': _device, 'stale': stale, 'stats': {
       'sample_rate': 48000,
       'buffer_frames': _buffer,
       'output_channels': 2,
@@ -233,7 +238,7 @@ class FakeEngine implements Engine {
       'cpu_p99_10s': 0.02,
       'cpu_peak_total': 0.03,
       'private_bytes': 26 * 1024 * 1024,
-    });
+    }}));
   }
 
   @override

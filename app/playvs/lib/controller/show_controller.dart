@@ -132,6 +132,11 @@ class ShowController extends ChangeNotifier {
       }
       _lastFailureCount = f;
     }
+    if (_resendMixAfterStart) {
+      _resendMixAfterStart = false;
+      final song = currentSong;
+      if (song != null) _sendMix(song);
+    }
     if (_segmentEnded && status.transport == Transport.stopped) {
       _segmentEnded = false;
       final last = segmentStart + segmentLength - 1;
@@ -144,6 +149,9 @@ class ShowController extends ChangeNotifier {
     }
     if (loaded && status.open && status.transport != Transport.stopped) selected = currentIndex;
     if (before.open && !status.open) loaded = false;
+    if (status.stale && !before.stale) {
+      alert = StatusAlert(AlertLevel.error, 'O motor não responde (driver travado?): o estado na tela está parado');
+    }
     notifyListeners();
   }
 
@@ -158,6 +166,10 @@ class ShowController extends ChangeNotifier {
         if (_songEndedValue >= segmentLength - 1) _segmentEnded = true;
       case 'SONG_STARTED':
         _segmentEnded = false;
+        // A música nova começa com a mix do manifesto, que pode ter sido gravado antes de uma
+        // mudança (trecho "seguir"): manda de novo a mix atual dela.
+        _sentGains.clear();
+        _resendMixAfterStart = true;
       case 'ERROR':
         alert = StatusAlert(AlertLevel.error, 'Erro: ${e.detail}');
       case 'BUFFER_SIZE_CHANGED':
@@ -197,6 +209,18 @@ class ShowController extends ChangeNotifier {
   Future<EngineResult> openDevice() async {
     busy = true;
     notifyListeners();
+    try {
+      return await _openDevice();
+    } catch (e) {
+      alert = StatusAlert(AlertLevel.error, 'A interface não abriu: $e');
+      return EngineResult.error('DART', '$e');
+    } finally {
+      busy = false;
+      poll();
+    }
+  }
+
+  Future<EngineResult> _openDevice() async {
     final o = data.output;
     String logPath = '';
     if (o.writeLog) {
@@ -227,8 +251,6 @@ class ShowController extends ChangeNotifier {
     } else {
       alert = StatusAlert(AlertLevel.error, 'A interface não abriu: ${r.error}');
     }
-    busy = false;
-    poll();
     return r;
   }
 
@@ -239,10 +261,24 @@ class ShowController extends ChangeNotifier {
   Future<void> closeDevice() async {
     busy = true;
     notifyListeners();
-    await engine.close();
-    loaded = false;
-    busy = false;
-    poll();
+    try {
+      final r = await engine.close();
+      if (!r.ok) alert = StatusAlert(AlertLevel.error, 'A interface não fechou direito: ${r.error}');
+    } finally {
+      loaded = false;
+      busy = false;
+      poll();
+    }
+  }
+
+  /// Fecha a interface e a ponte (fim do app).
+  Future<void> shutdown() async {
+    _timer?.cancel();
+    if (_saveTimer?.isActive ?? false) {
+      _saveTimer!.cancel();
+      save();
+    }
+    await engine.dispose();
   }
 
   Future<EngineResult> applyOutputProfile() async {
@@ -334,20 +370,48 @@ class ShowController extends ChangeNotifier {
 
   Future<void> stop() async {
     if (!status.open) return;
-    await engine.stop();
+    final r = await engine.stop();
+    if (!r.ok) alert = StatusAlert(AlertLevel.error, 'Não parou: ${r.error}');
     poll();
   }
 
-  Future<void> next() async {
+  /// Um comando de navegação por vez: duas batidas rápidas no pedal não pulam duas músicas
+  /// com o índice velho.
+  bool _navigating = false;
+
+  Future<void> _nav(Future<void> Function() action) async {
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      await action();
+    } finally {
+      _navigating = false;
+    }
+  }
+
+  Future<void> next() => _nav(_next);
+  Future<void> previous() => _nav(_previous);
+
+  Future<void> _next() async {
     if (entries.isEmpty) return;
     if (isPlaying) {
       final idx = currentIndex;
       if (idx + 1 < segmentStart + segmentLength) {
-        await engine.nextSong();
+        final r = await engine.nextSong();
+        if (!r.ok) alert = StatusAlert(AlertLevel.error, 'Próxima falhou: ${r.error}');
+        // Espera o motor trocar, para a próxima batida não usar o índice velho.
+        for (var i = 0; i < 40 && r.ok && currentIndex == idx; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          poll();
+        }
       } else if (idx + 1 < entries.length) {
         // A próxima não está no motor: para, carrega e toca (corta a atual).
-        await engine.stop();
-        await _waitStopped();
+        final r = await engine.stop();
+        if (!r.ok || !await _waitStopped()) {
+          alert = StatusAlert(AlertLevel.error, 'Não consegui parar para ir à próxima${r.ok ? '' : ': ${r.error}'}');
+          poll();
+          return;
+        }
         if (await selectSong(idx + 1)) await play();
       }
       poll();
@@ -356,7 +420,7 @@ class ShowController extends ChangeNotifier {
     if (selected + 1 < entries.length) await selectSong(selected + 1);
   }
 
-  Future<void> previous() async {
+  Future<void> _previous() async {
     if (isPlaying || entries.isEmpty) return;
     final pos = loaded ? status.songPositionSample : 0;
     if (pos < 3 * rate && selected > 0) {
@@ -366,12 +430,13 @@ class ShowController extends ChangeNotifier {
     }
   }
 
-  Future<void> _waitStopped() async {
+  Future<bool> _waitStopped() async {
     for (var i = 0; i < 40; i++) {
       poll();
-      if (!isPlaying) return;
+      if (!isPlaying) return true;
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
+    return false;
   }
 
   // ------------------------------------------------------------ mix
@@ -419,21 +484,32 @@ class ShowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ganho que o motor já confirmou para cada stem da música atual.
   final Map<String, double> _sentGains = {};
+  bool _resendMixAfterStart = false;
 
   void _mixChanged(Song song) {
-    if (loaded && status.open && currentSong?.id == song.id) {
-      final gains = effectiveGains(song);
-      for (final e in gains.entries) {
-        final key = '${song.id}/${e.key}';
-        if (_sentGains[key] != e.value) {
-          _sentGains[key] = e.value;
-          engine.setStemGain(e.key, e.value);
-        }
-      }
-    }
+    if (loaded && status.open && currentSong?.id == song.id) _sendMix(song);
     saveSoon();
     notifyListeners();
+  }
+
+  void _sendMix(Song song) {
+    final gains = effectiveGains(song);
+    for (final e in gains.entries) {
+      final key = '${song.id}/${e.key}';
+      if (_sentGains[key] == e.value) continue;
+      engine.setStemGain(e.key, e.value).then((r) {
+        // Só guarda o que deu certo: se falhou, a próxima mudança manda de novo.
+        if (r.ok) {
+          _sentGains[key] = e.value;
+        } else {
+          _sentGains.remove(key);
+          alert = StatusAlert(AlertLevel.warning, 'Ganho de ${e.key} não aplicado: ${r.error}');
+          notifyListeners();
+        }
+      });
+    }
   }
 
   // ------------------------------------------------------------ setlists e músicas
