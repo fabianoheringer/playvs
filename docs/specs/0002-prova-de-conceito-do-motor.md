@@ -9,7 +9,7 @@ A prova de conceito mostra que o motor C++ toca 24 stems por 4 h sem nenhuma fal
 O resultado é um relatório com números medidos no seu hardware: falhas, latência, CPU do callback e memória. Esses números viram a linha de base de todas as fases seguintes.
 
 - **Arquivo no repositório:** `docs/specs/0002-prova-de-conceito-do-motor.md`
-- **Status:** Rascunho, vira Aprovada depois da sua revisão
+- **Status:** Aprovada em 12/12/2026, depois de duas revisões em sessões separadas e dos ajustes que elas pediram
 - **Fase:** 1, prova de conceito do motor
 - **Relacionadas:** Arquitetura técnica do app de playback de multitracks; Planejamento de desenvolvimento do app de playback; spec 0001 (padrões do repositório); ADR-001 (stack); ADR-002 (repositório); ADR-003 (como o app do iPad é compilado)
 
@@ -78,7 +78,7 @@ Todo requisito tem uma meta medível e um critério de aceite na seção Critér
 | R3 | Estéreo dividido por perfil de saída | Papéis click e guia no bus de click; os demais no bus da banda; stem estéreo somado em mono como (E+D)/2; cada bus ligado a um canal físico pelo perfil | Obrigatório |
 | R4 | Zero falhas de áudio | Zero em cinco contadores: callback atrasado, buffer perdido, buffer de disco vazio, falha no teste de retorno e falha informada pelo driver; e zero amostras cortadas | Obrigatório |
 | R5 | Latência medida com buffer de 256 amostras (5,3 ms) | Ida e volta medida pelo cabo por correlação de um chirp, variando no máximo 1 amostra entre 10 medidas e entre reaberturas do aparelho | Obrigatório |
-| R6 | CPU do callback sob controle | Pico abaixo de 50% do tempo do buffer com 24 stems e 256 amostras; média e percentil 99 registrados | Obrigatório |
+| R6 | CPU do callback sob controle | Percentil 99,9 do teste inteiro abaixo de 50% do tempo do buffer com 24 stems e 256 amostras; média, percentil 99 e pico registrados. O pico fica só no relatório, porque num teste longo ele mede mais as pausas do sistema do que o motor; um callback que passa do período já conta como callback atrasado em R4 | Obrigatório |
 | R7 | Memória plana | Bytes privados (Windows) ou phys\_footprint (iPad) crescem no máximo 16 MB, comparando o mesmo ponto de cada volta da lista do minuto 10 ao fim | Obrigatório |
 | R8 | Regras de tempo real | Nenhuma alocação, trava, leitura de disco, log ou chamada bloqueante no callback, conferido pelo RealtimeSanitizer e na revisão; FTZ e DAZ ligados no callback | Obrigatório |
 | R9 | Comandos com carimbo em amostras | Comando começa na amostra exata pedida, por fila sem travas; troca de ganho em rampa linear de 64 amostras a partir dessa amostra | Obrigatório |
@@ -107,14 +107,14 @@ Só o callback de áudio é tempo real. Tudo o que pode demorar (disco, log, an�
  Mensagens da JUCE: abrir, fechar, reiniciar o aparelho
 ```
 
-O núcleo do motor não inclui a JUCE: ele fala com uma interface de dispositivo própria, com duas implementações. A JUCE serve ASIO, WASAPI e iOS; o dispositivo nulo renderiza offline nos testes.
+O núcleo do motor não inclui a JUCE: ele fala com uma interface de dispositivo própria, com duas implementações. A JUCE serve ASIO, WASAPI e iOS; o dispositivo nulo renderiza offline nos testes. A camada JUCE registra o callback direto no `AudioIODevice`, sem passar pelo `AudioDeviceManager`, que segura uma trava em volta de cada callback. Avisos de rota e de interrupção do iPad chegam fora do callback e mudam uma flag atômica de mudo que o callback lê no começo de cada buffer.
 
-- **Memória:** tudo é alocado em `set_playlist` e preenchido com zeros na hora, para nenhuma página ser tocada pela primeira vez dentro do callback: buffers circulares de 2 s por stem para a música atual e a próxima, fila de comandos (256), lista de comandos futuros (256) e filas de eventos (1.024). Evento que não cabe é descartado e contado.
+- **Memória:** tudo é alocado em `set_playlist` e preenchido com zeros na hora, para nenhuma página ser tocada pela primeira vez dentro do callback: buffers circulares de 2 s por stem para a música atual e a próxima, fila de comandos (256), lista de comandos futuros (256) e filas de eventos (1.024). Evento que não cabe é descartado e contado. `set_playlist` monta a lista nova inteira na linha do cliente (manifestos lidos, leitores de WAV abertos, buffers alocados e zerados) e a publica por um ponteiro atômico. O callback passa para ela no começo do próximo buffer e a linha de disco na próxima vez que acorda; cada uma confirma que largou a antiga gravando o número da geração nova num contador atômico próprio. A lista antiga só é liberada fora do callback, no próximo `set_playlist` ou no `pv_engine_destroy`, depois das duas confirmações; o callback nunca libera memória nem espera pela troca. O tom piloto e o chirp também são gerados aqui, fora do callback. Os buffers de saída e de entrada são reservados na abertura do aparelho para o maior tamanho que o driver informa; se o ASIO reiniciar com um buffer maior que o reservado, a realocação acontece na reabertura, com o aparelho parado.
 - **Disco:** a linha de disco acorda a cada 10 ms por conta própria, sem sinal vindo do callback, e completa os buffers que estão abaixo de 75%, com a música atual antes da próxima. Converte inteiro para float. A próxima música começa a carregar 10 s antes do fim da atual. No dispositivo nulo, o preenchimento roda junto, antes de cada bloco, para a renderização offline não depender do tempo.
-- **Mixagem:** stem estéreo vira mono como (E+D)/2, com o ganho calculado em double fora do callback e a soma sempre na mesma ordem. Troca de ganho é uma rampa linear de 64 amostras que começa na amostra pedida. Antes de ir ao driver, cada amostra é limitada a ±1 e o corte é contado por bus. FTZ e DAZ são ligados no começo de cada callback.
-- **Medição:** o callback grava contadores em variáveis atômicas, o tempo de cada chamada num histograma pré-alocado e os eventos numa fila interna. A cada 10 s a linha de controle lê tudo, põe o horário UTC, grava o log e republica os eventos na fila que o cliente lê com `poll_event`. As estatísticas saem como um instantâneo consistente (seqlock), nunca misturando momentos.
+- **Mixagem:** stem estéreo vira mono como (E+D)/2, com o ganho calculado em double fora do callback e a soma sempre na mesma ordem. Troca de ganho é uma rampa linear de 64 amostras que começa na amostra pedida. Antes de ir ao driver, cada amostra é limitada a ±1 e o corte é contado por bus. FTZ e DAZ são ligados no começo de cada callback (no ARM existe só o bit FZ, que cobre os dois casos) e também no `pv_engine_render_offline`, para a renderização offline valer como referência.
+- **Medição:** o callback grava contadores em variáveis atômicas, o tempo de cada chamada num histograma pré-alocado e os eventos numa fila interna. A linha de controle repassa os eventos da fila interna para a fila que o cliente lê com `poll_event` a cada 10 ms, com o horário UTC calculado a partir do `clock_sample` do evento, para DEVICE\_LOST e ROUTE\_LOST chegarem ao cliente bem antes de 1 s. Só o log e as estatísticas ficam a cada 10 s; o log leva também o histograma acumulado do tempo do callback, para o relatório calcular o percentil 99,9 do teste inteiro. As estatísticas saem como um instantâneo consistente (seqlock), nunca misturando momentos.
 - **Buffer perdido:** a linha de controle compara as amostras entregues com o tempo do relógio monotônico, com correção da deriva do relógio da interface, e conta falha quando falta um buffer ou mais. O intervalo maior que 1,5 período entre callbacks fica só como diagnóstico, porque drivers USB entregam callbacks em rajadas. No iPad, usa os saltos do contador de amostras do horário do callback.
-- **Teste de retorno:** o callback copia a entrada 1 para um buffer de 1 s; o verificador compara a entrada, amostra por amostra, com o tom que saiu atrasado pela latência medida, e conta falha quando o resíduo passa do limiar. Atraso do próprio verificador em ler o buffer conta à parte e não é falha de áudio.
+- **Teste de retorno:** o callback copia a entrada 1 para um buffer de 1 s; o verificador compara a entrada, amostra por amostra, com o tom que saiu atrasado pela latência medida, e conta falha quando o resíduo passa do limiar. Um tom puro esconde quedas de quase um período inteiro (48, 96 ou 241 amostras a 997 Hz mudam a fase em menos de 0,2 amostra), então essas quedas entram de propósito no A16; se o tom puro não as pegar, o piloto ganha uma sequência pseudoaleatória de período maior que 1 s somada ao tom. Atraso do próprio verificador em ler o buffer conta à parte e não é falha de áudio.
 - **Desconexão:** o aparelho é fechado numa linha descartável com limite de 2 s, porque um driver ASIO pode travar ao fechar. No Windows, a volta da interface é percebida pelo aviso de aparelhos do sistema, sem carregar o driver ASIO a cada tentativa.
 
 ## API do motor
@@ -125,11 +125,12 @@ O motor expõe uma API em C, a mesma que o programa de linha de comando, o app d
 
 - **Quem chama:** todas as funções `pv_*` vêm de uma única linha do cliente (o programa de linha de comando ou o app), nunca de dentro do callback. Ações do próprio motor, como parar ao perder o aparelho, usam uma fila interna separada, então a fila de comandos tem um produtor só.
 - **Relógio:** `clock_sample` conta as amostras renderizadas desde a criação do motor. Fica parado com o aparelho fechado e continua de onde estava depois de reabrir. `PV_NOW` aplica no início do próximo buffer.
-- **Comandos** (`play`, `stop`, `next_song`, `set_stem_gain`, `set_output_profile`): entram numa fila sem travas e voltam na hora. Comandos para o futuro esperam numa lista de 256. Fila ou lista cheia devolve `PV_ERR_QUEUE_FULL`. Um `at_sample` que já passou aplica no próximo buffer e gera LATE\_COMMAND.
-- **Transporte:** `play` entra no estado preparando até os buffers da posição guardada encherem e então gera SONG\_STARTED com o `clock_sample` real. `next_song` antes de a próxima estar carregada espera e corta no primeiro buffer pronto. `set_playlist` com música tocando devolve `PV_ERR_STATE`.
+- **Comandos** (`play`, `stop`, `next_song`, `set_stem_gain`, `set_output_profile`): entram numa fila sem travas e voltam na hora. Comandos para o futuro esperam numa lista ordenada de 256, que pertence ao callback. O cliente sabe na hora se ela está cheia por um contador atômico de comandos pendentes, que ele soma ao enfileirar e o callback subtrai ao aplicar. Fila ou lista cheia devolve `PV_ERR_QUEUE_FULL`. Comando do motor (fila interna) e do cliente na mesma amostra: o do motor vale primeiro. Um `at_sample` que já passou aplica no próximo buffer e gera LATE\_COMMAND.
+- **Transporte:** `play` entra no estado preparando até os buffers da posição guardada encherem e então gera SONG\_STARTED com o `clock_sample` real. `next_song` antes de a próxima estar carregada espera e corta no primeiro buffer pronto. `set_playlist` com música tocando ou preparando devolve `PV_ERR_STATE`.
+- **Ganho por stem:** `set_stem_gain` vale só para a música atual. O cliente traduz o `stem_id` para o índice do stem antes de enfileirar, então o callback nunca procura texto; um id que não existe na música atual devolve `PV_ERR_INVALID_ARG`. Cada música começa com o `gainDb` do seu manifesto, e um comando cujo `at_sample` cai depois do fim da música é descartado com LATE\_COMMAND.
 - **Textos:** o motor copia as strings de `pv_config` e do perfil, e quem chamou pode liberá-las logo depois.
 - **Estruturas:** toda estrutura começa com `struct_size` e usa `int32_t` no lugar de enum, para o layout ser o mesmo no MSVC, no Clang e no FFI do Dart; o teste confere tamanhos e posições com `static_assert`.
-- **Manifesto:** cada música da prova de conceito é uma pasta com WAVs e um `poc-manifest.json`. Os nomes dos campos são os do `song.json` da arquitetura, para a fase 2 aproveitar.
+- **Manifesto:** cada música da prova de conceito é uma pasta com WAVs e um `poc-manifest.json`. Os nomes dos campos são os do `song.json` da arquitetura, para a fase 2 aproveitar. O `"format": 0` marca um manifesto descartável: não é o `.playvs` e não tem compromisso de compatibilidade.
 
 ```c
 /* playvs/engine.h - API do motor, versão 0 (prova de conceito).
@@ -292,7 +293,7 @@ playvs-poc listen --device-type asio --input 0 --hours 1 --log logs/c-escuta.jso
 playvs-poc report logs/a-4h.jsonl
 ```
 
-`listen` só escuta: recebe na UMC202HD o tom piloto que sai do fone do iPad e confere, com tolerância à diferença entre os relógios dos dois aparelhos, que nada se perdeu (configuração C). No iPad, a tela de diagnóstico tem os mesmos comandos, inclusive gerar os stems no próprio aparelho.
+`listen` só escuta: recebe na UMC202HD o tom piloto que sai do fone do iPad e confere, com tolerância à diferença entre os relógios dos dois aparelhos, que nada se perdeu (configuração C). Na configuração C, o tom piloto sai no lado esquerdo do fone do iPad (no lugar de click e guia) e o `listen` lê a entrada 1 da UMC202HD; o lado direito continua com a banda. No iPad, a tela de diagnóstico tem os mesmos comandos, inclusive gerar os stems no próprio aparelho.
 
 ## Erros e casos-limite
 
@@ -321,28 +322,30 @@ Nenhum erro faz o motor esperar dentro do callback: o callback entrega o que tem
 | iPad: sem permissão de microfone | A entrada da UMC202HD vem em silêncio, então o teste de retorno é recusado com ERROR antes de começar, sem contar falhas falsas |
 | iPad: tela bloqueada, notificação ou app em segundo plano | Continua tocando, pelo modo de áudio em segundo plano |
 | Aparelho com pouca energia (notebook na bateria, iPad no modo de pouca energia) | Continua tocando; o relatório marca o estado de energia, e A17 mede a diferença |
+| Falha ao gravar o log (disco cheio, pasta sem permissão) | O som não muda: a linha de controle conta as linhas perdidas, gera ERROR uma vez e tenta de novo a cada 10 s; o relatório mostra o trecho sem log |
 
 ## Critérios de aceite
 
 Cada critério vira teste automático ou item do roteiro de hardware. O conjunto padrão é o de 3 músicas sintéticas de 5 min com 24 stems (12 mono e 12 estéreo), com níveis que deixam o bus da banda no máximo em -3 dBFS. Ele soma cerca de 4,7 GB, então é gerado no próprio aparelho pelo `gen-stems` (no iPad, pela tela de diagnóstico) e nunca vai para o repositório nem para o TestFlight.
 
-1. **A1 (R1, R2, R4, R6, R7), configuração A:** com buffer de 256 amostras e teste de retorno ligado, 4 h em repetição terminam com os cinco contadores de falha e as amostras cortadas em zero, pico de CPU abaixo de 50% e memória crescendo no máximo 16 MB depois do minuto 10.
+1. **A1 (R1, R2, R4, R6, R7), configuração A:** com buffer de 256 amostras e teste de retorno ligado, 4 h em repetição terminam com os cinco contadores de falha e as amostras cortadas em zero, percentil 99,9 da CPU abaixo de 50% e memória crescendo no máximo 16 MB depois do minuto 10.
 2. **A2 (R1, R2, R4, R6, R7), configuração B:** o mesmo, por 1 h.
 3. **A3 (R4, R6, R7), configuração C:** o mesmo, por 1 h. O fone do iPad vai para as entradas da UMC202HD no notebook, e o `playvs-poc listen` confere de fora que nada se perdeu.
 4. **A4 (R5):** o comando de latência mede a ida e volta 10 vezes com 256 e com 128 amostras, e de novo depois de fechar e reabrir o aparelho, variando no máximo 1 amostra; o relatório mostra o valor medido ao lado do informado pelo driver.
 5. **A5 (R17, desejável):** 1 h na configuração A com 128 amostras e zero falhas. Se passar, 128 vira o padrão do Windows.
-6. **A6 (R2):** no teste determinístico, a primeira amostra da música 2 sai na amostra seguinte à última da música 1, sem buraco e sem sobreposição.
+6. **A6 (R1, R2):** no teste determinístico, a primeira amostra da música 2 sai na amostra seguinte à última da música 1, sem buraco e sem sobreposição. No mesmo teste, um contador interno, lido pelo teste sem mudar a API em C, registra a amostra em que os buffers de todos os stems da próxima música ficam cheios, e ela vem pelo menos 10 s antes do fim da atual. Com uma música de 9 min e outra de 1 min, a memória reservada por stem é a mesma (2 s de áudio), e o leitor lê o arquivo aos pedaços por leitura comum, sem mapear em memória (conferido pelo tamanho reservado e na revisão do leitor).
 7. **A7 (R9, R10):** a renderização offline de 30 s do conjunto de teste é idêntica com blocos de 64, 128 e 256 amostras; bate com a referência de um modelo independente escrito em Python (diferença máxima de 0,00001); e um ganho pedido para a amostra N começa a rampa exatamente em N e chega ao valor final em N+64.
-8. **A8 (R8):** os testes rodados com o RealtimeSanitizer acusam zero violações; a revisão linha a linha do caminho do callback, inclusive o da JUCE no ASIO e no iOS, que o sanitizador não alcança, não acha chamada proibida.
+8. **A8 (R8):** os testes rodados com o RealtimeSanitizer acusam zero violações; o tempo do callback com 24 stems e 256 amostras é medido no CI no dispositivo nulo, com o percentil 99 abaixo de 50% do período do buffer; um teste lê o registro de ponto flutuante (MXCSR no x86, FPCR no ARM) dentro do callback do dispositivo nulo e confere FTZ e DAZ (no ARM, FZ) ligados; a revisão linha a linha do caminho do callback, inclusive o da JUCE no ASIO e no iOS, que o sanitizador não alcança, não acha chamada proibida.
 9. **A9 (R11), configurações A e B:** em 10 de 10 vezes que o cabo USB é puxado, DEVICE\_LOST (Windows) ou ROUTE\_LOST (iPad) aparece em até 1 s, o programa continua respondendo, a posição fica guardada e, no iPad, nada sai no alto-falante.
 10. **A10 (R12, desejável):** nas mesmas 10 vezes, o tempo do cabo recolocado (DEVICE\_REOPENED) até o primeiro callback com som fica registrado.
-11. **A11 (R13), configuração C:** ao tirar o fone, o som no alto-falante dura no máximo 50 ms, medido gravando o iPad com outro aparelho (meta 0); ROUTE\_LOST é registrado; recolocar e tocar retoma da posição. Um alarme no meio da música gera INTERRUPTION\_BEGAN e pausa. Apertar os botões de volume muda o volume e não gera falha.
+11. **A11 (R13), configuração C:** ao tirar o fone, o som no alto-falante dura no máximo 50 ms, medido gravando o iPad com outro aparelho (meta 0); ROUTE\_LOST é registrado; recolocar e tocar retoma da posição. Um alarme no meio da música gera INTERRUPTION\_BEGAN e pausa. Apertar os botões de volume muda o volume e não gera falha. Redefinir os serviços de mídia (Ajustes > Desenvolvedor, quando o iPad tiver o menu; senão, pela notificação simulada no app de teste) gera MEDIA\_SERVICES\_RESET, recria a sessão e deixa o motor parado esperando tocar.
 12. **A12 (R14, desejável):** trocar o buffer no painel da Behringer 5 vezes com música tocando não trava o programa, e o tempo de BUFFER\_SIZE\_CHANGED até o primeiro callback com som fica abaixo de 1 s.
 13. **A13 (R3):** com o tom de teste, o click sai só na saída 1 e a banda só na saída 2; no iPad, o click só na esquerda. O aparelho aparece com 2 saídas e 2 entradas. O que o fone da UMC202HD toca fica anotado.
 14. **A14 (R15):** o relatório sai do log com todos os campos da seção Métricas.
 15. **A15 (R16):** A1, A2 e A3 rodam com Wi-Fi e rede desligados.
-16. **A16 (erros):** com falhas provocadas no teste automático, um disco parado por 3 s gera DISK\_UNDERRUN e a música continua e se recupera; um WAV truncado é recusado ou gera ERROR sem parar; a fila cheia devolve `PV_ERR_QUEUE_FULL`; e o detector do teste de retorno pega 10 de 10 quedas provocadas de 1 a 256 amostras.
+16. **A16 (erros):** com falhas provocadas no teste automático, um disco parado por 3 s gera DISK\_UNDERRUN e a música continua e se recupera; um WAV truncado é recusado ou gera ERROR sem parar; a fila cheia devolve `PV_ERR_QUEUE_FULL`; e o detector do teste de retorno pega 10 de 10 quedas provocadas de 1 a 256 amostras, incluindo quedas de 48, 96 e 241 amostras, quase múltiplas do período do tom piloto; uma falha ao gravar o log não muda o áudio renderizado.
 17. **A17 (desejável):** 30 min na configuração A com o notebook na bateria e 30 min na configuração C com o iPad no modo de pouca energia, com o número de falhas e a CPU anotados. Não trava o portão; vira dado para o roteiro de palco.
+18. **A18 (R13), teste automático:** com o dispositivo nulo informando 44,1 kHz na abertura, e depois mudando para 44,1 kHz com o motor aberto, o motor não toca, devolve `PV_ERR_FORMAT` e gera SAMPLE\_RATE\_CHANGED e ERROR.
 
 ## Plano de teste
 
@@ -350,11 +353,11 @@ O que dá para testar sem hardware roda no CI a cada pull request; o hardware fi
 
 | Camada | O que cobre | Critérios | Onde |
 | --- | --- | --- | --- |
-| Unitários | Fila sem travas, leitor de WAV (16, 24 e 32 float, truncado, corrompido), soma em mono, rampa de ganho, roteador, histograma de CPU, tamanhos e posições das estruturas da API | Base de A7 e A16 | CI Windows e macOS |
-| Determinístico | Renderização offline de 30 s no dispositivo nulo, com o disco síncrono, em blocos de 64, 128 e 256; comparação com a referência do modelo independente em Python; corte entre músicas; comando na amostra exata. Compilado com `/fp:precise` no MSVC e `-ffp-contract=off` no Clang | A6, A7 | CI Windows e macOS |
+| Unitários | Registro de FTZ e DAZ no callback, taxa concedida diferente de 48 kHz, fila sem travas, leitor de WAV (16, 24 e 32 float, truncado, corrompido), soma em mono, rampa de ganho, roteador, histograma de CPU, tamanhos e posições das estruturas da API | Base de A7, A8, A16 e A18 | CI Windows e macOS |
+| Determinístico | Renderização offline de 30 s no dispositivo nulo, com o disco síncrono, em blocos de 64, 128 e 256; comparação com a referência do modelo independente em Python; corte entre músicas, prontidão da próxima e memória por stem; comando na amostra exata. Compilado com `/fp:precise` no MSVC e `-ffp-contract=off` no Clang | A6, A7 | CI Windows e macOS |
 | Falhas provocadas | Disco parado por 3 s, WAV truncado, fila cheia, quedas de 1 a 256 amostras no teste de retorno | A16 | CI Windows e macOS |
 | Tempo real | Os mesmos testes com o RealtimeSanitizer (LLVM 20 no executor macOS 26) | A8 | CI macOS, tarefa própria |
-| Estresse | Comandos aleatórios enquanto o motor renderiza, com o ThreadSanitizer | A8 | CI macOS, tarefa própria |
+| Estresse | Comandos aleatórios enquanto o motor renderiza, e `set_playlist` repetido com a linha de disco rodando, com o ThreadSanitizer | A8 | CI Ubuntu 24.04, tarefa própria |
 | Hardware | Roteiro abaixo, com log e relatório de cada execução | A1 a A5, A9 a A15, A17 | Você |
 
 A referência de A7 é um arquivo pequeno (30 s) gerado pelo modelo em Python, que não usa o código do motor. Assim o teste não compara o motor com ele mesmo, e o Git LFS não gasta a cota.
@@ -413,7 +416,7 @@ O motor mede a si mesmo, mas a medida mais confiável é a de fora: o teste de r
 | Teste de retorno | A saída 1 toca um tom piloto de 997 Hz a -12 dBFS no lugar de click e guia (o bus de click continua sendo mixado, para a carga ser a mesma). Fora do callback, a entrada 1 é comparada amostra por amostra com o tom esperado, atrasado pela latência medida; resíduo acima do limiar conta falha. Os limiares são calibrados com quedas provocadas de 1 a 256 amostras, que precisam ser pegas 10 de 10 vezes. Cabo P10 estéreo (TRS), botão INST desligado, ganho baixo e o botão MIX todo para o lado do playback |
 | Atraso do verificador | Conta à parte quando o verificador não lê o buffer de 1 s a tempo; não é falha de áudio, mas invalida o trecho |
 | Latência de ida e volta | Chirp na saída 1, achado na entrada 1 por correlação, 10 medidas, repetidas depois de reabrir o aparelho |
-| CPU do callback | Duração dividida pelo período do buffer; média, percentil 99 e pico por janela de 10 s, e pico total |
+| CPU do callback | Duração dividida pelo período do buffer; média, percentil 99 e pico por janela de 10 s, pico total e percentil 99,9 do teste inteiro, calculado pelo histograma acumulado do log |
 | Memória | Windows: bytes privados; iPad: phys\_footprint. A cada 10 s e no mesmo ponto de cada volta da lista; o critério é o crescimento entre voltas |
 | Amostras cortadas | Por bus, depois da soma e antes de limitar a ±1 |
 
