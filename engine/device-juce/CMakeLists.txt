@@ -4,7 +4,9 @@
 # Biblioteca INTERFACE, como os módulos da JUCE: o .cpp compila dentro do programa que a usa
 # (playvs-poc, depois o app do iPad), junto com os módulos, sem compilar a JUCE duas vezes.
 add_library(playvs_device_juce INTERFACE)
-target_sources(playvs_device_juce INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/juce_device.cpp)
+target_sources(playvs_device_juce INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/juce_device.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/juce_message_thread.cpp)
 target_include_directories(playvs_device_juce INTERFACE
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/../src)
