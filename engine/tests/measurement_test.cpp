@@ -97,8 +97,13 @@ TEST(MissedBufferDetector, RajadasEDerivaNaoContamBuracoConta) {
 // Aparelho USB simulado como o da UMC202HD no notebook: o relógio da interface anda `ppm`
 // diferente do monotônico, cada callback chega com 0 a `jitterMs` de atraso e a linha de
 // controle consulta a cada 10 ms. `drops` lista os callbacks que o driver pulou.
+// Trecho em que o driver atrasa a entrega (sem perder áudio) e depois põe em dia.
+struct Lag {
+  double start, seconds, ms;
+};
+
 uint64_t simulateMissed(double ppm, double jitterMs, double seconds, uint32_t buffer,
-                        const std::vector<int64_t>& drops = {}) {
+                        const std::vector<int64_t>& drops = {}, const std::vector<Lag>& lags = {}) {
   playvs::MissedBufferDetector d;
   d.reset(48000, buffer);
   const double period = buffer / (48000.0 * (1.0 + ppm * 1e-6));
@@ -120,6 +125,8 @@ uint64_t simulateMissed(double ppm, double jitterMs, double seconds, uint32_t bu
       else delivered += buffer;
       ++k;
       nextArrival = static_cast<double>(k + 1) * period + uniform() * jitterMs * 1e-3;
+      for (const Lag& l : lags)
+        if (nextArrival >= l.start && nextArrival < l.start + l.seconds) nextArrival += l.ms * 1e-3;
     }
     missed += d.update(t, delivered);
   }
@@ -134,6 +141,17 @@ TEST(MissedBufferDetector, DerivaEAtrasoIrregularDoUsbNaoContam) {
     for (double ppm : {-500.0, -300.0, 0.0, 300.0, 500.0}) {
       EXPECT_EQ(simulateMissed(ppm, 3.0, 300.0, buffer), 0u) << ppm << " ppm, buffer " << buffer;
     }
+  }
+}
+
+// Defeito visto no A1 (12/12/2026, 4 h na UMC202HD, deriva de +247 ppm): 3 buffers perdidos
+// entre 12h05 e 12h11 sem degrau nenhum no relógio e sem falha no teste de retorno. O driver
+// atrasou a entrega por alguns segundos e depois pôs em dia; o detector contava e, com a
+// reta da deriva puxada pelo crédito falso, contava de novo dezenas de segundos depois.
+TEST(MissedBufferDetector, AtrasoTemporarioDoDriverSemPerdaNaoConta) {
+  for (double ppm : {-250.0, 250.0}) {
+    const std::vector<Lag> lags = {{600.0, 0.8, 6.0}, {1200.0, 2.0, 5.0}, {1800.0, 1.0, 9.0}, {1830.0, 0.7, 7.0}};
+    EXPECT_EQ(simulateMissed(ppm, 3.0, 2400.0, 256, {}, lags), 0u) << ppm << " ppm";
   }
 }
 
