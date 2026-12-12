@@ -6,7 +6,10 @@ no Windows, dentro da pasta onde você copiou o `playvs`.
 ## 1. Pré-requisitos (uma vez)
 
 - Git e Git LFS (`git lfs install`).
-- CMake 3.22 ou mais novo e Visual Studio 2022 com "Desenvolvimento para desktop com C++".
+- Visual Studio 2022 ou 2026 com "Desenvolvimento para desktop com C++".
+- CMake 3.22 ou mais novo com o Visual Studio 2022. Com o Visual Studio 2026, CMake 4.2 ou mais
+  novo, a primeira versão que conhece o gerador "Visual Studio 18 2026". O `cmake -S . -B build`
+  escolhe sozinho o Visual Studio mais novo instalado.
 - GitHub CLI (`gh auth login`), para abrir pull requests pelo terminal (opcional).
 - Driver ASIO da Behringer para a UMC202HD.
 
