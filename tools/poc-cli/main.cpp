@@ -1,7 +1,8 @@
-// playvs-poc: comandos "devices", "gen-stems" e "play". Os outros (latency, listen, report)
-// entram conforme a spec 0002 avança.
+// playvs-poc: comandos "devices", "gen-stems", "play", "latency" e "listen" (spec 0002). O
+// "report" entra com o log JSON Lines.
 #include <juce_audio_devices/juce_audio_devices.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -9,10 +10,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "device.h"
+#include "engine_internal.h"
 #include "juce_device.h"
+#include "loopback_checker.h"
 #include "playvs/engine.h"
 #include "playvs/stem_gen.h"
 
@@ -116,6 +121,10 @@ bool makeProfile(const std::string& name, pv_output_profile& p) {
 }
 
 void printStats(const pv_stats& s, double elapsedSeconds) {
+  if (s.input_channels > 0)
+    std::printf("[%7.0f s] teste de retorno: ida e volta %d amostras, falhas %llu, atrasos do verificador %llu\n",
+                elapsedSeconds, s.roundtrip_frames_measured, static_cast<unsigned long long>(s.loopback_glitches),
+                static_cast<unsigned long long>(s.loopback_verifier_overruns));
   std::printf("[%7.0f s] musica %d pos %.1f s | callbacks %llu atrasados %llu perdidos %llu disco %llu xruns %lld "
               "cortes %llu/%llu | CPU media %.1f%% p99 %.1f%% pico %.1f%% (total %.1f%%) | memoria %.1f MB\n",
               elapsedSeconds, s.song_index + 1, static_cast<double>(s.song_position_sample) / 48000.0,
@@ -185,7 +194,8 @@ int play(int argc, char* argv[]) {
     return 1;
   }
   if (cfg.loopback_input >= 0)
-    std::printf("aviso: o teste de retorno ainda nao existe; --loopback-input so abre a entrada\n");
+    std::printf("Teste de retorno na entrada %d: a saida do click toca chirps e depois o tom piloto.\n",
+                cfg.loopback_input + 1);
   if (!logPath.empty()) std::printf("aviso: o log JSON Lines ainda nao existe; --log ignorado\n");
   cfg.device_name = deviceName.empty() ? nullptr : deviceName.c_str();
   cfg.log_path = logPath.empty() ? nullptr : logPath.c_str();
@@ -259,13 +269,221 @@ int play(int argc, char* argv[]) {
   return failures == 0 ? 0 : 2;
 }
 
+// Opções comuns de aparelho de latency e listen.
+struct DeviceOptions {
+  int32_t type = PV_DEVICE_ASIO;
+  std::string name;
+  uint32_t buffer = 256;
+  int32_t input = 0;
+  double seconds = 0;
+};
+
+bool parseDeviceOptions(int argc, char* argv[], DeviceOptions& o, const char* inputFlag) {
+  for (int i = 2; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (i + 1 >= argc) {
+      std::fprintf(stderr, "falta o valor de %s\n", arg.c_str());
+      return false;
+    }
+    const std::string v = argv[++i];
+    if (arg == "--device-type") {
+      if (!parseDeviceType(v, o.type)) {
+        std::fprintf(stderr, "--device-type aceita asio, wasapi ou ios\n");
+        return false;
+      }
+    } else if (arg == "--device") {
+      o.name = v;
+    } else if (arg == "--buffer") {
+      o.buffer = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+    } else if (arg == inputFlag) {
+      o.input = static_cast<int32_t>(std::strtol(v.c_str(), nullptr, 10));
+    } else if (arg == "--hours") {
+      o.seconds = std::strtod(v.c_str(), nullptr) * 3600.0;
+    } else if (arg == "--minutes") {
+      o.seconds = std::strtod(v.c_str(), nullptr) * 60.0;
+    } else if (arg == "--log") {
+      std::printf("aviso: o log JSON Lines ainda nao existe; --log ignorado\n");
+    } else {
+      std::fprintf(stderr, "opcao desconhecida: %s\n", arg.c_str());
+      return false;
+    }
+  }
+  return true;
+}
+
+// playvs-poc latency --device-type asio --buffer 256 --loopback-input 0
+// Abre o aparelho, mede a ida e volta 10 vezes pelo cabo, fecha, reabre e mede de novo (A4, R5).
+int latency(int argc, char* argv[]) {
+  DeviceOptions o;
+  if (!parseDeviceOptions(argc, argv, o, "--loopback-input")) return 1;
+  pv_config cfg{};
+  cfg.struct_size = sizeof(cfg);
+  cfg.sample_rate = 48000;
+  cfg.buffer_frames = o.buffer;
+  cfg.read_ahead_ms = 2000;
+  cfg.device_type = o.type;
+  cfg.device_name = o.name.empty() ? nullptr : o.name.c_str();
+  cfg.loopback_input = o.input;
+  playvs::juce_device::registerJuceDevices();
+
+  int32_t results[2] = {-1, -1};
+  for (int round = 0; round < 2; ++round) {
+    pv_engine* engine = nullptr;
+    pv_result r = pv_engine_create(&cfg, &engine);
+    if (r == PV_OK) r = pv_engine_open_device(engine);
+    pv_event ev{};
+    auto drain = [&] {
+      while (engine != nullptr && pv_engine_poll_event(engine, &ev) == 1)
+        std::printf("  evento %s valor %lld %s\n", eventName(ev.type), static_cast<long long>(ev.value), ev.detail);
+    };
+    drain();
+    if (r != PV_OK) {
+      std::fprintf(stderr, "nao abriu o aparelho: %s\n", pv_result_name(r));
+      pv_engine_destroy(engine);
+      return 1;
+    }
+    pv_stats s{};
+    s.struct_size = sizeof(s);
+    const auto start = std::chrono::steady_clock::now();
+    bool failed = false;
+    for (;;) {
+      juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+      while (pv_engine_poll_event(engine, &ev) == 1) {
+        std::printf("  evento %s valor %lld %s\n", eventName(ev.type), static_cast<long long>(ev.value), ev.detail);
+        if (ev.type == PV_EV_ERROR) failed = true;
+      }
+      pv_engine_get_stats(engine, &s);
+      if (s.roundtrip_frames_measured >= 0 || failed) break;
+      if (std::chrono::steady_clock::now() - start > std::chrono::seconds(20)) {
+        std::fprintf(stderr, "a medida nao terminou em 20 s\n");
+        failed = true;
+        break;
+      }
+    }
+    const auto m = playvs::diagnostics::roundtripMeasures(engine);
+    std::printf("Abertura %d (buffer %u): medidas", round + 1, s.buffer_frames);
+    for (int32_t v : m) std::printf(" %d", v);
+    std::printf("\n  ida e volta medida %d amostras (%.2f ms); informada pelo driver %d + %d = %d amostras\n",
+                s.roundtrip_frames_measured, s.roundtrip_frames_measured / 48.0, s.output_latency_frames,
+                s.input_latency_frames, s.output_latency_frames + s.input_latency_frames);
+    results[round] = s.roundtrip_frames_measured;
+    pv_engine_close_device(engine);
+    drain();
+    pv_engine_destroy(engine);
+    if (failed) return 2;
+  }
+  const int32_t diff = std::abs(results[0] - results[1]);
+  std::printf("Entre aberturas: %d amostra(s) de diferenca. %s\n", diff, diff <= 1 ? "OK (R5)." : "FALHOU (R5).");
+  return diff <= 1 ? 0 : 2;
+}
+
+// Callback do listen: só guarda a entrada e cala as saídas.
+class ListenCallback final : public playvs::DeviceCallback {
+ public:
+  ListenCallback(playvs::LoopbackChecker& checker, int32_t input) : checker_(checker), input_(input) {}
+  void deviceAudio(const float* const* inputs, int32_t numInputs, float* const* outputs, int32_t numOutputs,
+                   uint32_t frames) noexcept override {
+    for (int32_t ch = 0; ch < numOutputs; ++ch) std::fill_n(outputs[ch], frames, 0.0f);
+    if (inputs != nullptr && input_ < numInputs && inputs[input_] != nullptr) checker_.capture(pos_, inputs[input_], frames);
+    pos_ += frames;
+    frames_.store(pos_, std::memory_order_relaxed);
+  }
+  void deviceStarting(uint32_t rate, uint32_t) noexcept override {
+    rate_.store(rate);
+    checker_.requestResync();
+  }
+  void deviceError(const char*) noexcept override { error_.store(true); }
+  int64_t frames() const { return frames_.load(std::memory_order_relaxed); }
+  uint32_t rate() const { return rate_.load(); }
+  bool error() const { return error_.load(); }
+
+ private:
+  playvs::LoopbackChecker& checker_;
+  int32_t input_;
+  int64_t pos_ = 0;
+  std::atomic<int64_t> frames_{0};
+  std::atomic<uint32_t> rate_{0};
+  std::atomic<bool> error_{false};
+};
+
+// playvs-poc listen --device-type asio --input 0 --hours 1
+// Configuração C: confere de fora o tom piloto que sai do fone do iPad, com tolerância à
+// diferença entre os relógios dos dois aparelhos (o verificador acompanha a fase com uma reta).
+int listen(int argc, char* argv[]) {
+  DeviceOptions o;
+  if (!parseDeviceOptions(argc, argv, o, "--input")) return 1;
+  playvs::juce_device::registerJuceDevices();
+  std::unique_ptr<playvs::Device> device = playvs::deviceFactory()(o.type);
+  if (device == nullptr) {
+    std::fprintf(stderr, "tipo de aparelho indisponivel\n");
+    return 1;
+  }
+  playvs::DeviceRequest req;
+  req.type = o.type;
+  req.name = o.name;
+  req.bufferFrames = o.buffer;
+  req.inputChannels = o.input + 1;
+  req.outputChannels = 2;
+  playvs::DeviceInfo info;
+  std::string error;
+  if (device->open(req, info, &error) != PV_OK || info.inputChannels < req.inputChannels || info.sampleRate != 48000) {
+    std::fprintf(stderr, "nao abriu o aparelho: %s (taxa %u, %d entradas)\n", error.c_str(), info.sampleRate,
+                 info.inputChannels);
+    return 1;
+  }
+  playvs::LoopbackChecker checker;
+  checker.prepare(false);
+  ListenCallback cb(checker, o.input);
+  if (device->start(&cb) != PV_OK) {
+    std::fprintf(stderr, "o aparelho nao comecou\n");
+    return 1;
+  }
+  std::signal(SIGINT, onSignal);
+  std::printf("Escutando o tom piloto na entrada %d de %s. Ctrl+C para parar.\n", o.input + 1, info.name.c_str());
+  const auto start = std::chrono::steady_clock::now();
+  auto nextPrint = start + std::chrono::seconds(10);
+  uint64_t reported = 0;
+  playvs::LoopbackNotice n{};
+  auto report = [&](double elapsed) {
+    std::printf("[%7.0f s] %.0f s recebidos | falhas %llu | atrasos do verificador %llu | xruns %lld\n", elapsed,
+                static_cast<double>(cb.frames()) / 48000.0, static_cast<unsigned long long>(checker.glitches()),
+                static_cast<unsigned long long>(checker.overruns()), static_cast<long long>(device->xruns()));
+    std::fflush(stdout);
+  };
+  while (!gInterrupted.load() && !cb.error()) {
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+    checker.step();
+    while (checker.notices().pop(n))
+      if (n.kind == playvs::LoopbackNotice::Glitch)
+        std::printf("  falha no retorno na amostra %lld (tipo %d)\n", static_cast<long long>(n.position), n.glitchKind);
+    const auto now = std::chrono::steady_clock::now();
+    const double elapsed = std::chrono::duration<double>(now - start).count();
+    if (now >= nextPrint) {
+      nextPrint += std::chrono::seconds(10);
+      report(elapsed);
+    }
+    if (o.seconds > 0 && elapsed >= o.seconds) break;
+  }
+  reported = checker.glitches();
+  device->stop();
+  device->close();
+  if (cb.error()) std::printf("O driver avisou erro: o aparelho sumiu.\n");
+  std::printf("\nResumo:\n");
+  report(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+  const bool ok = reported == 0 && !cb.error();
+  std::printf("%s\n", ok ? "Zero falhas." : "HOUVE FALHAS.");
+  return ok ? 0 : 2;
+}
+
 void usage() {
   std::printf("playvs-poc (API do motor %u)\n", pv_api_version());
   std::printf("uso: playvs-poc devices\n");
   std::printf("     playvs-poc gen-stems --out PASTA [--songs 3] [--minutes 5]\n");
   std::printf("     playvs-poc play [--device-type asio|wasapi] [--device NOME] [--buffer 256]\n");
   std::printf("                     [--profile umc202hd-split|ipad-fone-split] [--hours H|--minutes M]\n");
-  std::printf("                     PASTA/musica-*/poc-manifest.json\n");
+  std::printf("                     [--loopback-input N] PASTA/musica-*/poc-manifest.json\n");
+  std::printf("     playvs-poc latency [--device-type asio|wasapi] [--buffer 256] --loopback-input 0\n");
+  std::printf("     playvs-poc listen [--device-type asio|wasapi] --input 0 [--hours H|--minutes M]\n");
 }
 
 }  // namespace
@@ -275,6 +493,8 @@ int main(int argc, char* argv[]) {
   if (argc >= 2 && juce::String(argv[1]) == "devices") return listDevices();
   if (argc >= 2 && juce::String(argv[1]) == "gen-stems") return genStems(argc, argv);
   if (argc >= 2 && juce::String(argv[1]) == "play") return play(argc, argv);
+  if (argc >= 2 && juce::String(argv[1]) == "latency") return latency(argc, argv);
+  if (argc >= 2 && juce::String(argv[1]) == "listen") return listen(argc, argv);
   usage();
   return argc >= 2 ? 1 : 0;
 }

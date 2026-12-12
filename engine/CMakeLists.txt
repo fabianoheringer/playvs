@@ -2,6 +2,8 @@
 add_library(playvs_engine STATIC
   src/device.cpp
   src/engine.cpp
+  src/loopback.cpp
+  src/loopback_checker.cpp
   src/manifest.cpp
   src/playlist.cpp
   src/process_memory.cpp

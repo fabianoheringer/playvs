@@ -8,6 +8,7 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(playvs_engine_tests
   abi_test.cpp
+  loopback_test.cpp
   manifest_test.cpp
   measurement_test.cpp
   device_test.cpp

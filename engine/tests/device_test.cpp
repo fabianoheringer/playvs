@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "device.h"
+#include "engine_internal.h"
 #include "playvs/engine.h"
 #include "test_songs.h"
 
@@ -23,6 +24,23 @@ std::atomic<uint32_t> gRate{48000};
 std::atomic<int32_t> gOutputs{2};
 std::atomic<bool> gFreeze{false};  // cabo puxado: o driver para de chamar
 std::vector<float> gCapture;       // canal 2 (banda) do que o motor entregou; lido depois de fechar
+// Cabo de retorno simulado: a entrada 1 recebe a saída 1 atrasada gLoopDelay amostras.
+std::atomic<int32_t> gLoopDelay{-1};  // -1 = sem cabo (entrada em silêncio)
+std::atomic<int32_t> gLoopDrop{0};    // amostras a perder na entrada no próximo callback
+std::atomic<int32_t> gSpeed{1};       // o aparelho falso corre gSpeed vezes o tempo real
+// Nos sanitizadores a correlação do chirp fica lenta demais para o verificador acompanhar o
+// aparelho acelerado; lá o teste de retorno corre em tempo real, como no palco.
+#if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
+constexpr int32_t kLoopbackSpeed = 1;
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer) || __has_feature(address_sanitizer) || __has_feature(realtime_sanitizer)
+constexpr int32_t kLoopbackSpeed = 1;
+#else
+constexpr int32_t kLoopbackSpeed = 4;
+#endif
+#else
+constexpr int32_t kLoopbackSpeed = 4;
+#endif
 
 class FakeDevice final : public playvs::Device {
  public:
@@ -36,6 +54,7 @@ class FakeDevice final : public playvs::Device {
     info.maxBufferFrames = buffer_;
     info.outputChannels = gOutputs.load();
     info.inputChannels = req.inputChannels;
+    numInputs_ = std::min(req.inputChannels, 1);
     info.outputLatencyFrames = 100;
     info.inputLatencyFrames = 90;
     return PV_OK;
@@ -45,16 +64,30 @@ class FakeDevice final : public playvs::Device {
     running_.store(true);
     left_.assign(buffer_, 0.0f);
     right_.assign(buffer_, 0.0f);
+    input_.assign(buffer_, 0.0f);
+    history_.assign(48000 * 60, 0.0f);
     thread_ = std::thread([this, cb] {
       cb->deviceStarting(gRate.load(), buffer_);
       float* outs[2] = {left_.data(), right_.data()};
-      const auto period = std::chrono::microseconds(1000000LL * buffer_ / 48000);
+      const float* ins[1] = {input_.data()};
+      const auto period = std::chrono::microseconds(1000000LL * buffer_ / 48000 / gSpeed.load());
       auto next = std::chrono::steady_clock::now();
+      int64_t pos = 0;      // amostras entregues
+      int64_t dropped = 0;  // amostras que a entrada perdeu
       while (running_.load()) {
         next += period;
         std::this_thread::sleep_until(next);
         if (gFreeze.load()) continue;
-        cb->deviceAudio(nullptr, 0, outs, 2, buffer_);
+        // A entrada vem antes da saída no mesmo callback, como no driver: o atraso é maior que o buffer.
+        dropped += gLoopDrop.exchange(0);
+        const int32_t delay = gLoopDelay.load();
+        for (uint32_t k = 0; k < buffer_; ++k) {
+          const int64_t src = pos + k - delay + dropped;
+          input_[k] = (delay >= 0 && src >= 0 && src < pos) ? history_[static_cast<std::size_t>(src % history_.size())] : 0.0f;
+        }
+        cb->deviceAudio(numInputs_ > 0 ? ins : nullptr, numInputs_, outs, 2, buffer_);
+        for (uint32_t k = 0; k < buffer_; ++k) history_[static_cast<std::size_t>((pos + k) % history_.size())] = left_[k];
+        pos += buffer_;
         if (gCapture.size() + buffer_ <= gCapture.capacity())
           gCapture.insert(gCapture.end(), right_.begin(), right_.end());
       }
@@ -73,7 +106,8 @@ class FakeDevice final : public playvs::Device {
   uint32_t buffer_ = 256;
   std::atomic<bool> running_{false};
   std::thread thread_;
-  std::vector<float> left_, right_;
+  std::vector<float> left_, right_, input_, history_;
+  int32_t numInputs_ = 0;
 };
 
 std::unique_ptr<playvs::Device> makeFake(int32_t /*type*/) { return std::make_unique<FakeDevice>(); }
@@ -84,6 +118,9 @@ struct FakeRegistration {
     gRate = 48000;
     gOutputs = 2;
     gFreeze = false;
+    gLoopDelay = -1;
+    gLoopDrop = 0;
+    gSpeed = 1;
     gCapture.clear();
     gCapture.reserve(48000 * 10);
     playvs::registerDeviceFactory(&makeFake);
@@ -256,5 +293,79 @@ TEST(Device, EstresseComandosAleatoriosESetPlaylistComDiscoRodando) {
   EXPECT_GT(playlists, 3);
   EXPECT_GT(stats(e).callbacks, 100u);
   EXPECT_EQ(pv_engine_close_device(e), PV_OK);
+  pv_engine_destroy(e);
+}
+
+// Teste de retorno com o cabo simulado (R4, R5, A16): a latência sai exata, o tom piloto passa
+// sem falhas com música tocando, e uma queda provocada na entrada vira LOOPBACK_GLITCH.
+TEST(Device, TesteDeRetornoMedeLatenciaEPegaQueda) {
+  FakeRegistration reg;
+  gLoopDelay = 700;
+  gSpeed = kLoopbackSpeed;
+  TempDir dir;
+  const std::string m = writeSong(dir.path(), "musica-1", {markerStem(1, 30 * 48000)});
+  pv_config cfg = asioConfig();
+  cfg.loopback_input = 0;
+  pv_engine* e = nullptr;
+  ASSERT_EQ(pv_engine_create(&cfg, &e), PV_OK);
+  ASSERT_EQ(pv_engine_open_device(e), PV_OK);
+  const char* paths[1] = {m.c_str()};
+  ASSERT_EQ(pv_engine_set_playlist(e, paths, 1, 1), PV_OK);
+  ASSERT_EQ(pv_engine_play(e, PV_NOW), PV_OK);
+
+  const bool measured = waitFor([&] { return stats(e).roundtrip_frames_measured >= 0; }, 20000ms);
+  std::string got;
+  for (int32_t v : playvs::diagnostics::roundtripMeasures(e)) got += std::to_string(v) + " ";
+  ASSERT_TRUE(measured) << "medidas: " << got << "atrasos do verificador: " << stats(e).loopback_verifier_overruns;
+  EXPECT_EQ(stats(e).roundtrip_frames_measured, 700);
+  EXPECT_EQ(stats(e).input_channels, 1);
+  // 1 s de tom piloto verificado (a 4x) sem falha.
+  const int64_t from = stats(e).clock_sample;
+  ASSERT_TRUE(waitFor([&] { return stats(e).clock_sample > from + 2 * 48000; }, 5000ms));
+  EXPECT_EQ(stats(e).loopback_glitches, 0u);
+
+  gLoopDrop = 37;
+  ASSERT_TRUE(waitFor([&] { return stats(e).loopback_glitches > 0; }, 3000ms));
+  const int64_t after = stats(e).clock_sample;
+  ASSERT_TRUE(waitFor([&] { return stats(e).clock_sample > after + 48000; }, 3000ms));
+  const pv_stats s = stats(e);
+  EXPECT_EQ(s.loopback_glitches, 1u);
+  EXPECT_EQ(s.loopback_verifier_overruns, 0u);
+  EXPECT_EQ(s.disk_underruns, 0u);
+  ASSERT_EQ(pv_engine_close_device(e), PV_OK);
+  int glitchEvents = 0;
+  for (const pv_event& ev : drainEvents(e)) {
+    if (ev.type == PV_EV_LOOPBACK_GLITCH) ++glitchEvents;
+    EXPECT_NE(ev.type, PV_EV_ERROR) << ev.detail;
+  }
+  EXPECT_EQ(glitchEvents, 1);
+  pv_engine_destroy(e);
+}
+
+// Sem cabo (ou sem permissão de microfone no iPad): o teste de retorno é recusado com ERROR,
+// sem contar falhas falsas, e a música continua.
+TEST(Device, TesteDeRetornoSemCaboDaErroSemFalhasFalsas) {
+  FakeRegistration reg;
+  gLoopDelay = -1;
+  gSpeed = kLoopbackSpeed;
+  pv_config cfg = asioConfig();
+  cfg.loopback_input = 0;
+  pv_engine* e = nullptr;
+  ASSERT_EQ(pv_engine_create(&cfg, &e), PV_OK);
+  ASSERT_EQ(pv_engine_open_device(e), PV_OK);
+  bool error = false;
+  ASSERT_TRUE(waitFor(
+      [&] {
+        for (const pv_event& ev : drainEvents(e))
+          if (ev.type == PV_EV_ERROR && std::string(ev.detail).find("teste de retorno") != std::string::npos) error = true;
+        return error;
+      },
+      10000ms));
+  const int64_t from = stats(e).clock_sample;
+  ASSERT_TRUE(waitFor([&] { return stats(e).clock_sample > from + 48000; }, 3000ms));
+  const pv_stats s = stats(e);
+  EXPECT_EQ(s.roundtrip_frames_measured, -1);
+  EXPECT_EQ(s.loopback_glitches, 0u);
+  ASSERT_EQ(pv_engine_close_device(e), PV_OK);
   pv_engine_destroy(e);
 }
