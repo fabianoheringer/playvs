@@ -85,8 +85,8 @@ inicio: 2.5
   definida e sem compassos repete os compassos e a letra da primeira.
 - Cada `|` fecha um compasso. Vários acordes num compasso dividem os tempos igualmente, a não ser
   que digam os tempos (`C:3 D:1`); `%` repete o compasso anterior; `-` é sem acorde.
-- `> texto` é uma linha de letra, presa ao primeiro compasso da linha de acordes seguinte (ou ao
-  último compasso da seção, se não houver mais acordes).
+- `> texto` é a letra cantada na linha de acordes logo acima dela, presa ao primeiro compasso
+  dessa linha. Letra antes da primeira linha de acordes da seção fica no primeiro compasso dela.
 - Transposição: o tom do dia sobe ou desce os acordes pela diferença em semitons para o `tom`
   da cifra (sem `tom`, a Setlist pede a diferença direto). A grafia segue o tom de destino:
   bemóis em F, Bb, Eb, Ab, Db e Gb (e nos menores relativos, Dm, Gm, Cm, Fm, Bbm e Ebm),
@@ -113,7 +113,7 @@ inicio: 2.5
 | R16 | "Gerar músicas de teste" cria N músicas sintéticas de M minutos numa pasta e as põe numa setlist nova, sem travar a tela | Desejável |
 | R17 | Fim da música: com transição "parar" o transporte para e a próxima fica escolhida, na posição 0; com "seguir" a próxima entra com corte seco (spec 0002, R2) | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
-| R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fontes embutidas) | Obrigatório |
+| R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
 ## Design
 
@@ -199,8 +199,8 @@ inicio: 2.5
 - A10 (R1, R11, R14; R2 e R3 de novo no hardware): no notebook com a UMC202HD, sem internet, tocar uma setlist de 3 músicas
   de teste por 15 min com o app aberto: zero falhas no contador e no teste de retorno, e a tela
   não apaga. (Hardware, depois.)
-- A12 (R14): o `pubspec.yaml` não usa `google_fonts` nem busca nada da rede; as fontes estão em
-  `assets/` (conferido por teste que lê o `pubspec.yaml`).
+- A12 (R14): o `pubspec.yaml` não usa `google_fonts` nem pacote de rede; o app usa a fonte do
+  sistema (conferido por teste que lê o `pubspec.yaml`).
 - A13 (R16): teste C++ da ponte: gerar 1 música de 2 s numa pasta temporária, com progresso, e a
   música abre no motor.
 - A11: o CI compila o app para Windows e publica o .zip.

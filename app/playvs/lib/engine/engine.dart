@@ -1,0 +1,169 @@
+// Interface do motor vista pelo app (spec 0004, Design). Duas implementações: a ponte nativa
+// (FfiEngine, com áudio) e o motor falso (FakeEngine, para testes e modo de demonstração).
+import 'dart:convert';
+
+/// Tipos de aparelho (PV_DEVICE_* de engine.h).
+class DeviceType {
+  static const int asio = 1;
+  static const int wasapiExclusive = 2;
+  static String name(int t) => switch (t) {
+        asio => 'ASIO',
+        wasapiExclusive => 'WASAPI exclusivo',
+        _ => 'tipo $t',
+      };
+}
+
+/// Estado do transporte (PV_TRANSPORT_*).
+class Transport {
+  static const int stopped = 0;
+  static const int preparing = 1;
+  static const int playing = 2;
+}
+
+/// Resposta de um comando: {"ok":true,...} ou {"ok":false,"code":...,"error":...}.
+class EngineResult {
+  EngineResult(this.json);
+  factory EngineResult.parse(String text) => EngineResult(jsonDecode(text) as Map<String, dynamic>);
+  factory EngineResult.ok([Map<String, dynamic> extra = const {}]) => EngineResult({'ok': true, ...extra});
+  factory EngineResult.error(String code, String error) => EngineResult({'ok': false, 'code': code, 'error': error});
+  final Map<String, dynamic> json;
+  bool get ok => json['ok'] == true;
+  String get code => (json['code'] ?? '') as String;
+  String get error => (json['error'] ?? '') as String;
+  @override
+  String toString() => ok ? 'ok' : '$code: $error';
+}
+
+/// Estatísticas do motor (pv_stats), lidas do cache da ponte.
+class EngineStatus {
+  EngineStatus({required this.open, this.device = '', Map<String, dynamic>? stats}) : stats = stats ?? const {};
+  factory EngineStatus.parse(String text) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    return EngineStatus(
+      open: j['open'] == true,
+      device: (j['device'] ?? '') as String,
+      stats: (j['stats'] as Map<String, dynamic>?) ?? const {},
+    );
+  }
+  static final closed = EngineStatus(open: false);
+
+  final bool open;
+  final String device;
+  final Map<String, dynamic> stats;
+
+  int _i(String k) => (stats[k] as num?)?.toInt() ?? 0;
+  double _d(String k) => (stats[k] as num?)?.toDouble() ?? 0;
+
+  int get sampleRate => _i('sample_rate');
+  int get bufferFrames => _i('buffer_frames');
+  int get transport => _i('transport');
+  int get songIndex => _i('song_index');
+  int get clockSample => _i('clock_sample');
+  int get songPositionSample => _i('song_position_sample');
+  int get callbacks => _i('callbacks');
+  int get lateCallbacks => _i('late_callbacks');
+  int get missedCallbacks => _i('missed_callbacks');
+  int get diskUnderruns => _i('disk_underruns');
+  int get loopbackGlitches => _i('loopback_glitches');
+  int get driverXruns => _i('driver_xruns');
+  int get roundtripFrames => _i('roundtrip_frames_measured');
+  int get outputLatencyFrames => _i('output_latency_frames');
+  int get inputLatencyFrames => _i('input_latency_frames');
+  int get outputChannels => _i('output_channels');
+  int get inputChannels => _i('input_channels');
+  int get clipped => _i('clipped_click') + _i('clipped_band');
+  double get cpuP99 => _d('cpu_p99_10s');
+  double get cpuPeakTotal => _d('cpu_peak_total');
+  int get privateBytes => _i('private_bytes');
+
+  /// Falhas de áudio que contam no contador do palco (spec 0003, R6).
+  int get failures =>
+      lateCallbacks + missedCallbacks + diskUnderruns + loopbackGlitches + (driverXruns > 0 ? driverXruns : 0);
+}
+
+class EngineEvent {
+  EngineEvent(this.type, {this.clock = 0, this.wallUs = 0, this.value = 0, this.detail = ''});
+  factory EngineEvent.fromJson(Map<String, dynamic> j) => EngineEvent(
+        j['type'] as String,
+        clock: (j['clock'] as num).toInt(),
+        wallUs: (j['wall_us'] as num).toInt(),
+        value: (j['value'] as num).toInt(),
+        detail: (j['detail'] ?? '') as String,
+      );
+  static List<EngineEvent> parseList(String text) =>
+      [for (final e in jsonDecode(text) as List) EngineEvent.fromJson(e as Map<String, dynamic>)];
+
+  final String type;
+  final int clock;
+  final int wallUs;
+  final int value;
+  final String detail;
+
+  DateTime get time =>
+      wallUs > 0 ? DateTime.fromMicrosecondsSinceEpoch(wallUs, isUtc: true).toLocal() : DateTime.now();
+
+  /// Eventos que são falha de áudio no contador.
+  bool get isAudioFailure => const {
+        'LATE_CALLBACK',
+        'MISSED_CALLBACK',
+        'DISK_UNDERRUN',
+        'LOOPBACK_GLITCH',
+        'DRIVER_XRUN',
+      }.contains(type);
+
+  @override
+  String toString() => '$type($value, $detail)';
+}
+
+class DeviceList {
+  DeviceList(this.names, this.defaultIndex);
+  final List<String> names;
+  final int defaultIndex;
+}
+
+class GenStatus {
+  GenStatus(this.json);
+  final Map<String, dynamic> json;
+  bool get running => json['running'] == true;
+  bool get done => json['done'] == true;
+  int get song => (json['song'] as num?)?.toInt() ?? 0;
+  int get songs => (json['songs'] as num?)?.toInt() ?? 0;
+  int get stem => (json['stem'] as num?)?.toInt() ?? 0;
+  int get stems => (json['stems'] as num?)?.toInt() ?? 0;
+  String get error => (json['error'] ?? '') as String;
+}
+
+abstract class Engine {
+  /// Verdadeiro no motor falso (sem DLL): a faixa de estado mostra "demonstração".
+  bool get isDemo;
+
+  /// Motivo do modo de demonstração, quando houver.
+  String get demoReason => '';
+
+  Future<DeviceList> devices(int deviceType);
+  Future<EngineResult> open({
+    required int deviceType,
+    required String deviceName,
+    required int bufferFrames,
+    int loopbackInput = -1,
+    String logPath = '',
+  });
+  Future<EngineResult> close();
+  Future<EngineResult> setPlaylist(List<String> manifestPaths);
+  Future<EngineResult> setOutputProfile(String name, int clickChannel, int bandChannel, double clickDb, double bandDb);
+  Future<EngineResult> play();
+  Future<EngineResult> stop();
+  Future<EngineResult> nextSong();
+  Future<EngineResult> setStemGain(String stemId, double gainDb);
+
+  /// Sem esperar: lê o cache.
+  EngineStatus readStatus();
+  List<EngineEvent> pollEvents();
+
+  Future<EngineResult> songInfo(String manifestPath);
+  Future<EngineResult> scanFolder(String folder);
+  Future<EngineResult> genStemsStart(String folder, int songs, double minutes);
+  GenStatus genStemsStatus();
+
+  Future<void> dispose();
+}

@@ -1,0 +1,244 @@
+// Motor de verdade pela ponte nativa (app/native, playvs_bridge.dll). Spec 0004, Design:
+// as chamadas que esperam a linha do cliente rodam num isolate de trabalho, nunca no da tela;
+// estado e eventos vêm do cache da ponte, lidos direto.
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:ffi/ffi.dart';
+
+import 'engine.dart';
+
+typedef _StrFn = Pointer<Utf8> Function();
+typedef _FreeC = Void Function(Pointer<Utf8>);
+typedef _FreeD = void Function(Pointer<Utf8>);
+typedef _InitC = Int32 Function();
+typedef _InitD = int Function();
+typedef _VoidC = Void Function();
+typedef _VoidD = void Function();
+typedef _VerC = Uint32 Function();
+typedef _VerD = int Function();
+
+const int kBridgeApiVersion = 1;
+
+/// Nome da biblioteca no sistema; PLAYVS_BRIDGE no ambiente troca o caminho.
+String bridgeLibraryPath() {
+  final env = Platform.environment['PLAYVS_BRIDGE'];
+  if (env != null && env.isNotEmpty) return env;
+  if (Platform.isWindows) return 'playvs_bridge.dll';
+  if (Platform.isMacOS) return 'libplayvs_bridge.dylib';
+  return 'libplayvs_bridge.so';
+}
+
+/// Abre a biblioteca, confere a versão e liga a ponte. Lança se não der.
+DynamicLibrary _openBridge(String path) {
+  final lib = DynamicLibrary.open(path);
+  final version = lib.lookupFunction<_VerC, _VerD>('pvb_api_version')();
+  if (version != kBridgeApiVersion) {
+    throw StateError('ponte na versão $version; o app espera $kBridgeApiVersion');
+  }
+  return lib;
+}
+
+String _take(DynamicLibrary lib, Pointer<Utf8> p) {
+  final free = lib.lookupFunction<_FreeC, _FreeD>('pvb_free');
+  if (p == nullptr) return '{"ok":false,"code":"NULL","error":"a ponte devolveu nulo"}';
+  final s = p.toDartString();
+  free(p);
+  return s;
+}
+
+/// Pedido para o isolate de trabalho.
+class _Request {
+  _Request(this.id, this.op, this.args);
+  final int id;
+  final String op;
+  final List<Object> args;
+}
+
+/// Isolate de trabalho: abre a mesma biblioteca e faz as chamadas que esperam.
+void _worker(List<Object> init) {
+  final reply = init[0] as SendPort;
+  final path = init[1] as String;
+  final inbox = ReceivePort();
+  reply.send(inbox.sendPort);
+  final lib = DynamicLibrary.open(path);
+
+  String call(String op, List<Object> a) {
+    return using((arena) {
+      Pointer<Utf8> s(int i) => (a[i] as String).toNativeUtf8(allocator: arena);
+      switch (op) {
+        case 'devices':
+          return _take(lib, lib.lookupFunction<Pointer<Utf8> Function(Int32), Pointer<Utf8> Function(int)>(
+              'pvb_devices_json')(a[0] as int));
+        case 'open':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Int32, Pointer<Utf8>, Uint32, Int32, Pointer<Utf8>),
+                      Pointer<Utf8> Function(int, Pointer<Utf8>, int, int, Pointer<Utf8>)>('pvb_open')(
+                  a[0] as int, s(1), a[2] as int, a[3] as int, s(4)));
+        case 'close':
+        case 'play':
+        case 'stop':
+        case 'next_song':
+          final name = op == 'close' ? 'pvb_close' : 'pvb_$op';
+          return _take(lib, lib.lookupFunction<_StrFn, _StrFn>(name)());
+        case 'set_playlist':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>(
+                  'pvb_set_playlist')(s(0)));
+        case 'set_output_profile':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>, Int32, Int32, Float, Float),
+                      Pointer<Utf8> Function(Pointer<Utf8>, int, int, double, double)>('pvb_set_output_profile')(
+                  s(0), a[1] as int, a[2] as int, a[3] as double, a[4] as double));
+        case 'set_stem_gain':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>, Float),
+                  Pointer<Utf8> Function(Pointer<Utf8>, double)>('pvb_set_stem_gain')(s(0), a[1] as double));
+        case 'song_info':
+        case 'scan_folder':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>(
+                  'pvb_$op')(s(0)));
+        case 'gen_stems_start':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>, Int32, Double),
+                  Pointer<Utf8> Function(Pointer<Utf8>, int, double)>('pvb_gen_stems_start')(
+                  s(0), a[1] as int, a[2] as double));
+        default:
+          return '{"ok":false,"code":"OP","error":"operação desconhecida: $op"}';
+      }
+    });
+  }
+
+  inbox.listen((msg) {
+    if (msg is _Request) {
+      String out;
+      try {
+        out = call(msg.op, msg.args);
+      } catch (e) {
+        out = '{"ok":false,"code":"DART","error":"${e.toString().replaceAll('"', "'")}"}';
+      }
+      reply.send([msg.id, out]);
+    } else if (msg == 'fim') {
+      inbox.close();
+    }
+  });
+}
+
+class FfiEngine implements Engine {
+  FfiEngine._(this._lib, this._path);
+
+  /// Liga a ponte. Lança se a biblioteca não carregar ou não iniciar.
+  static Future<FfiEngine> start([String? path]) async {
+    final p = path ?? bridgeLibraryPath();
+    final lib = _openBridge(p);
+    final rc = lib.lookupFunction<_InitC, _InitD>('pvb_init')();
+    if (rc != 0) throw StateError('pvb_init devolveu $rc');
+    final e = FfiEngine._(lib, p);
+    await e._startWorker();
+    return e;
+  }
+
+  final DynamicLibrary _lib;
+  final String _path;
+  late final SendPort _toWorker;
+  final ReceivePort _fromWorker = ReceivePort();
+  final Map<int, Completer<String>> _pending = {};
+  int _nextId = 1;
+  Isolate? _isolate;
+
+  late final _stats = _lib.lookupFunction<_StrFn, _StrFn>('pvb_stats_json');
+  late final _events = _lib.lookupFunction<_StrFn, _StrFn>('pvb_poll_events_json');
+  late final _gen = _lib.lookupFunction<_StrFn, _StrFn>('pvb_gen_stems_status');
+
+  Future<void> _startWorker() async {
+    final ready = Completer<SendPort>();
+    _fromWorker.listen((msg) {
+      if (msg is SendPort) {
+        ready.complete(msg);
+      } else if (msg is List) {
+        _pending.remove(msg[0] as int)?.complete(msg[1] as String);
+      }
+    });
+    _isolate = await Isolate.spawn(_worker, [_fromWorker.sendPort, _path], debugName: 'playvs-ponte');
+    _toWorker = await ready.future;
+  }
+
+  Future<EngineResult> _call(String op, [List<Object> args = const []]) async {
+    final id = _nextId++;
+    final c = Completer<String>();
+    _pending[id] = c;
+    _toWorker.send(_Request(id, op, args));
+    return EngineResult.parse(await c.future);
+  }
+
+  @override
+  bool get isDemo => false;
+  @override
+  String get demoReason => '';
+
+  @override
+  Future<DeviceList> devices(int deviceType) async {
+    final r = await _call('devices', [deviceType]);
+    if (!r.ok) return DeviceList(const [], -1);
+    return DeviceList([for (final n in r.json['devices'] as List) n as String], (r.json['default'] as num).toInt());
+  }
+
+  @override
+  Future<EngineResult> open({
+    required int deviceType,
+    required String deviceName,
+    required int bufferFrames,
+    int loopbackInput = -1,
+    String logPath = '',
+  }) =>
+      _call('open', [deviceType, deviceName, bufferFrames, loopbackInput, logPath]);
+
+  @override
+  Future<EngineResult> close() => _call('close');
+  @override
+  Future<EngineResult> setPlaylist(List<String> manifestPaths) => _call('set_playlist', [manifestPaths.join('\n')]);
+  @override
+  Future<EngineResult> setOutputProfile(String name, int clickChannel, int bandChannel, double clickDb, double bandDb) =>
+      _call('set_output_profile', [name, clickChannel, bandChannel, clickDb, bandDb]);
+  @override
+  Future<EngineResult> play() => _call('play');
+  @override
+  Future<EngineResult> stop() => _call('stop');
+  @override
+  Future<EngineResult> nextSong() => _call('next_song');
+  @override
+  Future<EngineResult> setStemGain(String stemId, double gainDb) => _call('set_stem_gain', [stemId, gainDb]);
+
+  @override
+  EngineStatus readStatus() => EngineStatus.parse(_take(_lib, _stats()));
+  @override
+  List<EngineEvent> pollEvents() => EngineEvent.parseList(_take(_lib, _events()));
+
+  @override
+  Future<EngineResult> songInfo(String manifestPath) => _call('song_info', [manifestPath]);
+  @override
+  Future<EngineResult> scanFolder(String folder) => _call('scan_folder', [folder]);
+  @override
+  Future<EngineResult> genStemsStart(String folder, int songs, double minutes) =>
+      _call('gen_stems_start', [folder, songs, minutes]);
+  @override
+  GenStatus genStemsStatus() => GenStatus(EngineResult.parse(_take(_lib, _gen())).json);
+
+  @override
+  Future<void> dispose() async {
+    await close();
+    _toWorker.send('fim');
+    _isolate?.kill(priority: Isolate.beforeNextEvent);
+    _fromWorker.close();
+    _lib.lookupFunction<_VoidC, _VoidD>('pvb_shutdown')();
+  }
+}

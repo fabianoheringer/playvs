@@ -1,0 +1,490 @@
+// Tela Montagem da música (spec 0003, tela 5; spec 0004): carregar a cifra por arquivo, ver e
+// editar as seções, os acordes por compasso e a letra; salvar na pasta da música.
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../controller/show_controller.dart';
+import '../model/app_data.dart';
+import '../model/chord_chart.dart';
+import 'theme.dart';
+
+class ArrangeScreen extends StatefulWidget {
+  const ArrangeScreen({super.key, required this.c});
+  final ShowController c;
+  @override
+  State<ArrangeScreen> createState() => _ArrangeScreenState();
+}
+
+class _ArrangeScreenState extends State<ArrangeScreen> {
+  String? songId;
+  ChordChart? draft;
+  bool dirty = false;
+  int section = 0;
+  String? message;
+  bool messageIsError = false;
+
+  ShowController get c => widget.c;
+
+  void _sync(Song song) {
+    if (songId == song.id) return;
+    songId = song.id;
+    final chart = c.chartFor(song);
+    draft = chart == null ? null : ChordChart.parse(chart.write());
+    dirty = false;
+    section = 0;
+    message = c.chartErrors[song.id];
+    messageIsError = message != null;
+  }
+
+  void _edit(VoidCallback change) => setState(() {
+        change();
+        dirty = true;
+      });
+
+  void _say(String? text, {bool error = false}) => setState(() {
+        message = text;
+        messageIsError = error;
+      });
+
+  Future<void> _upload(Song song) async {
+    final file = await openFile(acceptedTypeGroups: const [
+      XTypeGroup(label: 'Cifra do playvs', extensions: ['txt']),
+    ]);
+    if (file == null) return;
+    final text = await File(file.path).readAsString();
+    final err = c.loadChartText(song, text);
+    if (err != null) {
+      _say('Cifra não carregada. $err', error: true);
+      return;
+    }
+    songId = null;
+    setState(() => _sync(song));
+    _say('Cifra carregada e salva na pasta da música.');
+  }
+
+  void _save(Song song) {
+    final d = draft;
+    if (d == null) return;
+    // Confere relendo o texto: o que vai para o disco é o que o Palco vai ler.
+    try {
+      ChordChart.parse(d.write());
+    } on ChordChartError catch (e) {
+      _say('Não salvei: $e', error: true);
+      return;
+    }
+    final err = c.saveChart(song, d);
+    if (err != null) {
+      _say(err, error: true);
+    } else {
+      setState(() => dirty = false);
+      _say('Salvo.');
+    }
+  }
+
+  Future<String?> _ask(String title, String initial, {String hint = ''}) {
+    final ctl = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          decoration: InputDecoration(helperText: hint),
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(context, ctl.text), child: const Text('OK')),
+        ],
+      ),
+    );
+  }
+
+  /// Interpreta o texto de um compasso ("Em C", "C:3 D:1", "-") com o compasso da cifra.
+  Bar? _parseBar(String text, ChordChart d) {
+    try {
+      final one = ChordChart.parse('bpm: 60\ncompasso: ${d.beatsPerBar}/${d.beatUnit}\n[x]\n| ${text.trim()} |');
+      return one.sections.first.lines.first.bars.first;
+    } on ChordChartError catch (e) {
+      _say('Compasso inválido: ${e.message}', error: true);
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final song = c.currentSong;
+    if (song == null) {
+      return const Center(child: Text('Escolha uma música na setlist.', style: TextStyle(fontSize: 20)));
+    }
+    _sync(song);
+    final d = draft;
+    final idx = c.currentIndex;
+    return Padding(
+      padding: const EdgeInsets.all(10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: Text('Montagem: ${song.title}',
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+          ),
+          if (dirty) const Text('alterações não salvas  ', style: TextStyle(color: PvColors.warning)),
+          OutlinedButton.icon(
+            key: const Key('arrange-upload'),
+            onPressed: () => _upload(song),
+            icon: const Icon(Icons.upload_file),
+            label: const Text('Carregar arquivo de cifra'),
+          ),
+          const SizedBox(width: 8),
+          const Tooltip(
+            message: 'Detectar acordes pelo áudio: vem depois (issue #15)',
+            child: OutlinedButton(onPressed: null, child: Text('Detectar por IA (depois)')),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            key: const Key('arrange-save'),
+            onPressed: d != null && dirty ? () => _save(song) : null,
+            icon: const Icon(Icons.save),
+            label: const Text('Salvar'),
+          ),
+        ]),
+        if (message != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(message!,
+                key: const Key('arrange-message'),
+                style: TextStyle(color: messageIsError ? PvColors.error : PvColors.accent)),
+          ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: d == null
+              ? Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('Esta música não tem cifra.', style: TextStyle(fontSize: 20)),
+                    const SizedBox(height: 8),
+                    const Text('Carregue um arquivo .cifra.txt ou comece uma em branco.',
+                        style: TextStyle(color: PvColors.textDim)),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      key: const Key('arrange-new'),
+                      onPressed: () => _edit(() {
+                        draft = ChordChart(bpm: 120, sections: [
+                          Section('Intro', lines: [
+                            ChordLine([for (var i = 0; i < 4; i++) Bar([ChordSlot(null)])])
+                          ]),
+                        ]);
+                      }),
+                      child: const Text('Começar cifra em branco'),
+                    ),
+                  ]),
+                )
+              : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SizedBox(width: 250, child: _sections(d)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _grid(d, idx)),
+                  const SizedBox(width: 10),
+                  SizedBox(width: 230, child: _header(d)),
+                ]),
+        ),
+      ]),
+    );
+  }
+
+  // Material (e não Container) para a tinta dos ListTile aparecer.
+  Widget _box(Widget child) => Material(
+        color: PvColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: PvColors.line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: const EdgeInsets.all(10), child: child),
+      );
+
+  Widget _sections(ChordChart d) {
+    if (section >= d.sections.length) section = d.sections.isEmpty ? 0 : d.sections.length - 1;
+    return _box(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Estrutura', style: TextStyle(fontSize: 15, color: PvColors.textDim, fontWeight: FontWeight.w700)),
+      Expanded(
+        child: ListView(children: [
+          for (var i = 0; i < d.sections.length; i++)
+            ListTile(
+              key: Key('arrange-section-$i'),
+              dense: true,
+              selected: i == section,
+              selectedTileColor: PvColors.surfaceHigh,
+              title: Text('${d.sections[i].name}${d.sections[i].repeat > 1 ? ' ×${d.sections[i].repeat}' : ''}',
+                  style: const TextStyle(fontSize: 16)),
+              subtitle: Text(d.sections[i].isReference
+                  ? 'repete a primeira'
+                  : '${d.definitionOf(d.sections[i]).bars.length} compassos'),
+              onTap: () => setState(() => section = i),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  key: Key('arrange-up-$i'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: i == 0
+                      ? null
+                      : () => _edit(() {
+                            final s = d.sections.removeAt(i);
+                            d.sections.insert(i - 1, s);
+                            section = i - 1;
+                          }),
+                  icon: const Icon(Icons.arrow_upward, size: 18),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: i + 1 >= d.sections.length
+                      ? null
+                      : () => _edit(() {
+                            final s = d.sections.removeAt(i);
+                            d.sections.insert(i + 1, s);
+                            section = i + 1;
+                          }),
+                  icon: const Icon(Icons.arrow_downward, size: 18),
+                ),
+              ]),
+            ),
+        ]),
+      ),
+      Wrap(spacing: 6, children: [
+        TextButton(
+          onPressed: () async {
+            final name = await _ask('Nova seção', 'Verso ${d.sections.length + 1}',
+                hint: 'Com o nome de uma seção que já existe, ela repete aquela.');
+            if (name == null || name.trim().isEmpty) return;
+            _edit(() {
+              final exists = d.sections.any((s) => s.name == name.trim() && !s.isReference);
+              d.sections.add(Section(name.trim(),
+                  lines: exists
+                      ? null
+                      : [
+                          ChordLine([for (var i = 0; i < d.beatsPerBar.clamp(1, 4); i++) Bar([ChordSlot(null)])])
+                        ]));
+              section = d.sections.length - 1;
+            });
+          },
+          child: const Text('+ Seção'),
+        ),
+        if (d.sections.isNotEmpty) ...[
+          TextButton(
+            onPressed: () async {
+              final s = d.sections[section];
+              final v = await _ask('Repetições de ${s.name}', '${s.repeat}');
+              final n = int.tryParse(v ?? '');
+              if (n != null && n >= 1 && n <= 99) _edit(() => s.repeat = n);
+            },
+            child: const Text('Repetir'),
+          ),
+          TextButton(
+            onPressed: () async {
+              final s = d.sections[section];
+              final v = await _ask('Nome da seção', s.name);
+              if (v != null && v.trim().isNotEmpty) _edit(() => s.name = v.trim());
+            },
+            child: const Text('Renomear'),
+          ),
+          TextButton(
+            onPressed: () => _edit(() => d.sections.removeAt(section)),
+            child: const Text('Tirar', style: TextStyle(color: PvColors.error)),
+          ),
+        ],
+      ]),
+    ]));
+  }
+
+  Widget _grid(ChordChart d, int setlistIndex) {
+    if (d.sections.isEmpty) return _box(const Center(child: Text('Sem seções.')));
+    final entry = d.sections[section];
+    final def = d.definitionOf(entry);
+    final transpose = c.transposeOf(setlistIndex);
+    final dayKey = c.dayKey(setlistIndex);
+    return _box(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Text(entry.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 12),
+        if (transpose != 0)
+          Text('mostrando no tom do dia ($dayKey); grava no tom original',
+              style: const TextStyle(color: PvColors.textDim)),
+        const Spacer(),
+        if (entry.isReference)
+          TextButton(
+            onPressed: () => _edit(() {
+              entry.lines = [
+                for (final l in def.lines) ChordLine([for (final b in l.bars) b.copy()], lyric: l.lyric)
+              ];
+              entry.leadLyric = def.leadLyric;
+            }),
+            child: const Text('Editar separada da primeira'),
+          ),
+      ]),
+      if (entry.isReference)
+        Text('Repete os acordes e a letra da primeira "${entry.name}". Editar aqui muda as duas.',
+            style: const TextStyle(color: PvColors.textDim)),
+      const SizedBox(height: 8),
+      Expanded(
+        child: ListView(children: [
+          for (var li = 0; li < def.lines.length; li++) ...[
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (var bi = 0; bi < def.lines[li].bars.length; bi++)
+                _BarCell(
+                  key: Key('arrange-bar-$li-$bi'),
+                  bar: def.lines[li].bars[bi],
+                  beatsPerBar: d.beatsPerBar,
+                  transpose: transpose,
+                  dayKey: dayKey,
+                  onTap: () async {
+                    final b = def.lines[li].bars[bi];
+                    final v = await _ask('Compasso ${bi + 1}', b.slots.map((s) => s.format()).join(' '),
+                        hint: 'Acordes separados por espaço; C:3 D:1 dá os tempos; - é sem acorde.');
+                    if (v == null) return;
+                    final parsed = _parseBar(v, d);
+                    if (parsed != null) _edit(() => def.lines[li].bars[bi] = parsed);
+                  },
+                ),
+              IconButton(
+                tooltip: 'Mais um compasso',
+                onPressed: () => _edit(() => def.lines[li].bars.add(Bar([ChordSlot(null)]))),
+                icon: const Icon(Icons.add_box_outlined),
+              ),
+              if (def.lines[li].bars.length > 1)
+                IconButton(
+                  tooltip: 'Tirar o último compasso',
+                  onPressed: () => _edit(() => def.lines[li].bars.removeLast()),
+                  icon: const Icon(Icons.indeterminate_check_box_outlined),
+                ),
+            ]),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 12),
+              child: TextFormField(
+                key: Key('arrange-lyric-$li'),
+                initialValue: def.lines[li].lyric ?? '',
+                maxLines: null,
+                decoration: const InputDecoration(isDense: true, hintText: 'Letra desta linha (opcional)'),
+                onChanged: (v) => _edit(() => def.lines[li].lyric = v.trim().isEmpty ? null : v),
+              ),
+            ),
+          ],
+          TextButton.icon(
+            onPressed: () => _edit(() {
+              if (entry.isReference) return;
+              def.lines.add(ChordLine([for (var i = 0; i < 4; i++) Bar([ChordSlot(null)])]));
+            }),
+            icon: const Icon(Icons.playlist_add),
+            label: const Text('Nova linha de compassos'),
+          ),
+        ]),
+      ),
+    ]));
+  }
+
+  Widget _header(ChordChart d) {
+    Widget row(String label, String value, Future<void> Function() onEdit) => ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text(label, style: const TextStyle(color: PvColors.textDim)),
+          subtitle: Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: PvColors.text)),
+          trailing: const Icon(Icons.edit, size: 18),
+          onTap: onEdit,
+        );
+    final t = d.timeline();
+    return _box(ListView(children: [
+      const Text('Tempo e tom', style: TextStyle(fontSize: 15, color: PvColors.textDim, fontWeight: FontWeight.w700)),
+      row('Tom original', d.key ?? 'sem tom', () async {
+        final v = await _ask('Tom original', d.key ?? '', hint: 'Ex.: G, Bb, F#m. Vazio = sem tom.');
+        if (v == null) return;
+        final k = v.trim();
+        if (k.isEmpty || RegExp(r'^[A-G](#|b)?m?$').hasMatch(k)) {
+          _edit(() => d.key = k.isEmpty ? null : k);
+        } else {
+          _say('Tom inválido: $k', error: true);
+        }
+      }),
+      row('BPM', d.bpm.toString(), () async {
+        final v = double.tryParse((await _ask('BPM', d.bpm.toString()) ?? '').replaceAll(',', '.'));
+        if (v != null && v >= 20 && v <= 400) _edit(() => d.bpm = v);
+      }),
+      row('Compasso', '${d.beatsPerBar}/${d.beatUnit}', () async {
+        final v = await _ask('Compasso', '${d.beatsPerBar}/${d.beatUnit}', hint: 'N/4 ou N/8');
+        final m = RegExp(r'^(\d+)\s*/\s*(4|8)$').firstMatch(v?.trim() ?? '');
+        if (m != null) {
+          _edit(() {
+            d.beatsPerBar = int.parse(m.group(1)!).clamp(1, 16);
+            d.beatUnit = int.parse(m.group(2)!);
+          });
+        }
+      }),
+      row('Início do 1º compasso', '${d.startSeconds} s', () async {
+        final v = double.tryParse((await _ask('Segundos até o primeiro compasso', '${d.startSeconds}') ?? '')
+            .replaceAll(',', '.'));
+        if (v != null && v >= 0) _edit(() => d.startSeconds = v);
+      }),
+      const Divider(),
+      Text('${t.sections.length} seções tocadas, ${(t.totalBeats / d.beatsPerBar).round()} compassos, '
+          '${(t.totalBeats * d.secondsPerBeat / 60).toStringAsFixed(1)} min',
+          style: const TextStyle(color: PvColors.textDim)),
+    ]));
+  }
+}
+
+class _BarCell extends StatelessWidget {
+  const _BarCell({
+    super.key,
+    required this.bar,
+    required this.beatsPerBar,
+    required this.transpose,
+    required this.dayKey,
+    required this.onTap,
+  });
+  final Bar bar;
+  final int beatsPerBar;
+  final int transpose;
+  final String? dayKey;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final lengths = bar.beatLengths(beatsPerBar);
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        width: 150,
+        height: 56,
+        decoration: BoxDecoration(
+          color: PvColors.surfaceHigh,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: PvColors.line),
+        ),
+        child: Row(children: [
+          for (var i = 0; i < bar.slots.length; i++)
+            Expanded(
+              flex: (lengths[i] * 100).round().clamp(1, 100000),
+              child: Container(
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: i == 0 ? null : const Border(left: BorderSide(color: PvColors.line)),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      bar.slots[i].chord == null
+                          ? '—'
+                          : (transpose == 0
+                              ? bar.slots[i].chord!
+                              : transposeChord(bar.slots[i].chord!, transpose, targetKey: dayKey)),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}

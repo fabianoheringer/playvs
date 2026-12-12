@@ -89,3 +89,60 @@ jobs:
         run: cmake --build build --parallel
       - name: Testar
         run: ctest --test-dir build --output-on-failure
+
+  app-test:
+    name: App (Flutter, testes)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app/playvs
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+      - name: Dependências
+        run: flutter pub get
+      - name: Análise
+        run: flutter analyze
+      - name: Testes
+        run: flutter test
+
+  app-windows:
+    name: App Windows (pacote)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+      - name: Ponte do motor (JUCE e ASIO)
+        run: |
+          cmake -S . -B build-app -DPLAYVS_WITH_JUCE=ON -DPLAYVS_BUILD_TESTS=OFF
+          cmake --build build-app --config Release --target playvs_bridge --parallel
+      - name: App
+        working-directory: app/playvs
+        run: |
+          flutter pub get
+          flutter build windows --release
+      - name: Pacote
+        shell: pwsh
+        run: |
+          $out = "app/playvs/build/windows/x64/runner/Release"
+          if (-not (Test-Path "$out/playvs_bridge.dll")) { throw "a playvs_bridge.dll não entrou no pacote" }
+          # Runtime do Visual C++ junto, para abrir em máquina sem o Visual Studio.
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR/System32/$dll" $out
+          }
+          Compress-Archive -Path "$out/*" -DestinationPath playvs-windows.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: playvs-windows
+          path: playvs-windows.zip
+          retention-days: 30
