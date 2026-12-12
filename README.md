@@ -21,7 +21,8 @@ CLAUDE.md      regras do projeto para o Claude Code
 
 ## Compilar e testar
 
-Precisa de CMake 3.22 ou mais novo e de um compilador C++20 (Visual Studio 2022, Xcode ou Clang).
+Precisa de CMake 3.22 ou mais novo e de um compilador C++20 (Visual Studio 2022 ou 2026, Xcode
+ou Clang). Com o Visual Studio 2026, o CMake precisa ser 4.2 ou mais novo.
 
 ```sh
 cmake -S . -B build
