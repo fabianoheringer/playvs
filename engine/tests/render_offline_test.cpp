@@ -1,37 +1,35 @@
-// Renderização offline no dispositivo nulo (spec 0002, A6/A7 em versão inicial).
+// Renderização offline no dispositivo nulo (spec 0002, R10 e A7 em versão inicial).
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <vector>
 
 #include "playvs/engine.h"
+#include "test_songs.h"
+
+using namespace playvs_test;
 
 namespace {
 
-struct Render {
-  std::vector<float> click, band;
-};
-
-pv_config nullConfig(uint32_t buffer) {
-  pv_config c{};
-  c.struct_size = sizeof(c);
-  c.sample_rate = 48000;
-  c.buffer_frames = buffer;
-  c.read_ahead_ms = 2000;
-  c.device_type = PV_DEVICE_NULL;
-  c.loopback_input = -1;
-  return c;
+// Música de teste com click (bus de click) e um seno estéreo (bus da banda).
+std::string writeTestSong(const fs::path& dir) {
+  return writeSong(dir, "musica-1",
+                   {StemDef{"click", "click", 1, 3 * 48000,
+                            [](int64_t k, int) { return static_cast<int16_t>(k % 24000 < 480 ? 12000 : 0); }},
+                    StemDef{"teclado", "keys", 2, 3 * 48000, [](int64_t k, int c) {
+                              return static_cast<int16_t>(8000.0 * std::sin(0.0287 * static_cast<double>(k) + c));
+                            }}});
 }
 
-Render renderWith(uint32_t buffer, uint32_t frames, int64_t playAt) {
+Output renderWith(const std::string& manifest, uint32_t buffer, uint32_t frames, int64_t playAt) {
   pv_engine* e = nullptr;
   pv_config cfg = nullConfig(buffer);
   EXPECT_EQ(pv_engine_create(&cfg, &e), PV_OK);
   EXPECT_EQ(pv_engine_open_device(e), PV_OK);
+  const char* paths[1] = {manifest.c_str()};
+  EXPECT_EQ(pv_engine_set_playlist(e, paths, 1, 1), PV_OK);
   EXPECT_EQ(pv_engine_play(e, playAt), PV_OK);
-  Render r{std::vector<float>(frames), std::vector<float>(frames)};
-  float* chans[2] = {r.click.data(), r.band.data()};
-  EXPECT_EQ(pv_engine_render_offline(e, chans, 2, frames), PV_OK);
+  Output r = render(e, frames);
   pv_engine_destroy(e);
   return r;
 }
@@ -53,10 +51,12 @@ TEST(RenderOffline, AparelhoRealAindaNaoExisteNoEsqueleto) {
 }
 
 TEST(RenderOffline, IgualComBlocosDe64_128e256) {
-  constexpr uint32_t kFrames = 48000 * 2 + 77;
-  const Render a = renderWith(64, kFrames, 1000);
-  const Render b = renderWith(128, kFrames, 1000);
-  const Render c = renderWith(256, kFrames, 1000);
+  TempDir dir;
+  const std::string m = writeTestSong(dir.path());
+  constexpr uint32_t kFrames = 48000 * 7 + 77;  // passa pela repetição da música
+  const Output a = renderWith(m, 64, kFrames, 1000);
+  const Output b = renderWith(m, 128, kFrames, 1000);
+  const Output c = renderWith(m, 256, kFrames, 1000);
   EXPECT_EQ(a.click, b.click);
   EXPECT_EQ(a.click, c.click);
   EXPECT_EQ(a.band, b.band);
@@ -64,30 +64,40 @@ TEST(RenderOffline, IgualComBlocosDe64_128e256) {
 }
 
 TEST(RenderOffline, PlayComecaNaAmostraExata) {
+  TempDir dir;
+  const std::string m = writeTestSong(dir.path());
   constexpr int64_t kAt = 12345;  // no meio de um bloco de 256
-  const Render r = renderWith(256, 20000, kAt);
-  for (int64_t i = 0; i < kAt; ++i) ASSERT_EQ(r.band[static_cast<size_t>(i)], 0.0f) << "amostra " << i;
-  // Primeira amostra tocada é a posição 0 da música: seno em fase 0 vale 0, a seguinte não.
-  EXPECT_EQ(r.band[kAt], 0.0f);
+  const Output r = renderWith(m, 256, 20000, kAt);
+  for (int64_t i = 0; i < kAt; ++i) {
+    ASSERT_EQ(r.band[static_cast<size_t>(i)], 0.0f) << "amostra " << i;
+    ASSERT_EQ(r.click[static_cast<size_t>(i)], 0.0f) << "amostra " << i;
+  }
+  // A primeira amostra tocada é a posição 0 da música: o click da batida 0 começa em kAt.
+  EXPECT_EQ(r.click[kAt], 12000.0f / 32768.0f);
   EXPECT_NE(r.band[kAt + 1], 0.0f);
-  // O click da batida 0 começa em kAt e fica só no canal de click.
-  EXPECT_NE(r.click[kAt + 1], 0.0f);
 }
 
 TEST(RenderOffline, ClickSoNaSaida1BandaSoNaSaida2) {
-  const Render r = renderWith(256, 48000, 0);
+  TempDir dir;
+  const std::string m = writeTestSong(dir.path());
+  const Output r = renderWith(m, 256, 48000, 0);
   // Fora dos 10 ms do click, o canal de click é silêncio absoluto.
   for (size_t i = 480; i < 24000; ++i) ASSERT_EQ(r.click[i], 0.0f) << "amostra " << i;
+  for (size_t i = 0; i < 480; ++i) ASSERT_EQ(r.click[i], 12000.0f / 32768.0f) << "amostra " << i;
   double bandEnergy = 0;
   for (float v : r.band) bandEnergy += static_cast<double>(v) * v;
   EXPECT_GT(bandEnergy, 0.0);
 }
 
 TEST(RenderOffline, ComandoAtrasadoVaiParaOProximoBlocoEConta) {
+  TempDir dir;
+  const std::string m = writeTestSong(dir.path());
   pv_engine* e = nullptr;
   pv_config cfg = nullConfig(256);
   ASSERT_EQ(pv_engine_create(&cfg, &e), PV_OK);
   ASSERT_EQ(pv_engine_open_device(e), PV_OK);
+  const char* paths[1] = {m.c_str()};
+  ASSERT_EQ(pv_engine_set_playlist(e, paths, 1, 1), PV_OK);
   std::vector<float> l(1024), r(1024);
   float* chans[2] = {l.data(), r.data()};
   ASSERT_EQ(pv_engine_render_offline(e, chans, 2, 1024), PV_OK);
@@ -108,6 +118,7 @@ TEST(RenderOffline, ComandoAtrasadoVaiParaOProximoBlocoEConta) {
     if (ev.type == PV_EV_SONG_STARTED) {
       sawStarted = true;
       EXPECT_EQ(ev.clock_sample, 1024);
+      EXPECT_STREQ(ev.detail, "musica-1");
     }
   }
   EXPECT_TRUE(sawLate);

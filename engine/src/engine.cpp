@@ -1,8 +1,8 @@
-// Esqueleto do motor (spec 0002). Hoje: dispositivo nulo, transporte play/stop com carimbo
-// em amostras, click e tom de banda sintéticos, roteamento por perfil e contagem de corte.
-// O leitor de WAV já existe (wav_reader.h), mas ainda não está ligado ao motor.
-// Ainda falta (fase 1): linha de disco, lista de músicas, ganho por stem,
-// camada de dispositivo JUCE (ASIO, WASAPI, iOS), log JSON Lines e teste de retorno.
+// Motor (spec 0002). Hoje: dispositivo nulo, lista de músicas lida do disco com buffers de
+// 2 s por stem (playlist.h), transporte play/stop/next_song com carimbo em amostras, corte seco
+// entre músicas, soma por bus, roteamento por perfil e contagem de corte.
+// Ainda falta (fase 1): ganho por stem com rampa, camada de dispositivo JUCE (ASIO, WASAPI,
+// iOS) com a linha de disco própria, log JSON Lines e teste de retorno.
 #include "playvs/engine.h"
 
 #include <algorithm>
@@ -10,9 +10,14 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <memory>
 #include <new>
-#include <numbers>
+#include <string>
+#include <vector>
 
+#include "engine_internal.h"
+#include "playlist.h"
 #include "spsc_queue.h"
 
 // Marca o caminho do callback para o RealtimeSanitizer (LLVM 20+). Em outros compiladores some.
@@ -29,16 +34,9 @@ constexpr std::size_t kCommandQueueSize = 256;
 constexpr std::size_t kPendingCommands = 256;
 constexpr std::size_t kEventQueueSize = 1024;
 
-// Sinais sintéticos: as fases saem da posição absoluta em amostras, então o resultado
-// não depende do tamanho do bloco (R10).
-constexpr int64_t kBeatSamples = 24000;   // 120 BPM a 48 kHz
-constexpr int64_t kClickSamples = 480;    // 10 ms
-constexpr double kClickHz = 1000.0;
-constexpr double kClickAmp = 0.5;
-constexpr double kBandHz = 220.0;         // ciclos inteiros por segundo: período exato de 48000
-constexpr double kBandAmp = 0.25;
+constexpr uint32_t kMaxBlockFrames = 4096;  // maior buffer_frames aceito em pv_engine_create
 
-enum class CommandType : int32_t { Play, Stop, SetProfile };
+enum class CommandType : int32_t { Play, Stop, NextSong, SetProfile };
 
 struct Command {
   CommandType type;
@@ -51,19 +49,18 @@ struct InternalEvent {
   int32_t type;
   int64_t clock_sample;
   int64_t value;
+  int32_t song;  // -1 = nenhuma
+  int32_t stem;  // -1 = nenhum
 };
 
-double clickSample(int64_t pos) {
-  const int64_t k = pos % kBeatSamples;
-  if (k >= kClickSamples) return 0.0;
-  const double env = 1.0 - static_cast<double>(k) / static_cast<double>(kClickSamples);
-  return kClickAmp * env *
-         std::sin(2.0 * std::numbers::pi * kClickHz * static_cast<double>(k) / kSampleRate);
-}
+using playvs::Playlist;
+using playvs::SlotState;
+using playvs::SongSlot;
 
-double bandSample(int64_t pos) {
-  const int64_t k = pos % kSampleRate;
-  return kBandAmp * std::sin(2.0 * std::numbers::pi * kBandHz * static_cast<double>(k) / kSampleRate);
+void copyDetail(char (&dst)[128], const std::string& text) {
+  const std::size_t n = std::min(text.size(), sizeof(dst) - 1);
+  std::memcpy(dst, text.data(), n);
+  dst[n] = '\0';
 }
 
 pv_output_profile defaultProfile() {
@@ -88,19 +85,35 @@ int64_t nowUtcMicros() {
 struct pv_engine {
   explicit pv_engine(const pv_config& c)
       : config(c), commands(kCommandQueueSize), internalEvents(kEventQueueSize),
-        clientEvents(kEventQueueSize) {
+        clientEvents(kEventQueueSize), stemScratch(std::make_unique<float[]>(kMaxBlockFrames)),
+        busAcc(std::make_unique<double[]>(static_cast<std::size_t>(PV_BUS_COUNT) * kMaxBlockFrames)) {
     config.device_name = nullptr;  // o motor não guarda ponteiros de quem chamou
     config.log_path = nullptr;
+    readAheadFrames = static_cast<uint32_t>(static_cast<uint64_t>(kSampleRate) * c.read_ahead_ms / 1000);
     profile = defaultProfile();
     busGain.fill(1.0);
+    underrunActive.fill(false);
   }
 
   pv_config config;
+  uint32_t readAheadFrames = 0;
   bool deviceOpen = false;
 
   playvs::SpscQueue<Command> commands;          // cliente -> áudio
   playvs::SpscQueue<InternalEvent> internalEvents;  // áudio -> controle
   playvs::SpscQueue<pv_event> clientEvents;     // controle -> cliente
+
+  // Lista de músicas: o cliente monta e publica; o callback e a linha de disco adotam e
+  // confirmam pela geração; a antiga só é liberada depois das duas confirmações.
+  std::unique_ptr<Playlist> clientPlaylist;              // linha do cliente
+  std::vector<std::unique_ptr<Playlist>> retired;        // linha do cliente
+  uint64_t nextGeneration = 1;                           // linha do cliente
+  std::atomic<Playlist*> published{nullptr};
+  Playlist* audioPlaylist = nullptr;                     // callback
+  std::atomic<uint64_t> audioAck{0};
+  Playlist* diskPlaylist = nullptr;                      // linha de disco
+  std::atomic<uint64_t> diskAck{0};
+  std::atomic<bool> diskPaused{false};                   // só testes (A16)
 
   // Estado do lado do áudio.
   std::array<Command, kPendingCommands> pending{};
@@ -108,31 +121,164 @@ struct pv_engine {
   pv_output_profile profile{};
   std::array<double, PV_BUS_COUNT> busGain{};
   int32_t transport = PV_TRANSPORT_STOPPED;
+  bool waitingNext = false;    // corta para a próxima assim que ela ficar pronta
+  bool playlistEnded = false;  // tocou a última música sem repetição
   int64_t clock = 0;
   int64_t songPosition = 0;
+  std::array<bool, playvs::kMaxStemsPerSong> underrunActive{};
+  std::unique_ptr<float[]> stemScratch;  // um stem, um trecho
+  std::unique_ptr<double[]> busAcc;      // soma por bus, um trecho
+
+  // Espelhos para a linha do cliente (o callback escreve no fim de cada bloco).
+  std::atomic<int32_t> transportMirror{PV_TRANSPORT_STOPPED};
 
   // Contadores.
   uint64_t callbacks = 0;
   uint64_t lateCommands = 0;
   uint64_t droppedEvents = 0;
   uint64_t droppedCommands = 0;
+  uint64_t diskUnderruns = 0;
   std::array<uint64_t, PV_BUS_COUNT> clipped{};
 
-  void emit(int32_t type, int64_t at, int64_t value = 0) noexcept {
-    if (!internalEvents.push(InternalEvent{type, at, value})) ++droppedEvents;
+  void emit(int32_t type, int64_t at, int64_t value = 0, int32_t song = -1, int32_t stem = -1) noexcept {
+    if (!internalEvents.push(InternalEvent{type, at, value, song, stem})) ++droppedEvents;
+  }
+
+  // ---------- Lado do áudio: nunca aloca, nunca trava ----------
+
+  SongSlot* currentSlot() noexcept {
+    if (audioPlaylist == nullptr) return nullptr;
+    return &audioPlaylist->slots[static_cast<std::size_t>(audioPlaylist->currentSlot.load(std::memory_order_relaxed))];
+  }
+  SongSlot* otherSlot() noexcept {
+    if (audioPlaylist == nullptr) return nullptr;
+    return &audioPlaylist->slots[static_cast<std::size_t>(1 - audioPlaylist->currentSlot.load(std::memory_order_relaxed))];
+  }
+  static SlotState stateOf(const SongSlot& s) noexcept {
+    return static_cast<SlotState>(s.state.load(std::memory_order_acquire));
+  }
+  static void setState(SongSlot& s, SlotState st) noexcept {
+    s.state.store(static_cast<int32_t>(st), std::memory_order_release);
+  }
+
+  // Lista nova publicada pelo cliente (só com o transporte parado): começa do zero.
+  void adoptPlaylist() noexcept {
+    Playlist* p = published.load(std::memory_order_acquire);
+    if (p == audioPlaylist) return;
+    audioPlaylist = p;
+    transport = PV_TRANSPORT_STOPPED;
+    waitingNext = false;
+    playlistEnded = false;
+    songPosition = 0;
+    underrunActive.fill(false);
+    audioAck.store(p != nullptr ? p->generation : 0, std::memory_order_release);
+  }
+
+  // Todos os stems da música atual têm o buffer cheio a partir da posição (pelo menos o nível
+  // em que a linha de disco completa, 75%, ou até o fim da música).
+  bool currentBuffered() noexcept {
+    SongSlot* c = currentSlot();
+    if (c == nullptr) return false;
+    const int64_t need = std::min<int64_t>(audioPlaylist->lowWaterFrames(), c->frames - songPosition);
+    for (uint32_t i = 0; i < c->stemCount; ++i)
+      if (static_cast<int64_t>(c->stems[i].ring.readable()) < need) return false;
+    return true;
+  }
+
+  void startPlaying(int64_t at) noexcept {
+    transport = PV_TRANSPORT_PLAYING;
+    const SongSlot* c = currentSlot();
+    emit(PV_EV_SONG_STARTED, at, c->song, c->song);
+  }
+
+  void endCurrent(int64_t at) noexcept {
+    SongSlot* c = currentSlot();
+    setState(*c, SlotState::Done);
+    if (transport != PV_TRANSPORT_STOPPED) emit(PV_EV_SONG_ENDED, at, c->song, c->song);
+  }
+
+  // Passa para a próxima, que já está pronta, exatamente na amostra `at`.
+  void switchToOther(int64_t at) noexcept {
+    const int32_t other = 1 - audioPlaylist->currentSlot.load(std::memory_order_relaxed);
+    SongSlot& o = audioPlaylist->slots[static_cast<std::size_t>(other)];
+    setState(o, SlotState::Active);
+    audioPlaylist->currentSlot.store(other, std::memory_order_release);
+    audioPlaylist->nextRequested.store(false, std::memory_order_release);
+    songPosition = 0;
+    o.playPosition.store(0, std::memory_order_release);
+    underrunActive.fill(false);
+    waitingNext = false;
+    if (transport != PV_TRANSPORT_STOPPED) startPlaying(at);
+  }
+
+  void endOfSong(int64_t at) noexcept {
+    const int32_t next = audioPlaylist->nextSongAfter(currentSlot()->song);
+    endCurrent(at);
+    if (next < 0) {
+      transport = PV_TRANSPORT_STOPPED;
+      playlistEnded = true;
+      return;
+    }
+    SongSlot* o = otherSlot();
+    if (stateOf(*o) == SlotState::Ready && o->song == next) {
+      switchToOther(at);
+      return;
+    }
+    // R2 falhou: a próxima não ficou pronta a tempo. Silêncio até ela ficar.
+    transport = PV_TRANSPORT_PREPARING;
+    waitingNext = true;
+    audioPlaylist->nextRequested.store(true, std::memory_order_release);
+    ++diskUnderruns;
+    emit(PV_EV_DISK_UNDERRUN, at, 0, next, -1);
+  }
+
+  // No começo de cada trecho: corta para a próxima pedida e sai do estado preparando.
+  void resolvePending(int64_t at) noexcept {
+    if (waitingNext) {
+      SongSlot* o = otherSlot();
+      if (stateOf(*o) == SlotState::Ready) {
+        // next_song esperando: a atual ainda toca e termina aqui. Fim natural: já terminou.
+        if (stateOf(*currentSlot()) != SlotState::Done) endCurrent(at);
+        switchToOther(at);
+      }
+    }
+    if (transport == PV_TRANSPORT_PREPARING && !waitingNext && currentBuffered()) startPlaying(at);
   }
 
   void apply(const Command& c, int64_t at) noexcept {
     switch (c.type) {
-      case CommandType::Play:
-        if (transport != PV_TRANSPORT_PLAYING) {
-          transport = PV_TRANSPORT_PLAYING;
-          emit(PV_EV_SONG_STARTED, at, songPosition);
+      case CommandType::Play: {
+        if (transport == PV_TRANSPORT_PLAYING) break;
+        if (audioPlaylist == nullptr || playlistEnded) {
+          emit(PV_EV_ERROR, at, PV_ERR_STATE);
+          break;
         }
+        SongSlot* cur = currentSlot();
+        if (stateOf(*cur) == SlotState::Ready) setState(*cur, SlotState::Active);
+        transport = PV_TRANSPORT_PREPARING;
+        resolvePending(at);
         break;
+      }
       case CommandType::Stop:
         transport = PV_TRANSPORT_STOPPED;
         break;
+      case CommandType::NextSong: {
+        if (audioPlaylist == nullptr || playlistEnded) break;
+        SongSlot* cur = currentSlot();
+        const int32_t next = audioPlaylist->nextSongAfter(cur->song);
+        if (next < 0) break;
+        if (stateOf(*cur) == SlotState::Ready) setState(*cur, SlotState::Active);
+        SongSlot* o = otherSlot();
+        if (stateOf(*o) == SlotState::Ready) {
+          endCurrent(at);
+          switchToOther(at);
+        } else {
+          // Espera a próxima carregar e corta no primeiro buffer pronto.
+          waitingNext = true;
+          audioPlaylist->nextRequested.store(true, std::memory_order_release);
+        }
+        break;
+      }
       case CommandType::SetProfile:
         profile = c.profile;
         busGain = {c.bus_gain[PV_BUS_CLICK], c.bus_gain[PV_BUS_BAND]};
@@ -140,10 +286,56 @@ struct pv_engine {
     }
   }
 
+  int64_t nextDue() const noexcept {
+    int64_t best = std::numeric_limits<int64_t>::max();
+    for (std::size_t k = 0; k < pendingCount; ++k) best = std::min(best, pending[k].at_sample);
+    return best;
+  }
+
+  // Mixa n amostras da música atual, somando os stems sempre na mesma ordem (R10).
+  void mixSegment(float* const* out, uint32_t numChannels, uint32_t offset, uint32_t n, int64_t at) noexcept {
+    SongSlot* c = currentSlot();
+    double* acc = busAcc.get();
+    for (std::size_t b = 0; b < PV_BUS_COUNT; ++b) std::fill_n(acc + b * kMaxBlockFrames, n, 0.0);
+    float* tmp = stemScratch.get();
+    for (uint32_t st = 0; st < c->stemCount; ++st) {
+      playvs::StemStream& s = c->stems[st];
+      const uint32_t missing = s.ring.read(tmp, n);
+      if (missing > 0) {
+        if (!underrunActive[st]) {
+          underrunActive[st] = true;
+          ++diskUnderruns;
+          emit(PV_EV_DISK_UNDERRUN, at, missing, c->song, static_cast<int32_t>(st));
+        }
+      } else {
+        underrunActive[st] = false;
+      }
+      double* a = acc + static_cast<std::size_t>(s.bus) * kMaxBlockFrames;
+      const double g = s.gain;
+      for (uint32_t k = 0; k < n; ++k) a[k] += static_cast<double>(tmp[k]) * g;
+    }
+    for (std::size_t b = 0; b < PV_BUS_COUNT; ++b) {
+      const int32_t ch = profile.channel_for_bus[b];
+      if (ch < 0 || static_cast<uint32_t>(ch) >= numChannels) continue;
+      const double* a = acc + b * kMaxBlockFrames;
+      float* dst = out[ch] + offset;
+      for (uint32_t k = 0; k < n; ++k) {
+        double v = a[k] * busGain[b];
+        if (v > 1.0 || v < -1.0) {
+          ++clipped[b];
+          v = std::clamp(v, -1.0, 1.0);
+        }
+        dst[k] += static_cast<float>(v);
+      }
+    }
+    songPosition += n;
+  }
+
   // Equivale a um callback do aparelho: nunca aloca, nunca trava.
   void processBlock(float* const* out, uint32_t numChannels, uint32_t offset, uint32_t frames) noexcept PV_REALTIME {
     ++callbacks;
     const int64_t blockStart = clock;
+    adoptPlaylist();
 
     Command c{};
     while (commands.pop(c)) {
@@ -160,27 +352,28 @@ struct pv_engine {
     for (uint32_t ch = 0; ch < numChannels; ++ch)
       std::fill_n(out[ch] + offset, frames, 0.0f);
 
-    for (uint32_t i = 0; i < frames; ++i) {
+    // O bloco é dividido em trechos nos carimbos dos comandos e no fim da música, para o
+    // corte e os comandos caírem na amostra exata com qualquer tamanho de bloco.
+    uint32_t i = 0;
+    while (i < frames) {
       const int64_t s = blockStart + i;
       if (pendingCount > 0) applyDue(s);
+      if (waitingNext || transport == PV_TRANSPORT_PREPARING) resolvePending(s);
 
+      uint32_t n = frames - i;
+      const int64_t due = nextDue();
+      if (due - s < static_cast<int64_t>(n)) n = static_cast<uint32_t>(due - s);
       if (transport == PV_TRANSPORT_PLAYING) {
-        const std::array<double, PV_BUS_COUNT> bus{clickSample(songPosition) * busGain[PV_BUS_CLICK],
-                                                    bandSample(songPosition) * busGain[PV_BUS_BAND]};
-        for (std::size_t b = 0; b < PV_BUS_COUNT; ++b) {
-          const int32_t ch = profile.channel_for_bus[b];
-          if (ch < 0 || static_cast<uint32_t>(ch) >= numChannels) continue;
-          double v = bus[b];
-          if (v > 1.0 || v < -1.0) {
-            ++clipped[b];
-            v = std::clamp(v, -1.0, 1.0);
-          }
-          out[ch][offset + i] += static_cast<float>(v);
-        }
-        ++songPosition;
+        const int64_t left = currentSlot()->frames - songPosition;
+        if (left < static_cast<int64_t>(n)) n = static_cast<uint32_t>(left);
+        mixSegment(out, numChannels, offset + i, n, s);
       }
+      i += n;
+      if (transport == PV_TRANSPORT_PLAYING && songPosition >= currentSlot()->frames) endOfSong(blockStart + i);
     }
     clock += frames;
+    if (SongSlot* cur = currentSlot()) cur->playPosition.store(songPosition, std::memory_order_release);
+    transportMirror.store(transport, std::memory_order_release);
   }
 
   void applyDue(int64_t s) noexcept {
@@ -198,8 +391,36 @@ struct pv_engine {
     }
   }
 
+  // ---------- Linha de disco (no dispositivo nulo, a do cliente antes de cada bloco) ----------
+
+  void diskStep() {
+    Playlist* p = published.load(std::memory_order_acquire);
+    if (p != diskPlaylist) {
+      diskPlaylist = p;
+      diskAck.store(p != nullptr ? p->generation : 0, std::memory_order_release);
+    }
+    if (diskPlaylist != nullptr && !diskPaused.load(std::memory_order_relaxed)) playvs::fillPlaylist(*diskPlaylist, clock);
+  }
+
+  // ---------- Linha de controle (no dispositivo nulo, a do cliente) ----------
+
+  // Libera as listas antigas que o callback e a linha de disco já largaram.
+  void collectRetired() {
+    const uint64_t acked = std::min(audioAck.load(std::memory_order_acquire), diskAck.load(std::memory_order_acquire));
+    std::erase_if(retired, [acked](const std::unique_ptr<Playlist>& p) { return p->generation < acked; });
+  }
+
+  std::string detailFor(const InternalEvent& e) const {
+    const Playlist* p = clientPlaylist.get();
+    if (p == nullptr || e.song < 0 || static_cast<std::size_t>(e.song) >= p->songs.size()) return {};
+    const playvs::SongInfo& song = p->songs[static_cast<std::size_t>(e.song)];
+    if (e.stem >= 0 && static_cast<std::size_t>(e.stem) < song.stems.size())
+      return song.stems[static_cast<std::size_t>(e.stem)].id;
+    return song.title;
+  }
+
   // Papel da linha de controle: põe o horário e republica para o cliente.
-  void pumpEvents() noexcept {
+  void pumpEvents() {
     InternalEvent e{};
     while (internalEvents.pop(e)) {
       pv_event out{};
@@ -208,10 +429,41 @@ struct pv_engine {
       out.clock_sample = e.clock_sample;
       out.wall_time_us = nowUtcMicros();
       out.value = e.value;
+      copyDetail(out.detail, detailFor(e));
       if (!clientEvents.push(out)) ++droppedEvents;
+    }
+    if (clientPlaylist != nullptr) {
+      playvs::DiskEvent d{};
+      while (clientPlaylist->diskEvents.pop(d)) {
+        pv_event out{};
+        out.struct_size = sizeof(pv_event);
+        out.type = d.type;
+        out.clock_sample = d.clock_sample;
+        out.wall_time_us = nowUtcMicros();
+        std::memcpy(out.detail, d.detail, sizeof(out.detail));
+        if (!clientEvents.push(out)) ++droppedEvents;
+      }
     }
   }
 };
+
+namespace playvs::testing_hooks {
+
+int64_t readyClockOfSong(const pv_engine* engine, int32_t song) {
+  const Playlist* p = engine->clientPlaylist.get();
+  if (p == nullptr || song < 0 || static_cast<std::size_t>(song) >= p->songs.size()) return -1;
+  return p->readyClock[static_cast<std::size_t>(song)].load(std::memory_order_relaxed);
+}
+
+std::size_t reservedBytesPerStem(const pv_engine* engine) {
+  const Playlist* p = engine->clientPlaylist.get();
+  if (p == nullptr || p->maxStems == 0) return 0;
+  return p->slots[0].stems[0].ring.reservedBytes();
+}
+
+void setDiskPaused(pv_engine* engine, bool paused) { engine->diskPaused.store(paused, std::memory_order_relaxed); }
+
+}  // namespace playvs::testing_hooks
 
 extern "C" {
 
@@ -248,9 +500,38 @@ pv_result pv_engine_close_device(pv_engine* engine) {
 }
 
 pv_result pv_engine_set_playlist(pv_engine* engine, const char* const* manifest_paths, uint32_t count,
-                                 int32_t /*repeat*/) {
-  if (engine == nullptr || (count > 0 && manifest_paths == nullptr)) return PV_ERR_INVALID_ARG;
-  return PV_ERR_STATE;  // leitor de WAV e linha de disco: próximo passo da fase 1
+                                 int32_t repeat) {
+  if (engine == nullptr || manifest_paths == nullptr || count == 0) return PV_ERR_INVALID_ARG;
+  // Tocando ou preparando: recusa. O espelho vem do fim do último bloco.
+  if (engine->transportMirror.load(std::memory_order_acquire) != PV_TRANSPORT_STOPPED) return PV_ERR_STATE;
+
+  std::unique_ptr<Playlist> fresh;
+  std::string error;
+  const pv_result r = playvs::buildPlaylist(manifest_paths, count, repeat != 0, engine->readAheadFrames,
+                                            engine->nextGeneration, fresh, &error);
+  if (r != PV_OK) {
+    // O motivo vai para o cliente como evento ERROR, com o nome do arquivo.
+    pv_event ev{};
+    ev.struct_size = sizeof(pv_event);
+    ev.type = PV_EV_ERROR;
+    ev.clock_sample = engine->clock;
+    ev.wall_time_us = nowUtcMicros();
+    ev.value = r;
+    copyDetail(ev.detail, error);
+    if (!engine->clientEvents.push(ev)) ++engine->droppedEvents;
+    return r;
+  }
+  ++engine->nextGeneration;
+
+  engine->published.store(fresh.get(), std::memory_order_release);
+  if (engine->clientPlaylist != nullptr) engine->retired.push_back(std::move(engine->clientPlaylist));
+  engine->clientPlaylist = std::move(fresh);
+  // Sem aparelho aberto não há callback: o cliente adota no lugar dele. No dispositivo nulo a
+  // linha de disco é a do cliente, então adota aqui também.
+  if (!engine->deviceOpen) engine->adoptPlaylist();
+  if (engine->config.device_type == PV_DEVICE_NULL) engine->diskStep();
+  engine->collectRetired();
+  return PV_OK;
 }
 
 static pv_result enqueue(pv_engine* engine, const Command& c) {
@@ -283,8 +564,13 @@ pv_result pv_engine_stop(pv_engine* engine, int64_t at_sample) {
   return enqueue(engine, c);
 }
 
-pv_result pv_engine_next_song(pv_engine* engine, int64_t /*at_sample*/) {
-  return engine == nullptr ? PV_ERR_INVALID_ARG : PV_ERR_STATE;  // depende da lista de músicas
+pv_result pv_engine_next_song(pv_engine* engine, int64_t at_sample) {
+  if (engine == nullptr) return PV_ERR_INVALID_ARG;
+  if (engine->clientPlaylist == nullptr) return PV_ERR_STATE;
+  Command c{};
+  c.type = CommandType::NextSong;
+  c.at_sample = at_sample;
+  return enqueue(engine, c);
 }
 
 pv_result pv_engine_set_stem_gain(pv_engine* engine, const char* stem_id, float /*gain_db*/,
@@ -304,10 +590,15 @@ pv_result pv_engine_get_stats(const pv_engine* engine, pv_stats* out) {
   s.input_channels = 0;
   s.roundtrip_frames_measured = -1;
   s.transport = engine->transport;
-  s.song_index = 0;
+  const SongSlot* cur = engine->audioPlaylist != nullptr
+                           ? &engine->audioPlaylist->slots[static_cast<std::size_t>(
+                                 engine->audioPlaylist->currentSlot.load(std::memory_order_relaxed))]
+                           : nullptr;
+  s.song_index = cur != nullptr ? cur->song : -1;
   s.clock_sample = engine->clock;
   s.song_position_sample = engine->songPosition;
   s.callbacks = engine->callbacks;
+  s.disk_underruns = engine->diskUnderruns;
   s.driver_xruns = -1;
   s.clipped_samples[PV_BUS_CLICK] = engine->clipped[PV_BUS_CLICK];
   s.clipped_samples[PV_BUS_BAND] = engine->clipped[PV_BUS_BAND];
@@ -329,10 +620,13 @@ pv_result pv_engine_render_offline(pv_engine* engine, float* const* out_channels
   const uint32_t block = engine->config.buffer_frames;
   for (uint32_t done = 0; done < num_frames;) {
     const uint32_t n = std::min(block, num_frames - done);
+    // Disco síncrono antes de cada bloco: a saída não depende do tempo (spec, Design: Disco).
+    engine->diskStep();
     engine->processBlock(out_channels, num_channels, done, n);
     done += n;
   }
   engine->pumpEvents();
+  engine->collectRetired();
   return PV_OK;
 }
 

@@ -8,8 +8,11 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(playvs_engine_tests
   abi_test.cpp
-  spsc_queue_test.cpp
+  manifest_test.cpp
+  playlist_test.cpp
   render_offline_test.cpp
+  spsc_queue_test.cpp
+  stem_ring_test.cpp
   wav_reader_test.cpp
   c_header_check.c
 )
