@@ -1,7 +1,11 @@
 # tools/
 
 - `poc-cli/`: `playvs-poc`, a linha de comando da prova de conceito (spec 0002). Compila com
-  `-DPLAYVS_WITH_JUCE=ON`. Hoje tem só `devices`; `gen-stems`, `play`, `latency`, `listen` e
+  `-DPLAYVS_WITH_JUCE=ON`. Hoje tem `devices` e `gen-stems`; `play`, `latency`, `listen` e
   `report` entram conforme a fase 1 avança.
+- `stem-gen/`: biblioteca sem JUCE que gera os stems sintéticos de teste (24 stems, 12 mono e
+  12 estéreo, WAV de 24 bits a 48 kHz, bus da banda no máximo em -3 dBFS). O
+  `playvs-poc gen-stems --out testes/stems --songs 3 --minutes 5` usa esta biblioteca, e o app
+  de teste do iPad vai usar também. Os testes dela rodam no CI comum.
 - `reference-model/` (a criar): modelo independente em Python que gera a referência de 30 s do
   critério A7, sem usar o código do motor.

@@ -1,6 +1,7 @@
 // Esqueleto do motor (spec 0002). Hoje: dispositivo nulo, transporte play/stop com carimbo
 // em amostras, click e tom de banda sintéticos, roteamento por perfil e contagem de corte.
-// Ainda falta (fase 1): leitor de WAV, linha de disco, lista de músicas, ganho por stem,
+// O leitor de WAV já existe (wav_reader.h), mas ainda não está ligado ao motor.
+// Ainda falta (fase 1): linha de disco, lista de músicas, ganho por stem,
 // camada de dispositivo JUCE (ASIO, WASAPI, iOS), log JSON Lines e teste de retorno.
 #include "playvs/engine.h"
 
