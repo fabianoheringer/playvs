@@ -652,14 +652,14 @@ struct pv_engine final : playvs::DeviceCallback {
   }
 
   void controlLoop() {
-    using clock_t = std::chrono::steady_clock;
-    const auto start = clock_t::now();
+    using steady = std::chrono::steady_clock;
+    const auto start = steady::now();
     auto lastWindow = start;
     auto lastProgress = start;
     int64_t lastFrames = deviceFrames.load(std::memory_order_acquire);
     while (!controlStop.load(std::memory_order_acquire)) {
       std::this_thread::sleep_for(kControlPeriod);
-      const auto now = clock_t::now();
+      const auto now = steady::now();
       pumpEvents();
       handleDeviceNotices();
       if (!deviceLost.load()) {
