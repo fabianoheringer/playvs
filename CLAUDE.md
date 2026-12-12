@@ -9,7 +9,8 @@ num pull request; não a ignore.
 2. Os critérios de aceite viram testes que falham **antes** do código.
 3. Um ramo curto por item; pull request pequeno, com "Antes" e "Depois" na descrição.
 4. CI verde em Windows e macOS, mais RealtimeSanitizer e ThreadSanitizer, antes do merge.
-5. O merge é sempre do Fabiano. Nunca faça merge, nunca force push no `main`.
+5. Nada é mergeado sem a aprovação do Fabiano. Depois que ele aprova o pull request, o Claude
+   faz o merge (squash), com o CI verde e sem mudança desde a revisão. Nunca force push no `main`.
 6. Todo defeito corrigido ganha um teste que o reproduz.
 7. Ideia nova no meio da fase vai para a lista de espera (issue com o rótulo `depois`), não para o código.
 8. Decisão difícil de desfazer vira ADR em `docs/adr/` (contexto, decisão, alternativas, consequências).
