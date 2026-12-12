@@ -99,7 +99,8 @@ rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
 - **Faixa de estado:** verde quando tudo está bem, âmbar para aviso (cache não pronto, pedal
   desconectado), vermelho para falha de áudio ou aparelho perdido. O texto diz o que houve; a cor
   nunca é o único sinal.
-- **Cifra:** os acordes vêm da música, cada um com `atSample` (início) no mapa de tempo, e a
+- **Cifra:** na v1 os acordes chegam por upload de um arquivo junto com a música (formato em
+  aberto, ver perguntas). Eles vêm da música, cada um com `atSample` (início) no mapa de tempo, e a
   tela calcula a posição pelo `song_position_sample` das estatísticas, sem nada novo no callback.
   Com tom do dia diferente do original, a tela transpõe os nomes dos acordes. Guardar os acordes
   no `.playvs` muda o formato: entra na spec do formato v1 (fase 2), com o campo `format`.
@@ -164,7 +165,10 @@ A7 e A9 rodam no hardware no fim da fase 3.
 2. Quais dois stems ficam nos mudos rápidos do Palco: fixos (vozes e teclas) ou escolhidos por
    setlist?
 3. Parar com segurar 1 s é suficiente, ou parar também deve exigir que a música esteja pausada?
-4. De onde vêm os acordes: escritos à mão num editor do app, importados de um arquivo de cifra
-   (ChordPro, por exemplo) ou detectados do áudio? E o que acontece em música sem cifra?
+4. Formato do arquivo de cifra. Decidido em 12/12/2026: na v1 os acordes chegam por upload de
+   um arquivo junto com a música; detectar do áudio por IA fica para depois (issue #15). Falta
+   escolher o formato: cifra comum (como ChordPro) não tem tempo, então o arquivo precisa dizer
+   em que compasso e tempo cada acorde entra (por exemplo uma grade por compasso, alinhada ao
+   mapa de tempo e às seções). Música sem cifra mostra a faixa vazia ou some com ela?
 5. O vídeo de letra é por música (arquivo no `.playvs`) ou vem de outro programa, como o
    ProPresenter por MIDI? Depende da issue #13.
