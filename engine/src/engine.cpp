@@ -36,13 +36,38 @@ constexpr std::size_t kEventQueueSize = 1024;
 
 constexpr uint32_t kMaxBlockFrames = 4096;  // maior buffer_frames aceito em pv_engine_create
 
-enum class CommandType : int32_t { Play, Stop, NextSong, SetProfile };
+enum class CommandType : int32_t { Play, Stop, NextSong, SetStemGain, SetProfile };
 
 struct Command {
   CommandType type;
   int64_t at_sample;
   pv_output_profile profile;
   double bus_gain[PV_BUS_COUNT];  // convertido de dB fora do callback
+  int32_t song;                   // SetStemGain: música para a qual o cliente traduziu o id
+  int32_t stem;                   // SetStemGain: índice do stem nessa música
+  double gain;                    // SetStemGain: linear, convertido de dB fora do callback
+};
+
+// Ganho de um stem no callback (R9): rampa linear de kRampFrames que começa no carimbo.
+// Na amostra start + k (0 <= k <= 64) o ganho é from + (to - from) * k / 64: vale `from`
+// exatamente em start e `to` exatamente em start + 64. Tudo em double, sem depender do bloco.
+constexpr int64_t kRampFrames = 64;
+
+struct StemGain {
+  double from = 1.0;
+  double to = 1.0;
+  int64_t start = 0;
+  bool ramping = false;
+
+  double at(int64_t t) const noexcept {
+    if (!ramping || t >= start + kRampFrames) return to;
+    if (t <= start) return from;
+    return from + (to - from) * static_cast<double>(t - start) / static_cast<double>(kRampFrames);
+  }
+  void set(double g) noexcept {
+    from = to = g;
+    ramping = false;
+  }
 };
 
 struct InternalEvent {
@@ -126,11 +151,13 @@ struct pv_engine {
   int64_t clock = 0;
   int64_t songPosition = 0;
   std::array<bool, playvs::kMaxStemsPerSong> underrunActive{};
+  std::array<StemGain, playvs::kMaxStemsPerSong> stemGain{};
   std::unique_ptr<float[]> stemScratch;  // um stem, um trecho
   std::unique_ptr<double[]> busAcc;      // soma por bus, um trecho
 
   // Espelhos para a linha do cliente (o callback escreve no fim de cada bloco).
   std::atomic<int32_t> transportMirror{PV_TRANSPORT_STOPPED};
+  std::atomic<int32_t> songMirror{-1};  // música atual, para o cliente traduzir o id do stem
 
   // Contadores.
   uint64_t callbacks = 0;
@@ -161,6 +188,14 @@ struct pv_engine {
     s.state.store(static_cast<int32_t>(st), std::memory_order_release);
   }
 
+  // Cada música começa com o gainDb do seu manifesto (spec, Ganho por stem).
+  void resetGains() noexcept {
+    const SongSlot* c = currentSlot();
+    if (c == nullptr) return;
+    for (uint32_t i = 0; i < c->stemCount; ++i) stemGain[i].set(c->stems[i].gain);
+    songMirror.store(c->song, std::memory_order_release);
+  }
+
   // Lista nova publicada pelo cliente (só com o transporte parado): começa do zero.
   void adoptPlaylist() noexcept {
     Playlist* p = published.load(std::memory_order_acquire);
@@ -171,6 +206,8 @@ struct pv_engine {
     playlistEnded = false;
     songPosition = 0;
     underrunActive.fill(false);
+    songMirror.store(-1, std::memory_order_release);
+    resetGains();
     audioAck.store(p != nullptr ? p->generation : 0, std::memory_order_release);
   }
 
@@ -207,6 +244,7 @@ struct pv_engine {
     songPosition = 0;
     o.playPosition.store(0, std::memory_order_release);
     underrunActive.fill(false);
+    resetGains();
     waitingNext = false;
     if (transport != PV_TRANSPORT_STOPPED) startPlaying(at);
   }
@@ -279,6 +317,21 @@ struct pv_engine {
         }
         break;
       }
+      case CommandType::SetStemGain: {
+        const SongSlot* cur = currentSlot();
+        // Vale só para a música em que o cliente traduziu o id; depois do fim dela, descarta.
+        if (cur == nullptr || cur->song != c.song || c.stem < 0 || static_cast<uint32_t>(c.stem) >= cur->stemCount) {
+          ++lateCommands;
+          emit(PV_EV_LATE_COMMAND, at, c.at_sample, c.song, c.stem);
+          break;
+        }
+        StemGain& g = stemGain[static_cast<std::size_t>(c.stem)];
+        g.from = g.at(at);  // no meio de outra rampa, parte do valor de agora
+        g.to = c.gain;
+        g.start = at;
+        g.ramping = true;
+        break;
+      }
       case CommandType::SetProfile:
         profile = c.profile;
         busGain = {c.bus_gain[PV_BUS_CLICK], c.bus_gain[PV_BUS_BAND]};
@@ -311,8 +364,14 @@ struct pv_engine {
         underrunActive[st] = false;
       }
       double* a = acc + static_cast<std::size_t>(s.bus) * kMaxBlockFrames;
-      const double g = s.gain;
-      for (uint32_t k = 0; k < n; ++k) a[k] += static_cast<double>(tmp[k]) * g;
+      StemGain& g = stemGain[st];
+      if (!g.ramping || g.start + kRampFrames <= at) {
+        g.ramping = false;
+        const double gain = g.to;
+        for (uint32_t k = 0; k < n; ++k) a[k] += static_cast<double>(tmp[k]) * gain;
+      } else {
+        for (uint32_t k = 0; k < n; ++k) a[k] += static_cast<double>(tmp[k]) * g.at(at + k);
+      }
     }
     for (std::size_t b = 0; b < PV_BUS_COUNT; ++b) {
       const int32_t ch = profile.channel_for_bus[b];
@@ -372,7 +431,10 @@ struct pv_engine {
       if (transport == PV_TRANSPORT_PLAYING && songPosition >= currentSlot()->frames) endOfSong(blockStart + i);
     }
     clock += frames;
-    if (SongSlot* cur = currentSlot()) cur->playPosition.store(songPosition, std::memory_order_release);
+    if (SongSlot* cur = currentSlot()) {
+      cur->playPosition.store(songPosition, std::memory_order_release);
+      songMirror.store(cur->song, std::memory_order_release);
+    }
     transportMirror.store(transport, std::memory_order_release);
   }
 
@@ -526,6 +588,7 @@ pv_result pv_engine_set_playlist(pv_engine* engine, const char* const* manifest_
   engine->published.store(fresh.get(), std::memory_order_release);
   if (engine->clientPlaylist != nullptr) engine->retired.push_back(std::move(engine->clientPlaylist));
   engine->clientPlaylist = std::move(fresh);
+  engine->songMirror.store(0, std::memory_order_release);  // a lista nova começa na primeira
   // Sem aparelho aberto não há callback: o cliente adota no lugar dele. No dispositivo nulo a
   // linha de disco é a do cliente, então adota aqui também.
   if (!engine->deviceOpen) engine->adoptPlaylist();
@@ -573,10 +636,24 @@ pv_result pv_engine_next_song(pv_engine* engine, int64_t at_sample) {
   return enqueue(engine, c);
 }
 
-pv_result pv_engine_set_stem_gain(pv_engine* engine, const char* stem_id, float /*gain_db*/,
-                                  int64_t /*at_sample*/) {
-  if (engine == nullptr || stem_id == nullptr) return PV_ERR_INVALID_ARG;
-  return PV_ERR_STATE;  // depende dos stems
+pv_result pv_engine_set_stem_gain(pv_engine* engine, const char* stem_id, float gain_db, int64_t at_sample) {
+  if (engine == nullptr || stem_id == nullptr || !std::isfinite(gain_db)) return PV_ERR_INVALID_ARG;
+  const Playlist* p = engine->clientPlaylist.get();
+  const int32_t song = engine->songMirror.load(std::memory_order_acquire);
+  if (p == nullptr || song < 0 || static_cast<std::size_t>(song) >= p->songs.size()) return PV_ERR_STATE;
+  // O cliente traduz o id para o índice: o callback nunca procura texto.
+  const auto& stems = p->songs[static_cast<std::size_t>(song)].stems;
+  int32_t index = -1;
+  for (std::size_t i = 0; i < stems.size(); ++i)
+    if (stems[i].id == stem_id) index = static_cast<int32_t>(i);
+  if (index < 0) return PV_ERR_INVALID_ARG;
+  Command c{};
+  c.type = CommandType::SetStemGain;
+  c.at_sample = at_sample;
+  c.song = song;
+  c.stem = index;
+  c.gain = std::pow(10.0, static_cast<double>(gain_db) / 20.0);
+  return enqueue(engine, c);
 }
 
 pv_result pv_engine_get_stats(const pv_engine* engine, pv_stats* out) {

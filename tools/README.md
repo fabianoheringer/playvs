@@ -7,5 +7,6 @@
   12 estéreo, WAV de 24 bits a 48 kHz, bus da banda no máximo em -3 dBFS). O
   `playvs-poc gen-stems --out testes/stems --songs 3 --minutes 5` usa esta biblioteca, e o app
   de teste do iPad vai usar também. Os testes dela rodam no CI comum.
-- `reference-model/` (a criar): modelo independente em Python que gera a referência de 30 s do
-  critério A7, sem usar o código do motor.
+- `reference-model/`: modelo independente em Python que refaz a renderização de 30 s do
+  critério A7, sem usar o código do motor, e compara com a saída dele. Roda no CTest, gerando
+  a referência na hora em vez de guardar um arquivo no LFS.
