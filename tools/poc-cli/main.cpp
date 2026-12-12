@@ -121,6 +121,15 @@ std::string powerJson() {
   return "null";
 }
 
+// Cada execução grava o seu log: acrescentar a um arquivo antigo misturava execuções no
+// relatório (visto no notebook em 12/12/2026).
+bool logPathFree(const std::string& path) {
+  if (path.empty() || !juce::File(juce::File::getCurrentWorkingDirectory().getChildFile(juce::String::fromUTF8(path.c_str()))).exists())
+    return true;
+  std::fprintf(stderr, "o log %s ja existe; use outro nome (cada execucao grava o seu)\n", path.c_str());
+  return false;
+}
+
 // Linha "host" (ou "power") do log: o que o motor não sabe sobre o sistema.
 std::string hostJson(const char* type, const std::string& program) {
   const int64_t now = utcMicrosNow();
@@ -235,6 +244,7 @@ int play(int argc, char* argv[]) {
     std::fprintf(stderr, "falta a lista de poc-manifest.json\n");
     return 1;
   }
+  if (!logPathFree(logPath)) return 1;
   pv_output_profile profile{};
   if (!makeProfile(profileName, profile)) {
     std::fprintf(stderr, "perfil desconhecido: %s (umc202hd-split ou ipad-fone-split)\n", profileName.c_str());
@@ -364,7 +374,7 @@ bool parseDeviceOptions(int argc, char* argv[], DeviceOptions& o, const char* in
 // Abre o aparelho, mede a ida e volta 10 vezes pelo cabo, fecha, reabre e mede de novo (A4, R5).
 int latency(int argc, char* argv[]) {
   DeviceOptions o;
-  if (!parseDeviceOptions(argc, argv, o, "--loopback-input")) return 1;
+  if (!parseDeviceOptions(argc, argv, o, "--loopback-input") || !logPathFree(o.log)) return 1;
   pv_config cfg{};
   cfg.struct_size = sizeof(cfg);
   cfg.sample_rate = 48000;
@@ -462,7 +472,7 @@ class ListenCallback final : public playvs::DeviceCallback {
 // diferença entre os relógios dos dois aparelhos (o verificador acompanha a fase com uma reta).
 int listen(int argc, char* argv[]) {
   DeviceOptions o;
-  if (!parseDeviceOptions(argc, argv, o, "--input")) return 1;
+  if (!parseDeviceOptions(argc, argv, o, "--input") || !logPathFree(o.log)) return 1;
   playvs::juce_device::registerJuceDevices();
   std::unique_ptr<playvs::Device> device = playvs::deviceFactory()(o.type);
   if (device == nullptr) {
@@ -657,7 +667,15 @@ int report(int argc, char* argv[]) {
       if (firstUtc < 0) firstUtc = utc;
       lastUtc = std::max(lastUtc, utc);
     }
-    if (type == "open") opens.push_back(line);
+    if (type == "open") {
+      // Abertura nova: os contadores do que veio antes ficam fechados (latency cria um motor por
+      // abertura, e os contadores de cada motor começam do zero).
+      opens.push_back(line);
+      if (segmentOpen) total.add(segment);
+      segment = Counters{};
+      segmentOpen = false;
+      lastCallbacks = -1;
+    }
     else if (type == "event") events.push_back(line);
     else if (type == "memory") memory.push_back(line);
     else if (type == "log_gap") gaps.push_back(line);
@@ -722,9 +740,11 @@ int report(int argc, char* argv[]) {
     if (loopMemFirst < 0) loopMemFirst = b;
     loopMemMax = std::max(loopMemMax, b);
   }
-  int songs = 0;
-  for (const auto& e : events)
+  int songs = 0, errors = 0;
+  for (const auto& e : events) {
     if (str(e, "event") == "SONG_STARTED") ++songs;
+    if (str(e, "event") == "ERROR") ++errors;
+  }
   juce::int64 lostLines = 0;
   for (const auto& g : gaps) lostLines += num(g, "lost_lines");
 
@@ -782,6 +802,7 @@ int report(int argc, char* argv[]) {
   r->setProperty("log_lost_lines", lostLines);
   r->setProperty("log_unreadable_lines", badLines);
   r->setProperty("events", juce::Array<juce::var>(events.data(), static_cast<int>(events.size())));
+  r->setProperty("errors", errors);
   r->setProperty("zero_failures", failures == 0);
 
   const std::string jsonPath = prefix + ".report.json";
@@ -802,6 +823,8 @@ int report(int argc, char* argv[]) {
        open.getProperty("api_version", "?").toString().toStdString() + ".");
   line("");
   line(failures == 0 ? "**Resultado: zero falhas.**" : "**Resultado: houve falhas (veja os contadores).**");
+  if (errors > 0)
+    line("**Houve " + std::to_string(errors) + " evento(s) ERROR: veja a lista de eventos.**");
   line("");
   line("## Sistema");
   line("");
