@@ -1,8 +1,12 @@
-// Motor (spec 0002). Hoje: dispositivo nulo, lista de músicas lida do disco com buffers de
-// 2 s por stem (playlist.h), transporte play/stop/next_song com carimbo em amostras, corte seco
-// entre músicas, soma por bus, roteamento por perfil e contagem de corte.
-// Ainda falta (fase 1): ganho por stem com rampa, camada de dispositivo JUCE (ASIO, WASAPI,
-// iOS) com a linha de disco própria, log JSON Lines e teste de retorno.
+// Motor (spec 0002): lista de músicas lida do disco com buffers de 2 s por stem (playlist.h),
+// transporte play/stop/next_song com carimbo em amostras, corte seco entre músicas, ganho por
+// stem com rampa, soma por bus, roteamento por perfil e contagem de corte.
+//
+// Linhas de execução com aparelho real (device.h): o callback do driver (deviceAudio), a linha
+// de disco (DiskThread, a cada 10 ms) e a de controle (a cada 10 ms: repassa eventos, mede a CPU
+// e os buffers perdidos, percebe o aparelho sumindo). No dispositivo nulo tudo roda na linha do
+// cliente, dentro de pv_engine_render_offline.
+// Ainda falta (fase 1): log JSON Lines e teste de retorno.
 #include "playvs/engine.h"
 
 #include <algorithm>
@@ -16,8 +20,16 @@
 #include <string>
 #include <vector>
 
+#include <thread>
+
+#include "cpu_meter.h"
+#include "device.h"
 #include "engine_internal.h"
+#include "fpu.h"
+#include "missed_detector.h"
 #include "playlist.h"
+#include "process_memory.h"
+#include "seqlock.h"
 #include "spsc_queue.h"
 
 // Marca o caminho do callback para o RealtimeSanitizer (LLVM 20+). Em outros compiladores some.
@@ -105,12 +117,41 @@ int64_t nowUtcMicros() {
   return duration_cast<microseconds>(system_clock::now().time_since_epoch()).count();
 }
 
+// O que o callback publica no fim de cada bloco (seqlock), para get_stats.
+struct AudioSnapshot {
+  int64_t clock;
+  int64_t songPosition;
+  uint64_t callbacks;
+  uint64_t lateCallbacks;
+  uint64_t diskUnderruns;
+  uint64_t clipped[PV_BUS_COUNT];
+  uint64_t lateCommands;
+  uint64_t droppedEvents;
+  int32_t transport;
+  int32_t song;
+};
+
+// O que a linha de controle publica a cada janela de 10 s.
+struct ControlSnapshot {
+  uint64_t missedCallbacks;
+  uint64_t droppedEvents;
+  int64_t driverXruns;
+  uint64_t privateBytes;
+  float cpuMean, cpuP99, cpuPeak;
+  float pad;
+};
+
+constexpr int64_t kStatsWindowFrames = 10 * 48000;   // janela de 10 s
+constexpr auto kControlPeriod = std::chrono::milliseconds(10);
+constexpr auto kDeviceLostAfter = std::chrono::milliseconds(500);
+constexpr auto kCloseTimeout = std::chrono::seconds(2);
+
 }  // namespace
 
-struct pv_engine {
+struct pv_engine final : playvs::DeviceCallback {
   explicit pv_engine(const pv_config& c)
       : config(c), commands(kCommandQueueSize), internalEvents(kEventQueueSize),
-        clientEvents(kEventQueueSize), stemScratch(std::make_unique<float[]>(kMaxBlockFrames)),
+        clientEvents(kEventQueueSize), engineCommands(16), stemScratch(std::make_unique<float[]>(kMaxBlockFrames)),
         busAcc(std::make_unique<double[]>(static_cast<std::size_t>(PV_BUS_COUNT) * kMaxBlockFrames)) {
     config.device_name = nullptr;  // o motor não guarda ponteiros de quem chamou
     config.log_path = nullptr;
@@ -121,12 +162,41 @@ struct pv_engine {
   }
 
   pv_config config;
+  std::string deviceName;  // cópia de config.device_name
   uint32_t readAheadFrames = 0;
   bool deviceOpen = false;
 
   playvs::SpscQueue<Command> commands;          // cliente -> áudio
   playvs::SpscQueue<InternalEvent> internalEvents;  // áudio -> controle
   playvs::SpscQueue<pv_event> clientEvents;     // controle -> cliente
+  playvs::SpscQueue<Command> engineCommands;    // controle -> áudio (o motor vale primeiro)
+  std::vector<pv_event> clientLocalEvents;      // linha do cliente (erros de set_playlist, abertura)
+
+  // Aparelho real (camada JUCE ou um falso nos testes).
+  std::unique_ptr<playvs::Device> device;
+  playvs::DeviceInfo deviceInfo;
+  playvs::DiskThread diskThread;
+  std::thread controlThread;
+  std::atomic<bool> controlStop{false};
+  std::atomic<int64_t> deviceFrames{0};          // amostras entregues pelo aparelho
+  std::atomic<bool> rateOk{true};                // taxa concedida é 48 kHz
+  std::atomic<uint32_t> noticeRate{0};           // aparelho recomeçou com esta taxa (aviso)
+  std::atomic<uint32_t> noticeBuffer{0};         // ... e este buffer
+  std::atomic<bool> noticeError{false};          // driver avisou erro
+  std::atomic<bool> deviceLost{false};
+  uint32_t nullDeviceRate = kSampleRate;         // só testes (A18)
+
+  // Medição.
+  playvs::CpuMeter cpu;
+  std::atomic<bool> ftzSeen{false};              // FTZ/DAZ ligados no último bloco (A8)
+  playvs::Seqlock<AudioSnapshot> audioStats;
+  playvs::Seqlock<ControlSnapshot> controlStats;
+  uint64_t lateCallbacks = 0;                    // callback
+  // Linha de controle (ou do cliente, no dispositivo nulo).
+  playvs::MissedBufferDetector missed;
+  uint64_t missedCallbacks = 0;
+  uint64_t controlDroppedEvents = 0;
+  int64_t lastWindowClock = 0;
 
   // Lista de músicas: o cliente monta e publica; o callback e a linha de disco adotam e
   // confirmam pela geração; a antiga só é liberada depois das duas confirmações.
@@ -138,6 +208,8 @@ struct pv_engine {
   std::atomic<uint64_t> audioAck{0};
   Playlist* diskPlaylist = nullptr;                      // linha de disco
   std::atomic<uint64_t> diskAck{0};
+  Playlist* controlPlaylist = nullptr;                   // linha de controle
+  std::atomic<uint64_t> controlAck{0};
   std::atomic<bool> diskPaused{false};                   // só testes (A16)
 
   // Estado do lado do áudio.
@@ -157,6 +229,7 @@ struct pv_engine {
 
   // Espelhos para a linha do cliente (o callback escreve no fim de cada bloco).
   std::atomic<int32_t> transportMirror{PV_TRANSPORT_STOPPED};
+  std::atomic<int64_t> clockMirror{0};  // para a linha de disco marcar quando a próxima ficou pronta
   std::atomic<int32_t> songMirror{-1};  // música atual, para o cliente traduzir o id do stem
 
   // Contadores.
@@ -394,7 +467,12 @@ struct pv_engine {
   void processBlock(float* const* out, uint32_t numChannels, uint32_t offset, uint32_t frames) noexcept PV_REALTIME {
     ++callbacks;
     const int64_t blockStart = clock;
+    ftzSeen.store(playvs::flushToZeroEnabled(), std::memory_order_relaxed);
     adoptPlaylist();
+
+    // Comandos do próprio motor (parar ao perder o aparelho) valem antes dos do cliente.
+    Command ec{};
+    while (engineCommands.pop(ec)) apply(ec, blockStart);
 
     Command c{};
     while (commands.pop(c)) {
@@ -436,6 +514,175 @@ struct pv_engine {
       songMirror.store(cur->song, std::memory_order_release);
     }
     transportMirror.store(transport, std::memory_order_release);
+    clockMirror.store(clock, std::memory_order_release);
+    publishAudioStats();
+  }
+
+  void publishAudioStats() noexcept {
+    AudioSnapshot a{};
+    a.clock = clock;
+    a.songPosition = songPosition;
+    a.callbacks = callbacks;
+    a.lateCallbacks = lateCallbacks;
+    a.diskUnderruns = diskUnderruns;
+    a.clipped[PV_BUS_CLICK] = clipped[PV_BUS_CLICK];
+    a.clipped[PV_BUS_BAND] = clipped[PV_BUS_BAND];
+    a.lateCommands = lateCommands;
+    a.droppedEvents = droppedEvents;
+    a.transport = transport;
+    const SongSlot* cur = currentSlot();
+    a.song = cur != nullptr ? cur->song : -1;
+    audioStats.store(a);
+  }
+
+  // Um bloco medido: a duração dividida pelo período vai para o histograma de CPU (R6).
+  void timedBlock(float* const* out, uint32_t numChannels, uint32_t offset, uint32_t frames) noexcept PV_REALTIME {
+    const auto t0 = std::chrono::steady_clock::now();
+    processBlock(out, numChannels, offset, frames);
+    const auto t1 = std::chrono::steady_clock::now();
+    const double seconds = std::chrono::duration<double>(t1 - t0).count();
+    const double fraction = seconds * kSampleRate / static_cast<double>(frames);
+    cpu.record(fraction);
+    if (fraction > 1.0) ++lateCallbacks;
+  }
+
+  // ---------- Callback do aparelho real (DeviceCallback) ----------
+
+  void deviceAudio(const float* const* /*inputs*/, int32_t /*numInputs*/, float* const* outputs, int32_t numOutputs,
+                   uint32_t frames) noexcept PV_REALTIME override {
+    playvs::enableFlushToZero();  // ligado no começo de cada callback (R8)
+    const auto channels = static_cast<uint32_t>(std::max(numOutputs, 0));
+    if (!rateOk.load(std::memory_order_relaxed)) {
+      // Taxa diferente de 48 kHz: não toca (R13).
+      for (uint32_t ch = 0; ch < channels; ++ch) std::fill_n(outputs[ch], frames, 0.0f);
+    } else {
+      // O driver pode mandar mais que o reservado: processa em pedaços, sem alocar.
+      for (uint32_t done = 0; done < frames;) {
+        const uint32_t n = std::min(frames - done, kMaxBlockFrames);
+        timedBlock(outputs, channels, done, n);
+        done += n;
+      }
+    }
+    deviceFrames.fetch_add(frames, std::memory_order_release);
+  }
+
+  void deviceStarting(uint32_t sampleRate, uint32_t bufferFrames) noexcept override {
+    rateOk.store(sampleRate == kSampleRate, std::memory_order_release);
+    noticeBuffer.store(bufferFrames, std::memory_order_relaxed);
+    noticeRate.store(sampleRate, std::memory_order_release);
+  }
+
+  void deviceError(const char* /*message*/) noexcept override { noticeError.store(true, std::memory_order_release); }
+
+  // ---------- Linha de controle ----------
+
+  void controlEmit(int32_t type, int64_t value, const std::string& detail = {}) {
+    pv_event ev{};
+    ev.struct_size = sizeof(pv_event);
+    ev.type = type;
+    ev.clock_sample = audioStats.load().clock;
+    ev.wall_time_us = nowUtcMicros();
+    ev.value = value;
+    copyDetail(ev.detail, detail);
+    if (!clientEvents.push(ev)) ++controlDroppedEvents;
+  }
+
+  // Avisos do aparelho: taxa ou buffer mudaram (troca no painel do driver, rota do iPad).
+  void handleDeviceNotices() {
+    const uint32_t rate = noticeRate.exchange(0, std::memory_order_acquire);
+    if (rate == 0) return;
+    const uint32_t buffer = noticeBuffer.load(std::memory_order_relaxed);
+    if (rate != deviceInfo.sampleRate) {
+      deviceInfo.sampleRate = rate;
+      controlEmit(PV_EV_SAMPLE_RATE_CHANGED, rate);
+      if (rate != kSampleRate) {
+        controlEmit(PV_EV_ERROR, PV_ERR_FORMAT, "taxa de " + std::to_string(rate) + " Hz: o motor toca só 48000 Hz");
+        Command stop{};
+        stop.type = CommandType::Stop;
+        engineCommands.push(stop);
+      }
+    }
+    if (buffer != 0 && buffer != deviceInfo.bufferFrames) {
+      deviceInfo.bufferFrames = buffer;
+      missed.reset(kSampleRate, buffer);
+      controlEmit(PV_EV_BUFFER_SIZE_CHANGED, buffer);
+    }
+  }
+
+  // Janela de 10 s: CPU, memória e falhas do driver.
+  void publishControlStats(bool newWindow) {
+    ControlSnapshot c = controlStats.load();
+    if (newWindow) {
+      const playvs::CpuMeter::Window w = cpu.takeWindow();
+      c.cpuMean = w.mean;
+      c.cpuP99 = w.p99;
+      c.cpuPeak = w.peak;
+      c.privateBytes = playvs::processPrivateBytes();
+      c.driverXruns = (device != nullptr && !deviceLost.load()) ? device->xruns() : -1;
+    }
+    c.missedCallbacks = missedCallbacks;
+    c.droppedEvents = controlDroppedEvents;
+    controlStats.store(c);
+  }
+
+  // Aparelho sumiu: para o transporte guardando a posição e fecha numa linha descartável com
+  // limite de 2 s, porque um driver ASIO pode travar ao fechar (spec, Erros e casos-limite).
+  void onDeviceLost(const char* why) {
+    if (deviceLost.exchange(true)) return;
+    Command stop{};
+    stop.type = CommandType::Stop;
+    engineCommands.push(stop);
+    controlEmit(PV_EV_DEVICE_LOST, 0, why);
+    closeDeviceDetached();
+  }
+
+  void closeDeviceDetached() {
+    if (device == nullptr) return;
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    std::thread([d = std::move(device), done]() mutable {
+      d->stop();
+      d->close();
+      d.reset();
+      done->store(true, std::memory_order_release);
+    }).detach();
+    const auto deadline = std::chrono::steady_clock::now() + kCloseTimeout;
+    while (!done->load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (!done->load(std::memory_order_acquire)) controlEmit(PV_EV_ERROR, PV_ERR_DEVICE, "o driver não fechou em 2 s");
+  }
+
+  void controlLoop() {
+    using steady = std::chrono::steady_clock;
+    const auto start = steady::now();
+    auto lastWindow = start;
+    auto lastProgress = start;
+    int64_t lastFrames = deviceFrames.load(std::memory_order_acquire);
+    while (!controlStop.load(std::memory_order_acquire)) {
+      std::this_thread::sleep_for(kControlPeriod);
+      const auto now = steady::now();
+      pumpEvents();
+      handleDeviceNotices();
+      if (!deviceLost.load()) {
+        const int64_t frames = deviceFrames.load(std::memory_order_acquire);
+        if (frames != lastFrames) {
+          lastFrames = frames;
+          lastProgress = now;
+        }
+        if (noticeError.exchange(false)) onDeviceLost("o driver avisou erro");
+        else if (now - lastProgress > kDeviceLostAfter) onDeviceLost("sem callbacks por mais de 500 ms");
+        else {
+          const uint64_t n = missed.update(std::chrono::duration<double>(now - start).count(), frames);
+          if (n > 0) {
+            missedCallbacks += n;
+            controlEmit(PV_EV_MISSED_CALLBACK, static_cast<int64_t>(n));
+          }
+        }
+      }
+      const bool window = now - lastWindow >= std::chrono::seconds(10);
+      if (window) lastWindow = now;
+      publishControlStats(window);
+    }
+    pumpEvents();
   }
 
   void applyDue(int64_t s) noexcept {
@@ -461,24 +708,40 @@ struct pv_engine {
       diskPlaylist = p;
       diskAck.store(p != nullptr ? p->generation : 0, std::memory_order_release);
     }
-    if (diskPlaylist != nullptr && !diskPaused.load(std::memory_order_relaxed)) playvs::fillPlaylist(*diskPlaylist, clock);
+    if (diskPlaylist != nullptr && !diskPaused.load(std::memory_order_relaxed))
+      playvs::fillPlaylist(*diskPlaylist, clockMirror.load(std::memory_order_acquire));
   }
 
   // ---------- Linha de controle (no dispositivo nulo, a do cliente) ----------
 
-  // Libera as listas antigas que o callback e a linha de disco já largaram.
+  // Libera as listas antigas que o callback, a linha de disco e a de controle já largaram.
   void collectRetired() {
-    const uint64_t acked = std::min(audioAck.load(std::memory_order_acquire), diskAck.load(std::memory_order_acquire));
+    const uint64_t acked = std::min({audioAck.load(std::memory_order_acquire), diskAck.load(std::memory_order_acquire),
+                                     controlAck.load(std::memory_order_acquire)});
     std::erase_if(retired, [acked](const std::unique_ptr<Playlist>& p) { return p->generation < acked; });
   }
 
   std::string detailFor(const InternalEvent& e) const {
-    const Playlist* p = clientPlaylist.get();
+    const Playlist* p = controlPlaylist;
     if (p == nullptr || e.song < 0 || static_cast<std::size_t>(e.song) >= p->songs.size()) return {};
     const playvs::SongInfo& song = p->songs[static_cast<std::size_t>(e.song)];
     if (e.stem >= 0 && static_cast<std::size_t>(e.stem) < song.stems.size())
       return song.stems[static_cast<std::size_t>(e.stem)].id;
     return song.title;
+  }
+
+  void pumpDiskEvents(Playlist* p) {
+    if (p == nullptr) return;
+    playvs::DiskEvent d{};
+    while (p->diskEvents.pop(d)) {
+      pv_event out{};
+      out.struct_size = sizeof(pv_event);
+      out.type = d.type;
+      out.clock_sample = d.clock_sample;
+      out.wall_time_us = nowUtcMicros();
+      std::memcpy(out.detail, d.detail, sizeof(out.detail));
+      if (!clientEvents.push(out)) ++controlDroppedEvents;
+    }
   }
 
   // Papel da linha de controle: põe o horário e republica para o cliente.
@@ -492,19 +755,15 @@ struct pv_engine {
       out.wall_time_us = nowUtcMicros();
       out.value = e.value;
       copyDetail(out.detail, detailFor(e));
-      if (!clientEvents.push(out)) ++droppedEvents;
+      if (!clientEvents.push(out)) ++controlDroppedEvents;
     }
-    if (clientPlaylist != nullptr) {
-      playvs::DiskEvent d{};
-      while (clientPlaylist->diskEvents.pop(d)) {
-        pv_event out{};
-        out.struct_size = sizeof(pv_event);
-        out.type = d.type;
-        out.clock_sample = d.clock_sample;
-        out.wall_time_us = nowUtcMicros();
-        std::memcpy(out.detail, d.detail, sizeof(out.detail));
-        if (!clientEvents.push(out)) ++droppedEvents;
-      }
+    pumpDiskEvents(controlPlaylist);
+    // Lista nova: a de controle adota depois de esvaziar os eventos da antiga, e confirma.
+    Playlist* p = published.load(std::memory_order_acquire);
+    if (p != controlPlaylist) {
+      controlPlaylist = p;
+      pumpDiskEvents(controlPlaylist);
+      controlAck.store(p != nullptr ? p->generation : 0, std::memory_order_release);
     }
   }
 };
@@ -525,6 +784,14 @@ std::size_t reservedBytesPerStem(const pv_engine* engine) {
 
 void setDiskPaused(pv_engine* engine, bool paused) { engine->diskPaused.store(paused, std::memory_order_relaxed); }
 
+bool flushToZeroSeenInCallback(const pv_engine* engine) { return engine->ftzSeen.load(std::memory_order_relaxed); }
+
+void setNullDeviceSampleRate(pv_engine* engine, uint32_t rate) {
+  engine->nullDeviceRate = rate;
+  // Com o aparelho aberto, é o aviso de que ele recomeçou com outra taxa.
+  if (engine->deviceOpen) engine->deviceStarting(rate, engine->config.buffer_frames);
+}
+
 }  // namespace playvs::testing_hooks
 
 extern "C" {
@@ -535,29 +802,132 @@ pv_result pv_engine_create(const pv_config* config, pv_engine** out_engine) {
   if (config == nullptr || out_engine == nullptr) return PV_ERR_INVALID_ARG;
   if (config->struct_size < sizeof(pv_config)) return PV_ERR_INVALID_ARG;
   if (config->sample_rate != kSampleRate) return PV_ERR_FORMAT;
-  if (config->buffer_frames < 16 || config->buffer_frames > 4096) return PV_ERR_INVALID_ARG;
-  if (config->device_type != PV_DEVICE_NULL) return PV_ERR_DEVICE;  // camada JUCE ainda não existe
+  if (config->buffer_frames < 16 || config->buffer_frames > kMaxBlockFrames) return PV_ERR_INVALID_ARG;
+  if (config->read_ahead_ms < 100 || config->read_ahead_ms > 60000) return PV_ERR_INVALID_ARG;
+  if (config->device_type != PV_DEVICE_NULL && playvs::deviceFactory() == nullptr)
+    return PV_ERR_DEVICE;  // nenhuma camada de dispositivo registrada (a JUCE fica fora do núcleo)
   auto* e = new (std::nothrow) pv_engine(*config);
   if (e == nullptr) return PV_ERR_STATE;
+  if (config->device_name != nullptr) e->deviceName = config->device_name;
   *out_engine = e;
   return PV_OK;
 }
 
-void pv_engine_destroy(pv_engine* engine) { delete engine; }
+void pv_engine_destroy(pv_engine* engine) {
+  if (engine == nullptr) return;
+  if (engine->deviceOpen) pv_engine_close_device(engine);
+  delete engine;
+}
 
 pv_result pv_engine_open_device(pv_engine* engine) {
   if (engine == nullptr) return PV_ERR_INVALID_ARG;
   if (engine->deviceOpen) return PV_ERR_STATE;
+  auto localEvent = [engine](int32_t type, int64_t value, const std::string& detail) {
+    pv_event ev{};
+    ev.struct_size = sizeof(pv_event);
+    ev.type = type;
+    ev.clock_sample = engine->clock;
+    ev.wall_time_us = nowUtcMicros();
+    ev.value = value;
+    copyDetail(ev.detail, detail);
+    engine->clientLocalEvents.push_back(ev);
+  };
+
+  playvs::DeviceInfo info;
+  if (engine->config.device_type == PV_DEVICE_NULL) {
+    info.name = "nulo";
+    info.sampleRate = engine->nullDeviceRate;
+    info.bufferFrames = engine->config.buffer_frames;
+    info.maxBufferFrames = engine->config.buffer_frames;
+    info.outputChannels = 2;
+  } else {
+    std::unique_ptr<playvs::Device> device = playvs::deviceFactory()(engine->config.device_type);
+    if (device == nullptr) return PV_ERR_DEVICE;
+    playvs::DeviceRequest req;
+    req.type = engine->config.device_type;
+    req.name = engine->deviceName;
+    req.sampleRate = kSampleRate;
+    req.bufferFrames = engine->config.buffer_frames;
+    req.inputChannels = engine->config.loopback_input >= 0 ? engine->config.loopback_input + 1 : 0;
+    req.outputChannels = 2;
+    std::string error;
+    const pv_result r = device->open(req, info, &error);
+    if (r != PV_OK) {
+      localEvent(PV_EV_ERROR, r, error);
+      return r;
+    }
+    // Menos de 2 saídas, ou sem a entrada do teste de retorno: recusa e diz o que veio.
+    if (info.outputChannels < 2 || info.inputChannels < req.inputChannels) {
+      device->close();
+      localEvent(PV_EV_ERROR, PV_ERR_DEVICE,
+                 info.name + ": o sistema liberou " + std::to_string(info.outputChannels) + " saídas e " +
+                     std::to_string(info.inputChannels) + " entradas");
+      return PV_ERR_DEVICE;
+    }
+    engine->device = std::move(device);
+  }
+  if (info.sampleRate != kSampleRate) {
+    // R13: taxa concedida diferente de 48 kHz não toca.
+    if (engine->device != nullptr) {
+      engine->device->close();
+      engine->device.reset();
+    }
+    localEvent(PV_EV_SAMPLE_RATE_CHANGED, info.sampleRate, info.name);
+    localEvent(PV_EV_ERROR, PV_ERR_FORMAT,
+               info.name + ": taxa de " + std::to_string(info.sampleRate) + " Hz (o motor toca só 48000 Hz)");
+    return PV_ERR_FORMAT;
+  }
+
+  engine->deviceInfo = info;
+  engine->rateOk.store(true);
+  engine->deviceLost.store(false);
+  engine->noticeError.store(false);
+  engine->noticeRate.store(0);
   engine->deviceOpen = true;
-  engine->emit(PV_EV_DEVICE_OPENED, engine->clock);
-  engine->pumpEvents();
+  localEvent(PV_EV_DEVICE_OPENED, info.bufferFrames, info.name);
+  engine->publishAudioStats();
+  engine->publishControlStats(false);
+
+  if (engine->device != nullptr) {
+    // Aparelho real: a linha de disco e a de controle começam antes do primeiro callback.
+    engine->missed.reset(kSampleRate, info.bufferFrames);
+    engine->deviceFrames.store(0);
+    engine->diskThread.start([engine] { engine->diskStep(); });
+    engine->controlStop.store(false);
+    engine->controlThread = std::thread([engine] { engine->controlLoop(); });
+    const pv_result r = engine->device->start(engine);
+    if (r != PV_OK) {
+      pv_engine_close_device(engine);
+      localEvent(PV_EV_ERROR, r, info.name + ": o aparelho não começou");
+      return r;
+    }
+  }
   return PV_OK;
 }
 
 pv_result pv_engine_close_device(pv_engine* engine) {
   if (engine == nullptr) return PV_ERR_INVALID_ARG;
   if (!engine->deviceOpen) return PV_ERR_STATE;
+  if (engine->controlThread.joinable()) {
+    engine->controlStop.store(true, std::memory_order_release);
+    engine->controlThread.join();
+  }
+  if (engine->device != nullptr) {
+    engine->device->stop();
+    engine->device->close();
+    engine->device.reset();
+  }
+  engine->diskThread.stop();
   engine->deviceOpen = false;
+  if (engine->deviceLost.exchange(false)) {
+    // O comando de parar do motor pode não ter chegado ao callback antes do aparelho sumir.
+    engine->transport = PV_TRANSPORT_STOPPED;
+    engine->transportMirror.store(PV_TRANSPORT_STOPPED);
+    engine->publishAudioStats();
+  }
+  // Sem callback nem linha de controle: o cliente assume os dois papéis daqui em diante.
+  engine->pumpEvents();
+  engine->collectRetired();
   return PV_OK;
 }
 
@@ -580,7 +950,7 @@ pv_result pv_engine_set_playlist(pv_engine* engine, const char* const* manifest_
     ev.wall_time_us = nowUtcMicros();
     ev.value = r;
     copyDetail(ev.detail, error);
-    if (!engine->clientEvents.push(ev)) ++engine->droppedEvents;
+    engine->clientLocalEvents.push_back(ev);
     return r;
   }
   ++engine->nextGeneration;
@@ -592,7 +962,8 @@ pv_result pv_engine_set_playlist(pv_engine* engine, const char* const* manifest_
   // Sem aparelho aberto não há callback: o cliente adota no lugar dele. No dispositivo nulo a
   // linha de disco é a do cliente, então adota aqui também.
   if (!engine->deviceOpen) engine->adoptPlaylist();
-  if (engine->config.device_type == PV_DEVICE_NULL) engine->diskStep();
+  if (!engine->diskThread.running()) engine->diskStep();
+  if (!engine->controlThread.joinable()) engine->pumpEvents();
   engine->collectRetired();
   return PV_OK;
 }
@@ -614,6 +985,8 @@ pv_result pv_engine_set_output_profile(pv_engine* engine, const pv_output_profil
 }
 
 pv_result pv_engine_play(pv_engine* engine, int64_t at_sample) {
+  if (engine != nullptr && !engine->rateOk.load(std::memory_order_acquire)) return PV_ERR_FORMAT;  // R13
+  if (engine != nullptr && engine->deviceLost.load(std::memory_order_acquire)) return PV_ERR_DEVICE;
   Command c{};
   c.type = CommandType::Play;
   c.at_sample = at_sample;
@@ -658,35 +1031,48 @@ pv_result pv_engine_set_stem_gain(pv_engine* engine, const char* stem_id, float 
 
 pv_result pv_engine_get_stats(const pv_engine* engine, pv_stats* out) {
   if (engine == nullptr || out == nullptr || out->struct_size < sizeof(pv_stats)) return PV_ERR_INVALID_ARG;
-  // Com o dispositivo nulo tudo roda na linha do cliente; com aparelho real vira seqlock.
+  // Instantâneos consistentes: um do callback e um da linha de controle (seqlock).
+  const AudioSnapshot a = engine->audioStats.load();
+  const ControlSnapshot c = engine->controlStats.load();
   pv_stats s{};
   s.struct_size = sizeof(pv_stats);
-  s.sample_rate = engine->config.sample_rate;
-  s.buffer_frames = engine->config.buffer_frames;
-  s.output_channels = 2;
-  s.input_channels = 0;
+  s.sample_rate = engine->deviceOpen ? engine->deviceInfo.sampleRate : engine->config.sample_rate;
+  s.buffer_frames = engine->deviceOpen ? engine->deviceInfo.bufferFrames : engine->config.buffer_frames;
+  s.output_channels = engine->deviceOpen ? engine->deviceInfo.outputChannels : 0;
+  s.input_channels = engine->deviceOpen ? engine->deviceInfo.inputChannels : 0;
+  s.output_latency_frames = engine->deviceInfo.outputLatencyFrames;
+  s.input_latency_frames = engine->deviceInfo.inputLatencyFrames;
   s.roundtrip_frames_measured = -1;
-  s.transport = engine->transport;
-  const SongSlot* cur = engine->audioPlaylist != nullptr
-                           ? &engine->audioPlaylist->slots[static_cast<std::size_t>(
-                                 engine->audioPlaylist->currentSlot.load(std::memory_order_relaxed))]
-                           : nullptr;
-  s.song_index = cur != nullptr ? cur->song : -1;
-  s.clock_sample = engine->clock;
-  s.song_position_sample = engine->songPosition;
-  s.callbacks = engine->callbacks;
-  s.disk_underruns = engine->diskUnderruns;
-  s.driver_xruns = -1;
-  s.clipped_samples[PV_BUS_CLICK] = engine->clipped[PV_BUS_CLICK];
-  s.clipped_samples[PV_BUS_BAND] = engine->clipped[PV_BUS_BAND];
-  s.late_commands = engine->lateCommands;
-  s.dropped_events = engine->droppedEvents;
+  // Aparelho perdido: o callback parou de rodar, então o transporte está parado na posição guardada.
+  s.transport = engine->deviceLost.load(std::memory_order_acquire) ? PV_TRANSPORT_STOPPED : a.transport;
+  s.song_index = a.song;
+  s.clock_sample = a.clock;
+  s.song_position_sample = a.songPosition;
+  s.callbacks = a.callbacks;
+  s.late_callbacks = a.lateCallbacks;
+  s.missed_callbacks = c.missedCallbacks;
+  s.disk_underruns = a.diskUnderruns;
+  s.driver_xruns = c.driverXruns;
+  s.clipped_samples[PV_BUS_CLICK] = a.clipped[PV_BUS_CLICK];
+  s.clipped_samples[PV_BUS_BAND] = a.clipped[PV_BUS_BAND];
+  s.late_commands = a.lateCommands;
+  s.dropped_events = a.droppedEvents + c.droppedEvents;
+  s.cpu_mean_10s = c.cpuMean;
+  s.cpu_p99_10s = c.cpuP99;
+  s.cpu_peak_10s = c.cpuPeak;
+  s.cpu_peak_total = engine->cpu.peakTotal();
+  s.private_bytes = c.privateBytes;
   *out = s;
   return PV_OK;
 }
 
 int32_t pv_engine_poll_event(pv_engine* engine, pv_event* out_event) {
   if (engine == nullptr || out_event == nullptr) return 0;
+  if (!engine->clientLocalEvents.empty()) {
+    *out_event = engine->clientLocalEvents.front();
+    engine->clientLocalEvents.erase(engine->clientLocalEvents.begin());
+    return 1;
+  }
   return engine->clientEvents.pop(*out_event) ? 1 : 0;
 }
 
@@ -694,14 +1080,26 @@ pv_result pv_engine_render_offline(pv_engine* engine, float* const* out_channels
                                    uint32_t num_frames) {
   if (engine == nullptr || out_channels == nullptr || num_channels == 0) return PV_ERR_INVALID_ARG;
   if (engine->config.device_type != PV_DEVICE_NULL || !engine->deviceOpen) return PV_ERR_STATE;
+  // A linha do cliente faz o papel do callback, do disco e do controle.
+  engine->handleDeviceNotices();
+  if (!engine->rateOk.load()) {
+    engine->pumpEvents();
+    return PV_ERR_FORMAT;
+  }
+  const playvs::ScopedFlushToZero ftz;  // como no callback (R8); volta ao estado de antes no fim
   const uint32_t block = engine->config.buffer_frames;
   for (uint32_t done = 0; done < num_frames;) {
     const uint32_t n = std::min(block, num_frames - done);
     // Disco síncrono antes de cada bloco: a saída não depende do tempo (spec, Design: Disco).
     engine->diskStep();
-    engine->processBlock(out_channels, num_channels, done, n);
+    engine->timedBlock(out_channels, num_channels, done, n);
     done += n;
+    if (engine->clock - engine->lastWindowClock >= kStatsWindowFrames) {
+      engine->lastWindowClock = engine->clock;
+      engine->publishControlStats(true);
+    }
   }
+  engine->publishControlStats(false);
   engine->pumpEvents();
   engine->collectRetired();
   return PV_OK;

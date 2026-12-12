@@ -9,6 +9,8 @@ FetchContent_MakeAvailable(googletest)
 add_executable(playvs_engine_tests
   abi_test.cpp
   manifest_test.cpp
+  measurement_test.cpp
+  device_test.cpp
   playlist_test.cpp
   render_offline_test.cpp
   spsc_queue_test.cpp
@@ -17,7 +19,7 @@ add_executable(playvs_engine_tests
   wav_reader_test.cpp
   c_header_check.c
 )
-target_link_libraries(playvs_engine_tests PRIVATE playvs_engine GTest::gtest_main)
+target_link_libraries(playvs_engine_tests PRIVATE playvs_engine playvs_stemgen GTest::gtest_main)
 target_include_directories(playvs_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 playvs_set_compile_options(playvs_engine_tests)
 

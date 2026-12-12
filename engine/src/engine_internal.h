@@ -17,4 +17,11 @@ std::size_t reservedBytesPerStem(const pv_engine* engine);
 // Para a linha de disco do dispositivo nulo, como um disco travado (A16).
 void setDiskPaused(pv_engine* engine, bool paused);
 
+// FTZ e DAZ estavam ligados dentro do último bloco renderizado (A8).
+bool flushToZeroSeenInCallback(const pv_engine* engine);
+
+// Taxa que o dispositivo nulo informa (A18). Antes de abrir: a taxa concedida na abertura.
+// Com o aparelho aberto: o aviso de que ele recomeçou com outra taxa.
+void setNullDeviceSampleRate(pv_engine* engine, uint32_t rate);
+
 }  // namespace playvs::testing_hooks

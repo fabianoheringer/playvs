@@ -1,8 +1,10 @@
 # Núcleo do motor: C++20 puro, sem JUCE (spec 0002, Design).
 add_library(playvs_engine STATIC
+  src/device.cpp
   src/engine.cpp
   src/manifest.cpp
   src/playlist.cpp
+  src/process_memory.cpp
   src/wav_reader.cpp
 )
 target_include_directories(playvs_engine
