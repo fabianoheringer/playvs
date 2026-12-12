@@ -1,0 +1,217 @@
+# 0004 – App funcional v1 (Windows, para testes reais)
+
+Status: Aprovada em 12/12/2026 (pedido do Fabiano: "já quero criar o app mesmo, funcional")
+Fase: exceção do ADR-004 (antes do Portão 1)
+Relacionadas: ADR-001 (stack), ADR-004 (app antes do Portão 1), spec 0002 (motor), spec 0003
+(layout, rascunho no PR #14), issues #13 (vídeo) e #15 (cifra por IA)
+
+## Objetivo
+
+Ter um app no notebook do Fabiano que toque uma setlist de verdade pela UMC202HD, com as cinco
+telas do layout da spec 0003 funcionando sobre o motor da spec 0002. O app serve para ensaio e
+teste real; não é a versão de loja. O que a spec 0003 pede e o motor ainda não faz fica marcado
+como "depois" na tela, sem botão morto que pareça funcionar.
+
+## Fora do escopo
+
+- iPad (depende do ADR-003), Mac e Android.
+- Pedal MIDI. Pedais que imitam teclado (Page Up/Page Down, setas, espaço) funcionam pelos
+  atalhos de teclado.
+- Salto de seção, loop, contagem e pausa com retomada no meio de um bloco: o motor ainda não
+  muda de posição dentro da música. Parar guarda a posição e tocar retoma dela (spec 0002).
+- Vídeo (issue #13): o painel fica reservado e mostra a próxima música.
+- Conversão de taxa: só WAV a 48 kHz (16, 24 ou 32 float). Arquivo em outra taxa aparece como
+  erro na importação, com o nome do arquivo. Conversão na importação vira issue `depois`.
+- Formato `.playvs`, FLAC, LUFS, cache e biblioteca: fase 2.
+- Instalador assinado. O CI entrega um .zip com o .exe e as DLLs.
+- Detecção de acordes por IA (issue #15).
+- Reabertura automática da interface depois de DEVICE_LOST (fase 2): o app para e o Fabiano
+  reabre em Saídas.
+- Bateria do notebook: o Windows já mostra; o app não lê.
+
+## Telas
+
+As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de estado em todas.
+
+- **Palco:** setlist à esquerda (atual e próxima marcadas), nome, tom do dia, BPM, compasso,
+  tempo decorrido e restante, faixa de cifra andando com a música, barra de seções com o cursor
+  (só mostra), painel da direita com a próxima música e mudos rápidos de click e guia.
+  Transporte: anterior, parar (segurar 1 s), tocar (o maior botão; tocando, ele vira "segure
+  para parar", com a mesma regra de 1 s, porque parar e pausar são a mesma coisa no motor) e
+  próxima.
+- **Mixer:** fader de -60 a +6 dB, mudo e solo por stem, agrupados por bus. Solo vale só entre
+  os stems da banda: click e guia seguem só o próprio mudo. A mix é salva por música e
+  reaplicada quando a música começa. "Travar mix" desliga os controles.
+- **Setlist:** setlists com nome; adicionar música (pasta de WAVs), tirar, reordenar, tom do dia,
+  transição para a próxima ("parar", o padrão, ou "seguir" com corte seco); estado de cada
+  música (pronta ou com erro). "Gerar músicas de teste" cria músicas sintéticas
+  com o gerador da spec 0002.
+- **Saídas:** tipo (ASIO ou WASAPI exclusivo), aparelho, buffer (64, 128, 256 ou 512), canais
+  de click e banda, abrir e fechar, teste de retorno opcional (entrada), contadores da spec 0002,
+  CPU, memória e o caminho do log JSON Lines.
+- **Montagem da música:** carregar e salvar o arquivo de cifra, ver as seções e a grade de
+  compassos, trocar o acorde de um compasso, editar a letra da seção, BPM, compasso e início.
+
+## Arquivo de cifra (formato provisório do app)
+
+Texto UTF-8, extensão `.cifra.txt`. Linhas que começam com `#` são comentário.
+
+```text
+formato: 1
+tom: G
+bpm: 72
+compasso: 4/4
+inicio: 2.5
+
+[Intro]
+| G | D | Em | C |
+
+[Verso 1]
+| G | D/F# | Em C | C:3 D:1 |
+> Primeira linha da letra
+| G | D | % | C |
+> Segunda linha
+
+[Refrão x2]
+| C | D | G | Em |
+
+[Verso 1]
+```
+
+- Cabeçalho: `formato` (hoje 1; sem ele vale 1, e um número maior é recusado), `tom`, `bpm` (número com ponto), `compasso` (`N/4` ou `N/8`) e `inicio`, os
+  segundos do começo dos WAVs até o primeiro compasso. Só `bpm` é obrigatório; o resto tem padrão
+  (sem tom, 4/4, 0 s).
+- `[Nome]` abre uma seção; `[Nome xN]` repete a seção N vezes. Uma seção com o nome de outra já
+  definida e sem compassos repete os compassos e a letra da primeira.
+- Cada `|` fecha um compasso. Vários acordes num compasso dividem os tempos igualmente, a não ser
+  que digam os tempos (`C:3 D:1`); `%` repete o compasso anterior; `-` é sem acorde.
+- `> texto` é uma linha de letra, presa ao primeiro compasso da linha de acordes seguinte (ou ao
+  último compasso da seção, se não houver mais acordes).
+- Transposição: o tom do dia sobe ou desce os acordes pela diferença em semitons para o `tom`
+  da cifra (sem `tom`, a Setlist pede a diferença direto). A grafia segue o tom de destino:
+  bemóis em F, Bb, Eb, Ab, Db e Gb (e nos menores relativos, Dm, Gm, Cm, Fm, Bbm e Ebm),
+  sustenidos nos outros. Baixo invertido (`D/F#`) transpõe junto.
+- O mapa de tempo é um só: BPM e compasso fixos na música. Erro de formato diz a linha e o motivo.
+
+## Requisitos
+
+| ID | Requisito | Peso |
+| --- | --- | --- |
+| R1 | Tocar uma setlist de músicas (pastas de WAVs a 48 kHz) pelo ASIO, com os perfis de saída da spec 0002 | Obrigatório |
+| R2 | Todas as chamadas ao motor saem de uma só linha (a linha de mensagens da JUCE); o callback de áudio não muda | Obrigatório |
+| R3 | A tela nunca espera o áudio: estado por `get_stats` a cada 250 ms e eventos por `poll_event` | Obrigatório |
+| R4 | Parar exige segurar 1 s; tocar, próxima e anterior não pedem confirmação | Obrigatório |
+| R5 | Nada de diálogo ou pop-up com a música tocando; avisos vão para a faixa de estado | Obrigatório |
+| R6 | Contador de falhas sempre visível; muda de cor na primeira falha e mostra o horário dela | Obrigatório |
+| R7 | Faixa de cifra: acorde atual destacado, os próximos depois dele, e o próximo aparece pelo menos 1 compasso antes; tom do dia transpõe | Obrigatório |
+| R8 | Arquivo de cifra lido e gravado no formato acima, com erro por linha | Obrigatório |
+| R9 | Mix por música salva e reaplicada; mudo e solo | Obrigatório |
+| R10 | Atalhos: espaço tocar/parar (parar segurando 1 s), → e Page Down próxima, ← e Page Up anterior | Obrigatório |
+| R11 | A tela não apaga nem o Windows dorme com a música tocando | Obrigatório |
+| R12 | Setlists, mix, tom do dia e ajustes de saída persistem entre aberturas do app | Obrigatório |
+| R15 | Travar mix desliga faders, mudos e solos do Mixer e os mudos rápidos do Palco | Obrigatório |
+| R16 | "Gerar músicas de teste" cria N músicas sintéticas de M minutos numa pasta e as põe numa setlist nova, sem travar a tela | Desejável |
+| R17 | Fim da música: com transição "parar" o transporte para e a próxima fica escolhida, na posição 0; com "seguir" a próxima entra com corte seco (spec 0002, R2) | Obrigatório |
+| R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
+| R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fontes embutidas) | Obrigatório |
+
+## Design
+
+- **Ponte (`app/native`):** biblioteca `playvs_bridge` (DLL no Windows) com API em C
+  (`app/native/include/playvs/bridge.h`). Funções simples com números e textos; respostas
+  estruturadas em JSON (aparelhos, estatísticas, eventos, informações da música), liberadas com
+  `pvb_free`. Cada chamada é levada para a linha do cliente do motor e espera a resposta ali.
+  O Dart faz essas chamadas num isolate de trabalho, nunca no isolate da tela, porque abrir ou
+  fechar o ASIO pode levar segundos.
+- **Estado sem espera:** a linha do cliente lê `get_stats` e esvazia `poll_event` a cada 50 ms
+  e guarda o resultado num cache com trava curta. `pvb_stats_json` e `pvb_poll_events_json`
+  leem só esse cache, então a tela lê o estado direto, sem esperar a linha do cliente.
+- **Linha do cliente:** no app, a linha de mensagens da JUCE, criada pela camada de dispositivo
+  (`engine/device-juce/juce_message_thread`). Nos testes da ponte, uma linha comum com um aparelho
+  falso. As duas implementam o mesmo "executor".
+- **Música atual, anterior e próxima:** o app guarda a setlist; o motor recebe só o trecho que
+  toca em seguida. Escolher a música `i` com o transporte parado chama `set_playlist` com `i` e
+  as seguintes enquanto a transição for "seguir" (até a primeira "parar", inclusive), sem
+  repetição; isso zera a posição. O índice do app é `i + song_index` das estatísticas. Parado,
+  "anterior" escolhe `i-1` se a posição for menor que 3 s, senão volta ao começo de `i`; tocando,
+  "anterior" não faz nada (voltar exige parar). "Próxima" tocando usa `next_song` (corte no
+  primeiro buffer pronto, spec 0002); parada, escolhe `i+1`. Quando a lista do motor termina
+  (SONG_ENDED da última e transporte parado), o app escolhe a música seguinte.
+- **Mix:** ganho efetivo = fader, ou -120 dB com mudo, ou com solo em outro stem da banda.
+  Antes de cada `set_playlist`, o app grava a mix de cada música no `gainDb` do manifesto dela,
+  então a música já começa com a mix certa. Mexer na mix tocando manda `set_stem_gain` com
+  `PV_NOW` para a música atual (rampa de 64 amostras do motor).
+- **Cifra na tela:** a posição vem de `song_position_sample`; tempo de cada acorde = `inicio` +
+  tempos × 60/BPM, calculado no Dart, fora do callback. A tela interpola entre leituras com o
+  relógio de quadros para andar liso, e corrige a cada leitura.
+- **Dados do app:** `%APPDATA%/playvs/app.json`, com `"format": 1` (setlists, músicas, tom do
+  dia, mix, ajustes de saída), gravado num arquivo temporário e renomeado, com a versão anterior
+  guardada em `app.json.bak` e a cifra em `<pasta da música>/playvs.cifra.txt`. A importação grava o manifesto da
+  spec 0002 em `<pasta da música>/playvs-manifest.json` (nome próprio para não sobrescrever o
+  `poc-manifest.json` do gerador): papel pelo nome do arquivo (click, guia/guide, demais pelo
+  nome), click e guia no bus de click. Limites do motor: até 64 stems por música, 48 kHz.
+- **Tela acesa:** `SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED |
+  ES_SYSTEM_REQUIRED)` enquanto toca, pela ponte.
+- **Distribuição:** o CI compila a ponte (a JUCE entra só pela `engine/device-juce`, ligada à
+  DLL, com ASIO), o app Flutter para Windows e publica um
+  .zip como artefato de cada execução.
+
+## Erros e casos-limite
+
+| Situação | O que o app faz |
+| --- | --- |
+| DLL não carrega | Modo de demonstração, faixa de estado âmbar "Sem motor: demonstração" |
+| Aparelho não abre | Faixa vermelha com a mensagem do driver; Saídas mostra o erro; nada de diálogo |
+| Interface desconectada tocando | Evento DEVICE_LOST: faixa vermelha "Interface desconectada", transporte parado |
+| WAV fora de 48 kHz, faltando ou corrompido | Música marcada com o erro no Setlist; o Palco pula para a próxima pronta ao montar a lista |
+| Cifra com erro | Montagem mostra a linha e o motivo; o Palco mostra a faixa vazia "Sem cifra" |
+| Música sem cifra | Faixa de cifra mostra "Sem cifra" e a barra de seções some |
+| Disco ou pasta da música sumiu depois da importação | `set_playlist` falha com ERROR e o nome do arquivo; a música fica marcada no Setlist e o transporte não toca |
+| `app.json` corrompido | Lê o `app.json.bak`; se também falhar, abre vazio e guarda o corrompido como `app.json.corrompido` |
+| Interface volta depois de solta | Faixa diz "Interface desconectada: reabra em Saídas"; reabrir mantém a música escolhida, na posição 0 |
+| Disco lento | Contador de falhas sobe, faixa mostra DISK_UNDERRUN com o stem; a música segue |
+
+## Critérios de aceite
+
+- A1 (R1, R2): teste C++ da ponte com aparelho falso: abrir, montar a lista com 2 músicas,
+  tocar, avançar e fechar; o aparelho falso recebe áudio e todas as chamadas ao motor
+  acontecem na mesma linha (conferido pelo id da linha).
+- A2 (R3): teste C++: `pvb_stats_json` e `pvb_poll_events_json` devolvem JSON válido com os
+  campos de `pv_stats` e os eventos na ordem.
+- A3 (R4, R10, R17): teste de widget: toque curto em parar não manda comando; segurar 1 s manda
+  `stop`; espaço, →, Page Down, ← e Page Up mandam os comandos certos ao motor falso; com
+  transições "parar" e "seguir", o trecho mandado ao `set_playlist` e o índice mostrado estão
+  certos, e no fim da lista a música seguinte fica escolhida.
+- A4 (R5, R6): teste de widget com motor falso que injeta DEVICE_LOST e DISK_UNDERRUN tocando:
+  nenhum diálogo, a faixa de estado muda em até 1 s e o contador mostra o horário da primeira
+  falha.
+- A5 (R7): teste de widget: motor falso avançando; o acorde destacado muda no tempo certo, o
+  próximo aparece pelo menos 1 compasso antes e com tom do dia +2 o D aparece como E.
+- A6 (R8): testes do leitor: o exemplo acima vira as seções certas (com repetição e seção
+  reaproveitada), tempos por acorde, letra presa ao compasso; ler, gravar e ler de novo dá o
+  mesmo; erros dizem a linha.
+- A7 (R9, R15): teste: mudo, solo (só na banda) e fader viram os ganhos certos; o manifesto
+  gravado leva a mix; a mix volta ao reabrir a música; com a mix travada, os controles não mandam
+  comando.
+- A8 (R12): teste: salvar e reabrir o `app.json` mantém setlists, tom, mix e saída; com o
+  `app.json` corrompido, o app lê o `.bak`.
+- A9 (R13): teste de widget: sem ponte, o app abre com "Sem motor: demonstração".
+- A10 (R1, R11, R14; R2 e R3 de novo no hardware): no notebook com a UMC202HD, sem internet, tocar uma setlist de 3 músicas
+  de teste por 15 min com o app aberto: zero falhas no contador e no teste de retorno, e a tela
+  não apaga. (Hardware, depois.)
+- A12 (R14): o `pubspec.yaml` não usa `google_fonts` nem busca nada da rede; as fontes estão em
+  `assets/` (conferido por teste que lê o `pubspec.yaml`).
+- A13 (R16): teste C++ da ponte: gerar 1 música de 2 s numa pasta temporária, com progresso, e a
+  música abre no motor.
+- A11: o CI compila o app para Windows e publica o .zip.
+
+## Plano de teste
+
+A1 e A2 no CTest (CI comum, mais TSan e RTSan). A3 a A9 no `flutter test` (CI Linux). A11 no CI
+Windows. A10 no notebook do Fabiano, quando o hardware voltar.
+
+## Riscos
+
+- A JUCE dentro de uma DLL carregada pelo Flutter, com a própria linha de mensagens: se o ASIO
+  não gostar, a saída é um processo separado de áudio (o `playvs-poc` como servidor).
+- Um app Flutter aberto pode pesar no notebook: o A10 mede isso junto com o motor.
