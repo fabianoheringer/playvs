@@ -1,5 +1,6 @@
 // Ganchos só para os testes: leem e mexem no estado interno sem mudar a API em C.
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -25,3 +26,11 @@ bool flushToZeroSeenInCallback(const pv_engine* engine);
 void setNullDeviceSampleRate(pv_engine* engine, uint32_t rate);
 
 }  // namespace playvs::testing_hooks
+
+namespace playvs::diagnostics {
+
+// As 10 medidas de latência do teste de retorno da última abertura (-1 = chirp não achado), para
+// o `playvs-poc latency` mostrar a variação (A4). Todas -1 sem teste de retorno.
+std::array<int32_t, 10> roundtripMeasures(const pv_engine* engine);
+
+}  // namespace playvs::diagnostics

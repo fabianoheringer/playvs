@@ -6,7 +6,10 @@
 // de disco (DiskThread, a cada 10 ms) e a de controle (a cada 10 ms: repassa eventos, mede a CPU
 // e os buffers perdidos, percebe o aparelho sumindo). No dispositivo nulo tudo roda na linha do
 // cliente, dentro de pv_engine_render_offline.
-// Ainda falta (fase 1): log JSON Lines e teste de retorno.
+// Com loopback_input >= 0, a saída do click vira o sinal do teste de retorno (chirps e depois o
+// tom piloto) e uma quinta linha, a do verificador, mede a latência e confere a entrada
+// (loopback_checker.h).
+// Ainda falta (fase 1): log JSON Lines.
 #include "playvs/engine.h"
 
 #include <algorithm>
@@ -26,6 +29,7 @@
 #include "device.h"
 #include "engine_internal.h"
 #include "fpu.h"
+#include "loopback_checker.h"
 #include "missed_detector.h"
 #include "playlist.h"
 #include "process_memory.h"
@@ -185,6 +189,12 @@ struct pv_engine final : playvs::DeviceCallback {
   std::atomic<bool> noticeError{false};          // driver avisou erro
   std::atomic<bool> deviceLost{false};
   uint32_t nullDeviceRate = kSampleRate;         // só testes (A18)
+
+  // Teste de retorno (só com aparelho real e loopback_input >= 0).
+  std::unique_ptr<playvs::LoopbackChecker> loopback;
+  std::thread verifierThread;
+  std::atomic<bool> verifierStop{false};
+  std::atomic<bool> loopbackActive{false};       // o cliente liga antes de começar e desliga depois de fechar
 
   // Medição.
   playvs::CpuMeter cpu;
@@ -548,10 +558,15 @@ struct pv_engine final : playvs::DeviceCallback {
 
   // ---------- Callback do aparelho real (DeviceCallback) ----------
 
-  void deviceAudio(const float* const* /*inputs*/, int32_t /*numInputs*/, float* const* outputs, int32_t numOutputs,
+  void deviceAudio(const float* const* inputs, int32_t numInputs, float* const* outputs, int32_t numOutputs,
                    uint32_t frames) noexcept PV_REALTIME override {
     playvs::enableFlushToZero();  // ligado no começo de cada callback (R8)
     const auto channels = static_cast<uint32_t>(std::max(numOutputs, 0));
+    // Só o callback escreve deviceFrames: a posição do aparelho no começo deste buffer.
+    const int64_t devicePos = deviceFrames.load(std::memory_order_relaxed);
+    const int32_t loopIn = config.loopback_input;
+    if (loopbackActive && inputs != nullptr && loopIn < numInputs && inputs[loopIn] != nullptr)
+      loopback->capture(devicePos, inputs[loopIn], frames);
     if (!rateOk.load(std::memory_order_relaxed)) {
       // Taxa diferente de 48 kHz: não toca (R13).
       for (uint32_t ch = 0; ch < channels; ++ch) std::fill_n(outputs[ch], frames, 0.0f);
@@ -563,11 +578,18 @@ struct pv_engine final : playvs::DeviceCallback {
         done += n;
       }
     }
+    if (loopbackActive) {
+      // A saída do click toca o sinal de teste; o bus de click foi mixado do mesmo jeito, para a
+      // carga ser a mesma (spec, Métricas: teste de retorno).
+      const int32_t ch = profile.channel_for_bus[PV_BUS_CLICK];
+      if (ch >= 0 && static_cast<uint32_t>(ch) < channels) loopback->render(devicePos, outputs[ch], frames);
+    }
     deviceFrames.fetch_add(frames, std::memory_order_release);
   }
 
   void deviceStarting(uint32_t sampleRate, uint32_t bufferFrames) noexcept override {
     rateOk.store(sampleRate == kSampleRate, std::memory_order_release);
+    if (loopbackActive) loopback->requestResync();
     noticeBuffer.store(bufferFrames, std::memory_order_relaxed);
     noticeRate.store(sampleRate, std::memory_order_release);
   }
@@ -744,6 +766,41 @@ struct pv_engine final : playvs::DeviceCallback {
     }
   }
 
+  static const char* glitchName(int32_t kind) {
+    switch (kind) {
+      case 0: return "pulo de fase";
+      case 1: return "amplitude mudou";
+      case 2: return "amostra fora do tom";
+      default: return "sinal sumiu";
+    }
+  }
+
+  void pumpLoopbackNotices() {
+    if (!loopbackActive) return;
+    playvs::LoopbackNotice n{};
+    while (loopback->notices().pop(n)) {
+      pv_event out{};
+      out.struct_size = sizeof(pv_event);
+      out.clock_sample = n.position;
+      out.wall_time_us = nowUtcMicros();
+      const std::string input = "entrada " + std::to_string(config.loopback_input + 1);
+      if (n.kind == playvs::LoopbackNotice::Glitch) {
+        out.type = PV_EV_LOOPBACK_GLITCH;
+        out.value = n.glitchKind;
+        copyDetail(out.detail, glitchName(n.glitchKind));
+      } else if (n.kind == playvs::LoopbackNotice::Failed) {
+        out.type = PV_EV_ERROR;
+        out.value = PV_ERR_DEVICE;
+        copyDetail(out.detail, n.value < 0 ? "teste de retorno desligado: o chirp não chegou na " + input
+                                           : "teste de retorno desligado: a latência variou " +
+                                                 std::to_string(n.value) + " amostras entre 10 medidas");
+      } else {
+        continue;  // latência medida: vai para get_stats
+      }
+      if (!clientEvents.push(out)) ++controlDroppedEvents;
+    }
+  }
+
   // Papel da linha de controle: põe o horário e republica para o cliente.
   void pumpEvents() {
     InternalEvent e{};
@@ -758,6 +815,7 @@ struct pv_engine final : playvs::DeviceCallback {
       if (!clientEvents.push(out)) ++controlDroppedEvents;
     }
     pumpDiskEvents(controlPlaylist);
+    pumpLoopbackNotices();
     // Lista nova: a de controle adota depois de esvaziar os eventos da antiga, e confirma.
     Playlist* p = published.load(std::memory_order_acquire);
     if (p != controlPlaylist) {
@@ -793,6 +851,20 @@ void setNullDeviceSampleRate(pv_engine* engine, uint32_t rate) {
 }
 
 }  // namespace playvs::testing_hooks
+
+namespace playvs::diagnostics {
+
+std::array<int32_t, 10> roundtripMeasures(const pv_engine* engine) {
+  static_assert(playvs::LoopbackChecker::kChirps == 10);
+  if (engine->loopback == nullptr) {
+    std::array<int32_t, 10> none{};
+    none.fill(-1);
+    return none;
+  }
+  return engine->loopback->measures();
+}
+
+}  // namespace playvs::diagnostics
 
 extern "C" {
 
@@ -895,6 +967,18 @@ pv_result pv_engine_open_device(pv_engine* engine) {
     engine->diskThread.start([engine] { engine->diskStep(); });
     engine->controlStop.store(false);
     engine->controlThread = std::thread([engine] { engine->controlLoop(); });
+    if (engine->config.loopback_input >= 0) {
+      if (engine->loopback == nullptr) engine->loopback = std::make_unique<playvs::LoopbackChecker>();
+      engine->loopback->prepare(true);
+      engine->loopbackActive = true;
+      engine->verifierStop.store(false);
+      engine->verifierThread = std::thread([engine] {
+        while (!engine->verifierStop.load(std::memory_order_acquire)) {
+          std::this_thread::sleep_for(kControlPeriod);
+          engine->loopback->step();
+        }
+      });
+    }
     const pv_result r = engine->device->start(engine);
     if (r != PV_OK) {
       pv_engine_close_device(engine);
@@ -918,6 +1002,10 @@ pv_result pv_engine_close_device(pv_engine* engine) {
     engine->device.reset();
   }
   engine->diskThread.stop();
+  if (engine->verifierThread.joinable()) {
+    engine->verifierStop.store(true, std::memory_order_release);
+    engine->verifierThread.join();
+  }
   engine->deviceOpen = false;
   if (engine->deviceLost.exchange(false)) {
     // O comando de parar do motor pode não ter chegado ao callback antes do aparelho sumir.
@@ -927,6 +1015,7 @@ pv_result pv_engine_close_device(pv_engine* engine) {
   }
   // Sem callback nem linha de controle: o cliente assume os dois papéis daqui em diante.
   engine->pumpEvents();
+  engine->loopbackActive = false;
   engine->collectRetired();
   return PV_OK;
 }
@@ -1042,7 +1131,10 @@ pv_result pv_engine_get_stats(const pv_engine* engine, pv_stats* out) {
   s.input_channels = engine->deviceOpen ? engine->deviceInfo.inputChannels : 0;
   s.output_latency_frames = engine->deviceInfo.outputLatencyFrames;
   s.input_latency_frames = engine->deviceInfo.inputLatencyFrames;
-  s.roundtrip_frames_measured = -1;
+  const bool lb = engine->loopback != nullptr && engine->config.loopback_input >= 0 && engine->config.device_type != PV_DEVICE_NULL;
+  s.roundtrip_frames_measured = lb ? engine->loopback->roundtrip() : -1;
+  s.loopback_glitches = lb ? engine->loopback->glitches() : 0;
+  s.loopback_verifier_overruns = lb ? engine->loopback->overruns() : 0;
   // Aparelho perdido: o callback parou de rodar, então o transporte está parado na posição guardada.
   s.transport = engine->deviceLost.load(std::memory_order_acquire) ? PV_TRANSPORT_STOPPED : a.transport;
   s.song_index = a.song;
