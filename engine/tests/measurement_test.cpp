@@ -94,6 +94,56 @@ TEST(MissedBufferDetector, RajadasEDerivaNaoContamBuracoConta) {
   EXPECT_EQ(missed, 3u);
 }
 
+// Aparelho USB simulado como o da UMC202HD no notebook: o relógio da interface anda `ppm`
+// diferente do monotônico, cada callback chega com 0 a `jitterMs` de atraso e a linha de
+// controle consulta a cada 10 ms. `drops` lista os callbacks que o driver pulou.
+uint64_t simulateMissed(double ppm, double jitterMs, double seconds, uint32_t buffer,
+                        const std::vector<int64_t>& drops = {}) {
+  playvs::MissedBufferDetector d;
+  d.reset(48000, buffer);
+  const double period = buffer / (48000.0 * (1.0 + ppm * 1e-6));
+  uint64_t rng = 0x2545F4914F6CDD1Dull;
+  auto uniform = [&rng] {
+    rng ^= rng << 13;
+    rng ^= rng >> 7;
+    rng ^= rng << 17;
+    return static_cast<double>(rng >> 11) / 9007199254740992.0;
+  };
+  uint64_t missed = 0;
+  int64_t k = 0;          // próximo callback
+  int64_t delivered = 0;  // amostras entregues
+  double nextArrival = period + uniform() * jitterMs * 1e-3;
+  std::size_t nextDrop = 0;
+  for (double t = 0.01; t < seconds; t += 0.01) {
+    while (nextArrival <= t) {
+      if (nextDrop < drops.size() && drops[nextDrop] == k) ++nextDrop;  // o driver pulou este
+      else delivered += buffer;
+      ++k;
+      nextArrival = static_cast<double>(k + 1) * period + uniform() * jitterMs * 1e-3;
+    }
+    missed += d.update(t, delivered);
+  }
+  return missed;
+}
+
+// Defeito visto no notebook (12/12/2026): 9 "buffers perdidos" em 3 min, um a cada ~20 s, sem
+// nenhuma falha no teste de retorno. Era a deriva do relógio da UMC somada ao atraso irregular
+// dos callbacks USB, que o detector não corrigia.
+TEST(MissedBufferDetector, DerivaEAtrasoIrregularDoUsbNaoContam) {
+  for (uint32_t buffer : {128u, 256u}) {
+    for (double ppm : {-500.0, -300.0, 0.0, 300.0, 500.0}) {
+      EXPECT_EQ(simulateMissed(ppm, 3.0, 300.0, buffer), 0u) << ppm << " ppm, buffer " << buffer;
+    }
+  }
+}
+
+TEST(MissedBufferDetector, BuracosDeVerdadeContamComDerivaEAtraso) {
+  for (double ppm : {-300.0, 300.0}) {
+    // Um buffer em 30 s, dois seguidos em 90 s, um em 150 s, já com a deriva estimada.
+    EXPECT_EQ(simulateMissed(ppm, 3.0, 200.0, 256, {5625, 16875, 16876, 28125}), 4u) << ppm << " ppm";
+  }
+}
+
 TEST(Fpu, ScopedFlushToZeroLigaEVolta) {
   const playvs::FpuState before = playvs::readFpuState();
   {
