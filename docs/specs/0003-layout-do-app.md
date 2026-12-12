@@ -46,7 +46,10 @@ estado (aparelho, driver, buffer, taxa, contador de falhas, CPU, disco, pedal e 
 
 1. **Palco:** a tela do show. Setlist à esquerda com a música atual e a próxima marcada (pronta
    ou não, e a transição). No centro, nome da música, tom, BPM, compasso, tempo decorrido e
-   restante em números grandes, e a barra de seções com o cursor; toque numa seção salta no
+   restante (tamanho moderado, na linha do tom), a faixa de cifra e a barra de seções com o
+   cursor. A faixa de cifra anda com a música: cada acorde ocupa o seu número de tempos, o
+   atual fica destacado sobre a linha do agora e o próximo aparece logo depois, com quantos
+   tempos faltam para ele; toque numa seção salta no
    próximo compasso, segurar faz loop. À direita, a prévia do vídeo/letra (quando houver) e
    mudos rápidos de click, guia e dois stems escolhidos. Embaixo, o transporte: anterior,
    parar (segurar 1 s), tocar/pausar (o maior botão) e próxima.
@@ -76,10 +79,11 @@ rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
 | R6 | Contador de falhas de áudio sempre visível; muda de cor na primeira falha e guarda o horário | Obrigatório |
 | R7 | Interface travada ou lenta não afeta o som: a tela só manda comandos por fila e lê eventos e estatísticas | Obrigatório |
 | R8 | Tudo funciona sem internet | Obrigatório |
-| R9 | Texto principal do Palco legível a 1 m: nome da música com pelo menos 32 pt e tempo com pelo menos 48 pt; contraste de pelo menos 4,5:1 | Obrigatório |
+| R9 | Texto principal do Palco legível a 1 m: nome da música e acorde atual com pelo menos 32 pt e tempo com pelo menos 24 pt; contraste de pelo menos 4,5:1 | Obrigatório |
 | R10 | Todas as ações do Palco têm atalho de teclado no Windows e podem ser mapeadas no pedal MIDI | Obrigatório |
 | R11 | A tela Palco reserva o painel de vídeo/letra; sem vídeo na música, o painel mostra a próxima música | Desejável |
 | R12 | O app não deixa a tela apagar nem bloquear enquanto o transporte está tocando | Obrigatório |
+| R13 | Faixa de cifra no Palco: acorde atual, próximo e os seguintes, andando com a música; o próximo acorde aparece pelo menos 1 compasso antes de entrar | Obrigatório |
 
 ## Design
 
@@ -95,6 +99,10 @@ rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
 - **Faixa de estado:** verde quando tudo está bem, âmbar para aviso (cache não pronto, pedal
   desconectado), vermelho para falha de áudio ou aparelho perdido. O texto diz o que houve; a cor
   nunca é o único sinal.
+- **Cifra:** os acordes vêm da música, cada um com `atSample` (início) no mapa de tempo, e a
+  tela calcula a posição pelo `song_position_sample` das estatísticas, sem nada novo no callback.
+  Com tom do dia diferente do original, a tela transpõe os nomes dos acordes. Guardar os acordes
+  no `.playvs` muda o formato: entra na spec do formato v1 (fase 2), com o campo `format`.
 - **Vídeo (reservado):** a prévia fica no painel direito do Palco e a saída vai para uma segunda
   tela (HDMI). O vídeo segue o relógio de amostras do motor, nunca o contrário (issue #13).
 
@@ -131,9 +139,13 @@ rascunho próprio depois que o formato `.playvs` v1 estiver aprovado na fase 2.
 - A9 (R12): no iPad e no Windows, tocar 15 min sem tocar na tela: a tela não apaga.
 - A10 (R11): teste de widget: música sem vídeo mostra a próxima música no painel.
 
+- A11 (R13): teste de widget com motor falso avançando a posição: o acorde destacado muda na
+  amostra do `atSample` com no máximo 1 quadro de atraso (16,7 ms), o próximo acorde aparece pelo
+  menos 1 compasso antes, e com tom do dia +2 o acorde D aparece como E.
+
 ## Plano de teste
 
-A1, A2, A3, A4, A5, A8 e A10 rodam no CI (testes de widget e golden do Flutter, motor falso). A6,
+A1, A2, A3, A4, A5, A8, A10 e A11 rodam no CI (testes de widget e golden do Flutter, motor falso). A6,
 A7 e A9 rodam no hardware no fim da fase 3.
 
 ## Riscos e alternativas
@@ -152,5 +164,7 @@ A7 e A9 rodam no hardware no fim da fase 3.
 2. Quais dois stems ficam nos mudos rápidos do Palco: fixos (vozes e teclas) ou escolhidos por
    setlist?
 3. Parar com segurar 1 s é suficiente, ou parar também deve exigir que a música esteja pausada?
-4. O vídeo de letra é por música (arquivo no `.playvs`) ou vem de outro programa, como o
+4. De onde vêm os acordes: escritos à mão num editor do app, importados de um arquivo de cifra
+   (ChordPro, por exemplo) ou detectados do áudio? E o que acontece em música sem cifra?
+5. O vídeo de letra é por música (arquivo no `.playvs`) ou vem de outro programa, como o
    ProPresenter por MIDI? Depende da issue #13.
