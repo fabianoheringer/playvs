@@ -9,7 +9,9 @@
 // Com loopback_input >= 0, a saída do click vira o sinal do teste de retorno (chirps e depois o
 // tom piloto) e uma quinta linha, a do verificador, mede a latência e confere a entrada
 // (loopback_checker.h).
-// Ainda falta (fase 1): log JSON Lines.
+// Com log_path, a linha de controle grava o log JSON Lines (event_log.h): abertura, cada evento,
+// estatísticas a cada 10 s com o histograma acumulado da CPU, memória a cada volta da lista e o
+// fechamento.
 #include "playvs/engine.h"
 
 #include <algorithm>
@@ -28,6 +30,7 @@
 #include "cpu_meter.h"
 #include "device.h"
 #include "engine_internal.h"
+#include "event_log.h"
 #include "fpu.h"
 #include "loopback_checker.h"
 #include "missed_detector.h"
@@ -37,6 +40,10 @@
 #include "spsc_queue.h"
 
 // Marca o caminho do callback para o RealtimeSanitizer (LLVM 20+). Em outros compiladores some.
+#ifndef PLAYVS_COMMIT
+#define PLAYVS_COMMIT "desconhecido"
+#endif
+
 #if defined(__clang__) && __clang_major__ >= 20
 #define PV_REALTIME [[clang::nonblocking]]
 #else
@@ -167,6 +174,8 @@ struct pv_engine final : playvs::DeviceCallback {
 
   pv_config config;
   std::string deviceName;  // cópia de config.device_name
+  std::string logPath;     // cópia de config.log_path
+  playvs::EventLog log;
   uint32_t readAheadFrames = 0;
   bool deviceOpen = false;
 
@@ -606,7 +615,77 @@ struct pv_engine final : playvs::DeviceCallback {
     ev.wall_time_us = nowUtcMicros();
     ev.value = value;
     copyDetail(ev.detail, detail);
+    deliver(ev);
+  }
+
+  // Todo evento que vai para o cliente vai também para o log (linha de controle, ou a do cliente
+  // quando não há linha de controle).
+  void deliver(const pv_event& ev) {
     if (!clientEvents.push(ev)) ++controlDroppedEvents;
+    logEvent(ev);
+  }
+
+  void logEvent(const pv_event& ev) {
+    if (!log.enabled()) return;
+    log.line(playvs::eventJson(ev));
+    // Memória no mesmo ponto de cada volta da lista: o começo da primeira música (Métricas).
+    if (ev.type == PV_EV_SONG_STARTED && ev.value == 0)
+      log.line("{\"type\":\"memory\",\"utc\":" + playvs::jsonString(playvs::utcString(ev.wall_time_us)) +
+               ",\"utc_us\":" + std::to_string(ev.wall_time_us) +
+               ",\"private_bytes\":" + std::to_string(playvs::processPrivateBytes()) + "}");
+  }
+
+  // Estatísticas (instantâneo de get_stats) e histograma acumulado da CPU.
+  void logStats(const char* type) {
+    if (!log.enabled()) return;
+    pv_stats st{};
+    st.struct_size = sizeof(st);
+    pv_engine_get_stats(this, &st);
+    const int64_t now = nowUtcMicros();
+    std::string j = "{\"type\":\"" + std::string(type) + "\",\"utc\":" + playvs::jsonString(playvs::utcString(now)) +
+                    ",\"utc_us\":" + std::to_string(now);
+    auto add = [&j](const char* key, auto value) { j += ",\"" + std::string(key) + "\":" + std::to_string(value); };
+    add("sample_rate", st.sample_rate);
+    add("buffer_frames", st.buffer_frames);
+    add("transport", st.transport);
+    add("song_index", st.song_index);
+    add("clock_sample", st.clock_sample);
+    add("song_position_sample", st.song_position_sample);
+    add("callbacks", st.callbacks);
+    add("late_callbacks", st.late_callbacks);
+    add("missed_callbacks", st.missed_callbacks);
+    add("disk_underruns", st.disk_underruns);
+    add("loopback_glitches", st.loopback_glitches);
+    add("loopback_verifier_overruns", st.loopback_verifier_overruns);
+    add("driver_xruns", st.driver_xruns);
+    add("clipped_click", st.clipped_samples[PV_BUS_CLICK]);
+    add("clipped_band", st.clipped_samples[PV_BUS_BAND]);
+    add("late_commands", st.late_commands);
+    add("dropped_events", st.dropped_events);
+    add("roundtrip_frames_measured", st.roundtrip_frames_measured);
+    add("cpu_mean_10s", st.cpu_mean_10s);
+    add("cpu_p99_10s", st.cpu_p99_10s);
+    add("cpu_peak_10s", st.cpu_peak_10s);
+    add("cpu_peak_total", st.cpu_peak_total);
+    add("private_bytes", st.private_bytes);
+    add("log_lost_lines", log.lostLines());
+    j += ",\"cpu_bin_width\":0.001,\"cpu_histogram\":[";
+    bool first = true;
+    for (int b = 0; b < playvs::CpuMeter::kBins; ++b) {
+      const uint64_t n = cpu.count(b);
+      if (n == 0) continue;
+      if (!first) j += ',';
+      first = false;
+      j += "[" + std::to_string(b) + "," + std::to_string(n) + "]";
+    }
+    j += "]}";
+    log.line(j);
+  }
+
+  // Grava o que está esperando; na primeira falha, avisa uma vez com ERROR (o som não muda).
+  void flushLog() {
+    if (log.flush(nowUtcMicros()))
+      controlEmit(PV_EV_ERROR, PV_ERR_IO, "não consegui gravar o log; tento de novo a cada 10 s");
   }
 
   // Avisos do aparelho: taxa ou buffer mudaram (troca no painel do driver, rota do iPad).
@@ -645,6 +724,10 @@ struct pv_engine final : playvs::DeviceCallback {
     c.missedCallbacks = missedCallbacks;
     c.droppedEvents = controlDroppedEvents;
     controlStats.store(c);
+    if (newWindow) {
+      logStats("stats");
+      flushLog();
+    }
   }
 
   // Aparelho sumiu: para o transporte guardando a posição e fecha numa linha descartável com
@@ -762,7 +845,7 @@ struct pv_engine final : playvs::DeviceCallback {
       out.clock_sample = d.clock_sample;
       out.wall_time_us = nowUtcMicros();
       std::memcpy(out.detail, d.detail, sizeof(out.detail));
-      if (!clientEvents.push(out)) ++controlDroppedEvents;
+      deliver(out);
     }
   }
 
@@ -797,7 +880,7 @@ struct pv_engine final : playvs::DeviceCallback {
       } else {
         continue;  // latência medida: vai para get_stats
       }
-      if (!clientEvents.push(out)) ++controlDroppedEvents;
+      deliver(out);
     }
   }
 
@@ -812,7 +895,7 @@ struct pv_engine final : playvs::DeviceCallback {
       out.wall_time_us = nowUtcMicros();
       out.value = e.value;
       copyDetail(out.detail, detailFor(e));
-      if (!clientEvents.push(out)) ++controlDroppedEvents;
+      deliver(out);
     }
     pumpDiskEvents(controlPlaylist);
     pumpLoopbackNotices();
@@ -864,6 +947,8 @@ std::array<int32_t, 10> roundtripMeasures(const pv_engine* engine) {
   return engine->loopback->measures();
 }
 
+void logLine(pv_engine* engine, const std::string& json) { engine->log.line(json); }
+
 }  // namespace playvs::diagnostics
 
 extern "C" {
@@ -881,6 +966,7 @@ pv_result pv_engine_create(const pv_config* config, pv_engine** out_engine) {
   auto* e = new (std::nothrow) pv_engine(*config);
   if (e == nullptr) return PV_ERR_STATE;
   if (config->device_name != nullptr) e->deviceName = config->device_name;
+  if (config->log_path != nullptr) e->logPath = config->log_path;
   *out_engine = e;
   return PV_OK;
 }
@@ -903,7 +989,10 @@ pv_result pv_engine_open_device(pv_engine* engine) {
     ev.value = value;
     copyDetail(ev.detail, detail);
     engine->clientLocalEvents.push_back(ev);
+    engine->logEvent(ev);
+    if (type == PV_EV_ERROR) engine->flushLog();  // a abertura pode parar aqui
   };
+  engine->log.open(engine->logPath);
 
   playvs::DeviceInfo info;
   if (engine->config.device_type == PV_DEVICE_NULL) {
@@ -957,6 +1046,26 @@ pv_result pv_engine_open_device(pv_engine* engine) {
   engine->noticeRate.store(0);
   engine->deviceOpen = true;
   localEvent(PV_EV_DEVICE_OPENED, info.bufferFrames, info.name);
+  if (engine->log.enabled()) {
+    const int64_t now = nowUtcMicros();
+    const pv_config& c = engine->config;
+    engine->log.line(
+        "{\"type\":\"open\",\"utc\":" + playvs::jsonString(playvs::utcString(now)) + ",\"utc_us\":" +
+        std::to_string(now) + ",\"engine_commit\":" + playvs::jsonString(PLAYVS_COMMIT) +
+        ",\"api_version\":" + std::to_string(PV_API_VERSION) + ",\"device\":" + playvs::jsonString(info.name) +
+        ",\"api\":" + playvs::jsonString(playvs::deviceTypeName(c.device_type)) +
+        ",\"sample_rate_requested\":" + std::to_string(c.sample_rate) +
+        ",\"sample_rate_granted\":" + std::to_string(info.sampleRate) +
+        ",\"buffer_requested\":" + std::to_string(c.buffer_frames) +
+        ",\"buffer_granted\":" + std::to_string(info.bufferFrames) +
+        ",\"output_channels\":" + std::to_string(info.outputChannels) +
+        ",\"input_channels\":" + std::to_string(info.inputChannels) +
+        ",\"output_latency_frames\":" + std::to_string(info.outputLatencyFrames) +
+        ",\"input_latency_frames\":" + std::to_string(info.inputLatencyFrames) +
+        ",\"loopback_input\":" + std::to_string(c.loopback_input) +
+        ",\"read_ahead_ms\":" + std::to_string(c.read_ahead_ms) + "}");
+  }
+  engine->flushLog();
   engine->publishAudioStats();
   engine->publishControlStats(false);
 
@@ -1016,6 +1125,9 @@ pv_result pv_engine_close_device(pv_engine* engine) {
   // Sem callback nem linha de controle: o cliente assume os dois papéis daqui em diante.
   engine->pumpEvents();
   engine->loopbackActive = false;
+  engine->logStats("close");
+  engine->flushLog();
+  engine->log.close();
   engine->collectRetired();
   return PV_OK;
 }
@@ -1040,6 +1152,7 @@ pv_result pv_engine_set_playlist(pv_engine* engine, const char* const* manifest_
     ev.value = r;
     copyDetail(ev.detail, error);
     engine->clientLocalEvents.push_back(ev);
+    engine->logEvent(ev);
     return r;
   }
   ++engine->nextGeneration;

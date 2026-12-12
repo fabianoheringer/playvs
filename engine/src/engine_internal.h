@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include "playvs/engine.h"
 
@@ -32,5 +33,10 @@ namespace playvs::diagnostics {
 // As 10 medidas de latência do teste de retorno da última abertura (-1 = chirp não achado), para
 // o `playvs-poc latency` mostrar a variação (A4). Todas -1 sem teste de retorno.
 std::array<int32_t, 10> roundtripMeasures(const pv_engine* engine);
+
+// Acrescenta uma linha (objeto JSON sem o \n) ao log do motor, para o programa de teste gravar
+// o que o motor não sabe: sistema, processador, bateria (relatório da spec 0002, Métricas).
+// Linha do cliente. Sem log_path, não faz nada.
+void logLine(pv_engine* engine, const std::string& json);
 
 }  // namespace playvs::diagnostics

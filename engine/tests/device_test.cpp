@@ -5,6 +5,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <string>
 #include <thread>
@@ -306,6 +308,8 @@ TEST(Device, TesteDeRetornoMedeLatenciaEPegaQueda) {
   const std::string m = writeSong(dir.path(), "musica-1", {markerStem(1, 30 * 48000)});
   pv_config cfg = asioConfig();
   cfg.loopback_input = 0;
+  const std::string logPath = (dir.path() / "retorno.jsonl").string();
+  cfg.log_path = logPath.c_str();  // o log também passa pela linha de controle com o aparelho real
   pv_engine* e = nullptr;
   ASSERT_EQ(pv_engine_create(&cfg, &e), PV_OK);
   ASSERT_EQ(pv_engine_open_device(e), PV_OK);
@@ -340,6 +344,16 @@ TEST(Device, TesteDeRetornoMedeLatenciaEPegaQueda) {
   }
   EXPECT_EQ(glitchEvents, 1);
   pv_engine_destroy(e);
+
+  std::ifstream logFile(logPath);
+  std::string all((std::istreambuf_iterator<char>(logFile)), std::istreambuf_iterator<char>());
+  EXPECT_NE(all.find("{\"type\":\"open\""), std::string::npos);
+  EXPECT_NE(all.find("\"event\":\"LOOPBACK_GLITCH\""), std::string::npos);
+  EXPECT_NE(all.find("\"loopback_input\":0"), std::string::npos);
+  const auto close = all.find("{\"type\":\"close\"");
+  ASSERT_NE(close, std::string::npos);
+  EXPECT_NE(all.find("\"roundtrip_frames_measured\":700", close), std::string::npos);
+  EXPECT_NE(all.find("\"loopback_glitches\":1", close), std::string::npos);
 }
 
 // Sem cabo (ou sem permissão de microfone no iPad): o teste de retorno é recusado com ERROR,
