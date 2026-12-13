@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.6.1 – 13/12/2026
+- Importar música: a pasta agora pode ter stems em MP3 (.mp3 ou .MP3), sozinhos ou misturados com WAV. Na importação, cada MP3 vira uma vez um WAV de 48 kHz na subpasta playvs-48k, alinhado com os outros stems; o arquivo original não muda.
+- Se a pasta tiver o mesmo stem em WAV e em MP3 (baixo.wav e baixo.mp3), entra só o WAV, para não tocar em dobro, e a importação avisa.
+- MP3 corrompido ou cortado fica de fora com o motivo; os outros stems entram.
+
 ## 0.6.0 – 13/12/2026
 - Montagem: novo botão "Letras", no estilo do Holyrics. Escreva ou cole a letra da música inteira num campo grande: `[Verso 1]` abre a seção e cada linha vai para uma linha de compassos dela. O campo já abre com a letra que a música tem, então serve também para corrigir.
 - O app encaixa a letra nos compassos sem mudar nenhum acorde: se a seção tem 8 compassos e a letra tem 4 linhas, ficam 2 compassos por linha. A prévia mostra o que vai mudar em cada seção antes de "Aplicar" e avisa quando alguma seção vai ganhar compassos.
