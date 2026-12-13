@@ -1,11 +1,10 @@
-// Spec 0007: A5 (R8, R9), A7 (R1, R9), A10 (sem internet) e a tela do link (R11, R12).
+// Spec 0007: A5 (R8, R9), A7 (R1, R9), A10 (sem internet) e o link recusado (ADR-007).
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/model/chord_chart.dart';
-import 'package:playvs/model/chord_link.dart';
 import 'package:playvs/model/importer.dart';
 import 'package:playvs/ui/home.dart';
 
@@ -25,17 +24,6 @@ Em             C
 [Refrão]
 C   D   G
   Refrão de teste
-''';
-
-const _html = '''
-<html><body><h1 class="t1">Canção do Link</h1><h2 class="t3"><a>Banda Link</a></h2>
-<span id="cifra_tom">tom: <a>D</a></span>
-<pre>[Intro] <b>D</b>  <b>A</b>
-
-[Refrão]
-<b>G</b>   <b>A</b>
-  Refrão do link
-</pre></body></html>
 ''';
 
 Future<void> pumpArrange(WidgetTester tester, Rig r) async {
@@ -64,17 +52,10 @@ class _NoNetwork extends HttpOverrides {
 }
 
 void main() {
-  late ChordPageFetcher original;
   setUp(() {
     HttpOverrides.global = _NoNetwork();
     addTearDown(() => HttpOverrides.global = null);
-    original = chordPageFetcher;
-    // A10: colar o texto não usa a rede; qualquer tentativa falha o teste.
-    chordPageFetcher = (url, {policy = ChordLinkPolicy.standard}) async {
-      fail('colar o texto não deveria usar a rede ($url)');
-    };
   });
-  tearDown(() => chordPageFetcher = original);
 
   testWidgets('colar, revisar e aplicar muda só o rascunho; salvar grava (A5, A7, A10)', (tester) async {
     final r = makeRig();
@@ -157,38 +138,12 @@ void main() {
     expect(find.byKey(const Key('paste-section-0')), findsNothing);
   });
 
-  testWidgets('link: baixa a página e mostra a prévia; falha sugere colar o texto (R11, R12)', (tester) async {
+  testWidgets('link colado: explica que é para copiar a cifra, sem usar a rede (ADR-007)', (tester) async {
     final r = makeRig();
     addTearDown(r.dispose);
-    final asked = <Uri>[];
-    chordPageFetcher = (url, {policy = ChordLinkPolicy.standard}) async {
-      asked.add(url);
-      if (url.path.contains('sumiu')) throw ChordLinkError('Não consegui abrir o link (o site respondeu 404)');
-      return _html;
-    };
-    r.c.saveChart(r.c.currentSong!, ChordChart(bpm: 90));
     await pumpArrange(tester, r);
-
-    await openPaste(tester, 'https://www.cifraclub.com.br/banda-link/cancao-do-link/');
-    expect(asked.single.host, 'www.cifraclub.com.br');
-    expect(find.textContaining('Canção do Link'), findsOneWidget);
-    expect(find.byKey(const Key('paste-section-1')), findsOneWidget);
-
-    await tester.enterText(find.byKey(const Key('paste-text')), 'https://www.cifraclub.com.br/x/sumiu/');
-    await tester.tap(find.byKey(const Key('paste-read')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('404'), findsOneWidget);
-    expect(find.textContaining('copie e cole o texto'), findsOneWidget);
-
-    await tester.enterText(find.byKey(const Key('paste-text')), 'https://www.cifraclub.com.br:abc/x/');
-    await tester.tap(find.byKey(const Key('paste-read')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('paste-error')), findsOneWidget);
-
-    await tester.enterText(find.byKey(const Key('paste-text')), 'https://www.exemplo.com/x/');
-    await tester.tap(find.byKey(const Key('paste-read')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('ainda não é lido pelo link'), findsOneWidget);
-    expect(asked.length, 2, reason: 'host desconhecido nem tenta baixar');
+    await openPaste(tester, 'https://www.cifraclub.com.br/banda/musica/?instrument=keyboard');
+    expect(find.textContaining('copie a cifra e cole aqui'), findsOneWidget);
+    expect(find.byKey(const Key('paste-section-0')), findsNothing);
   });
 }

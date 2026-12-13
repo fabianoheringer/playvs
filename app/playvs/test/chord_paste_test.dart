@@ -319,6 +319,51 @@ void main() {
     });
   });
 
+  group('cifra copiada do navegador (defeito de 13/12: "Não achei acordes")', () {
+    // Texto da cifra que o Fabiano colou (só os acordes e duas linhas de letra), com o que o
+    // navegador põe ao copiar: espaços especiais, caracteres invisíveis e quebra de linha do Windows.
+    const copied = '[Intro] G  Em7  D11  C9\n\n[Tab - Intro]\n\nParte 1 de 4\n   G\n\nParte 2 de 4\n    Em7\n\n'
+        'Parte 3 de 4\n  D11\n\nParte 4 de 4\n   C9\n\n[Primeira Parte]\n\n      G                Em7\n'
+        'Nada novo achei pra dizer então\n      D11           C9\nComo expressar minha gratidão\n';
+
+    void check(String text) {
+      final c = parsePastedChart(text).toChart(bpm: 60);
+      expect(c.sections.map((s) => s.name), ['Intro', 'Verso 1']);
+      expect([for (final b in c.sections[0].bars) b.slots.single.chord], ['G', 'Em7', 'D11', 'C9']);
+      expect([for (final b in c.sections[1].bars) b.slots.single.chord], ['G', 'Em7', 'D11', 'C9']);
+      expect(c.sections[1].lines.map((l) => l.lyric), ['Nada novo achei pra dizer então', 'Como expressar minha gratidão']);
+    }
+
+    test('texto limpo; a parte de tablatura ("Parte 1 de 4") fica de fora', () => check(copied));
+
+    test('espaços especiais e caracteres invisíveis', () {
+      for (final ch in [' ', ' ', ' ', ' ', ' ', '　']) {
+        check(copied.replaceAll(' ', ch));
+      }
+      for (final ch in ['​', '‌', '‍', '⁠', '﻿', '­', '‎']) {
+        check(copied.replaceAllMapped(RegExp(r'([A-G][0-9m]*)'), (m) => '${m.group(1)}$ch'));
+      }
+      check(copied.replaceAll('\n', '\r\n'));
+      check(copied.replaceAll('\n', ' '));
+      check('﻿$copied');
+    });
+
+    test('sustenido e bemol em símbolo musical', () {
+      final c = parsePastedChart('[Intro]\nF♯  B♭  C♯m7\n').toChart(bpm: 60);
+      expect([for (final b in c.sections.single.bars) b.slots.single.chord], ['F#', 'Bb', 'C#m7']);
+    });
+
+    test('sem acordes, a mensagem diz o caractere estranho que achou', () {
+      expect(() => parsePastedChart('[Intro]\nG\u0007  D\u0007\n'),
+          throwsA(isA<PasteError>().having((e) => e.message, 'message', contains('U+0007'))));
+    });
+
+    test('link colado é recusado com o caminho certo', () {
+      expect(() => parsePastedChart('https://www.cifraclub.com.br/banda/musica/'),
+          throwsA(isA<PasteError>().having((e) => e.message, 'message', contains('copie a cifra'))));
+    });
+  });
+
   group('A11: ChordPro (R13)', () {
     test('acordes no meio da letra', () {
       final p = parsePastedChart('{title: Teste}\n{key: G}\n{start_of_chorus}\n[G]Eu vou [D]te amar\n{end_of_chorus}\n');

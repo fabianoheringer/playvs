@@ -1,45 +1,40 @@
-# 0007 – Cifra de sites, colada ou pelo link (Cifra Club e outros)
+# 0007 – Cifra colada de sites (Cifra Club e outros)
 
 Status: Aprovada em 13/12/2026 (pedido do Fabiano em 13/12/2026: "buscar cifra nos sites (tipo cifraclub), ou
 então mandar o link da cifra e ele já carregar"). Ele escolheu, num cartão, colar o texto e também
 o link; a busca dentro do app ficou de fora. Ele leu o aviso legal do Cifra Club ("não menciona
-nada sobre isso, pode utilizar") e aprovou)
+nada sobre isso, pode utilizar") e aprovou. Revisada em 13/12/2026: o Cifra Club respondeu 403 ao
+app na 0.4.0 e o Fabiano pediu "remove o link então, deixa só pra colar"; R11 e R12 mudaram)
 Fase: exceção do ADR-004 (antes do Portão 1), sobre a tela Montagem da spec 0004
 Relacionadas: spec 0004 (Montagem, arquivo de cifra), spec 0006 (seções pela guia), ADR-007
-(o app ler páginas de sites de cifra)
+(o link, revogado)
 
 ## Objetivo
 
 Na Montagem, a pessoa copia a cifra de um site (Cifra Club, outro site, um bloco de notas)
-e cola no app, ou cola o link da página da cifra. O app reconhece seções, acordes e letra, monta o rascunho no formato do playvs
+e cola no app. O app reconhece seções, acordes e letra, monta o rascunho no formato do playvs
 (compassos) e mostra uma prévia para revisar antes de aplicar.
 
-## Por que colar e link, e não busca
+## Por que só colar
 
-- Os sites de cifra não têm API pública. Baixar pelo link exige ler o HTML, que quebra quando o
-  layout muda e fica numa zona cinzenta dos termos de uso (o E-Chords limita as cifras a estudo;
-  projetos que raspam o Cifra Club avisam que o conteúdo é do site). Por isso o link é só um
-  atalho: uma página que a pessoa escolheu, baixada uma vez no notebook dela, como o navegador
-  faria, e colar o texto continua sendo o caminho que sempre funciona.
+- Os sites de cifra não têm API pública. A 0.4.0 baixava a página pelo link, mas o Cifra Club
+  recusa pedidos de programas (403). Disfarçar o app de navegador seria contornar o bloqueio do
+  site, então o link saiu.
 - Busca dentro do app faria muitas requisições automáticas ao site; fica fora.
-- O trabalho difícil é o mesmo nos dois caminhos: a cifra do site é acorde em cima da letra, sem
-  compassos. O link só troca a origem do texto.
+- Copiar e colar é o uso pessoal que o site já permite no navegador, e não precisa de internet.
 
 ## Onde roda e internet
 
 - Tudo é Dart na tela Montagem, fora do áudio: nada toca o motor nem o callback.
-- A exceção ao "tudo funciona sem internet" (spec 0004, R14) é só o link, que é opcional, só na
-  Montagem e nunca com a música tocando nem no Palco. Depois de aplicada e salva, a cifra está no
-  disco como qualquer outra; colar o texto funciona sem rede.
+- Nada usa a rede (spec 0004, R14). Depois de aplicada e salva, a cifra está no disco como
+  qualquer outra.
 - O formato da cifra continua `formato: 1`; nada muda no `.playvs`.
 - Erros do palco (cabo solto, disco lento, aparelho sem energia) não se aplicam: só a Montagem,
   sem música tocando. Sem energia antes de salvar, o rascunho se perde, como hoje.
 
 ## Fora do escopo
 
-- Buscar músicas nos sites (ver acima).
-- Páginas que precisam de login, cifras "Pro" pagas e versões simplificadas: o app lê só a
-  página do link como ela vem.
+- Buscar músicas nos sites e baixar a página pelo link (ver acima).
 - Tablaturas (linhas `E|---`): são ignoradas.
 - Saber a duração real de cada acorde: o site não diz; a pessoa ajusta na Montagem.
 - Posicionar as seções no tempo: continua sendo o `inicio` da cifra, a marcação manual ou a
@@ -59,8 +54,8 @@ e cola no app, ou cola o link da página da cifra. O app reconhece seções, aco
 | R8 | BPM, compasso e início vêm da cifra atual ou, sem ela, do que foi detectado (spec 0004, R19); sem BPM nenhum, a prévia pede o BPM antes de aplicar | Obrigatório |
 | R9 | Nada muda até "Aplicar"; se a música já tem seções, "Aplicar" pede confirmação ("Trocar as N seções atuais?"). Aplicar troca seções, acordes e letra do rascunho, que vai ao disco ao salvar, como qualquer edição; fechar sem salvar desfaz | Obrigatório |
 | R10 | Texto sem nenhuma linha de acordes é recusado com o motivo; linhas não entendidas aparecem na prévia como "ignoradas" | Obrigatório |
-| R11 | Colar um link `https://` de host conhecido (cifraclub.com.br e cifraclub.com, com ou sem `www.` e `m.`; o Letras não tem cifra, só letra) baixa aquela página uma vez, extrai o texto da cifra e segue o mesmo caminho da cifra colada, com a prévia | Obrigatório |
-| R12 | O download tem tempo máximo de 15 s no total (redirecionamentos incluídos) e para em 2 MB contados nos bytes recebidos, só HTTPS, redirecionamentos só para os mesmos hosts, sem cookies nem login; falha (sem internet, página mudou, bloqueio) diz o motivo e sugere copiar e colar o texto | Obrigatório |
+| R11 | Colar um link mostra "O Cifra Club não deixa o app abrir o link. Abra a página no navegador, selecione a cifra, copie a cifra e cole aqui." e não acessa a rede | Obrigatório |
+| R12 | O texto copiado do navegador é limpo antes da leitura: espaços especiais viram espaço, caracteres invisíveis (largura zero, marcas de direção, BOM, hífen suave) somem, ♯ e ♭ viram # e b, e as quebras de linha de todos os sistemas valem. Sem acordes, a mensagem cita os caracteres estranhos que sobraram (U+XXXX) | Obrigatório |
 | R13 | Também aceita ChordPro (`[C]letra`, `{title}`, `{key}`, `{start_of_chorus}`) | Desejável |
 
 ### Tabela de nomes
@@ -92,13 +87,8 @@ escrevem os nomes de jeitos diferentes ("Primeira Parte", "Coro").
   acorde vai para o arquivo com o nome como está, exceto o que o leitor da spec 0004 recusa:
   barra dentro de parênteses vira vírgula (`A7(9/13)` → `A7(9,13)`), e `-` de separação some
   (no arquivo `-` é "sem acorde").
-- **Link (`lib/model/chord_link.dart`):** `isChordLink(texto)` reconhece o link colado no mesmo
-  campo. `fetchChordPage(url)` faz um GET com `HttpClient` do Dart (User-Agent "playvs"), com os
-  limites de R12, seguindo os redirecionamentos à mão para conferir cada host; é assíncrono e não
-  trava a tela. `extractChordText(html)` é pura: pega o `<pre>` da cifra do Cifra Club, tira as
-  tablaturas e as tags de acorde (`<b>`), decodifica entidades HTML e devolve o texto, com o tom
-  e o capotraste da página na frente; título e artista do `<h1>`/`<h2>` vão para a prévia. Host
-  novo é um extrator novo.
+- **Seções de tablatura:** dentro de `[Tab - Nome]` nada entra; o Cifra Club mostra a tablatura
+  em partes ("Parte 1 de 4") com o acorde de cada uma, que repetiria a seção de verdade.
 - **Para compassos:** `PastedChart.toChart(acordesPorCompasso, bpm, compasso, inicio)` →
   `ChordChart` da spec 0004, com o mesmo gravador (`formato: 1`). Seção repetida pelo nome sem
   acordes (o site escreve só "[Refrão]" na segunda vez) repete a primeira, como no formato.
@@ -120,9 +110,8 @@ escrevem os nomes de jeitos diferentes ("Primeira Parte", "Coro").
 | Capotraste | Acordes sobem N semitons; aviso "Capo 2: acordes escritos em G soam em A" |
 | Sem BPM | "Aplicar" desligado até a pessoa digitar o BPM |
 | Música tocando | Botão desligado ("Pare a música para colar a cifra") |
-| Link de host desconhecido | "Este site ainda não é lido pelo link; copie e cole o texto da cifra" |
-| Sem internet ou tempo esgotado | "Não consegui abrir o link (motivo); copie e cole o texto da cifra" |
-| Página sem cifra reconhecível (layout mudou) | "Não achei a cifra nesta página; copie e cole o texto" |
+| Link colado | Explica para abrir no navegador e copiar a cifra |
+| Caractere estranho grudado nos acordes | Sem acordes: a mensagem cita o código (U+XXXX) |
 
 ## Critérios de aceite
 
@@ -145,33 +134,29 @@ escrevem os nomes de jeitos diferentes ("Primeira Parte", "Coro").
 - A6 (R10): texto sem acordes é recusado; acorde desconhecido aparece em "ignoradas".
 - A7 (R1, R9): na Montagem, colar, revisar e aplicar muda só o rascunho até salvar; tocando, o
   botão fica desligado.
-- A8 (R11, R12): uma página HTML de teste no formato do Cifra Club (escrita para o teste)
-  dão o mesmo texto que a cifra colada; `m.cifraclub.com.br` é aceito; host desconhecido,
-  `http://`, redirecionamento para outro host, página de 3 MB sem Content-Length e tempo esgotado
-  entre redirecionamentos (servidor local) são recusados com o motivo.
+- A8 (R11, R12): link colado é recusado com a explicação, sem rede; o texto do Fabiano de 13/12
+  ("[Intro] G Em7 D11 C9", "[Tab - Intro]" em 4 partes, "[Primeira Parte]") vira Intro e Verso 1
+  com espaços especiais, caracteres invisíveis grudados nos acordes, \r\n e U+2028; ♯ e ♭ viram
+  # e b; texto sem acordes com U+0007 cita o código.
 - A10 (Onde roda e internet): colar o texto funciona com o `HttpClient` falso recusando qualquer
-  conexão; com a música tocando, o campo e o link ficam desligados.
+  conexão; com a música tocando, o botão fica desligado.
 - A11 (R13): `[G]Eu vou [D]te amar` com `{key: G}` e `{start_of_chorus}` vira uma linha `G D` com a
   letra, `tom: G` e uma seção Refrão.
-- A9: à mão, no notebook, 5 cifras reais do Cifra Club, pelo texto e pelo link, perdem 0 acordes
+- A9: à mão, no notebook, 5 cifras reais do Cifra Club, copiadas do navegador, perdem 0 acordes
   e 0 linhas de letra, com os nomes de seção da tabela.
 
 ## Plano de teste
 
 - A1 a A6: `app/playvs/test/chord_paste_test.dart`, com textos de teste escritos para o teste.
-- A8: `app/playvs/test/chord_link_test.dart`, com HTML de teste e um `HttpServer` local.
+- A8: `chord_paste_test.dart` e `chord_paste_dialog_test.dart`.
 - A10 e A11: `chord_paste_test.dart` e `arrange_test.dart`.
 - A7: `app/playvs/test/arrange_test.dart` (widget).
 - A9: à mão; as cifras reais não entram no repositório.
 
 ## Riscos
 
-- O link quebra quando o site muda o HTML ou bloqueia o acesso; a mensagem sempre aponta para
-  copiar e colar, que não depende disso.
-- Termos de uso: o aviso legal do Cifra Club não pôde ser lido de forma automática; o Fabiano
-  leu e liberou (ADR-007). Se o site mudar os termos, o R11 e o R12 saem e fica só o colar.
-- O Cifra Club pode montar a cifra por JavaScript em vez de mandá-la no `<pre>`; o A9 confere com
-  páginas reais, e se for o caso o extrator lê os dados da página.
+- O navegador pode copiar outros caracteres que a limpeza não conhece; a mensagem com o código
+  (U+XXXX) mostra qual incluir.
 - A letra colada tem direitos: fica só no `.cifra.txt` da pessoa e nunca entra no repositório
   nem nos testes. Compartilhar `.playvs` com letra no futuro precisa de outra decisão.
 - Seções que vêm como repetição de outra (`[Refrão]` de novo) não podem ser cortadas pelo

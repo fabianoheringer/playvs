@@ -1,10 +1,9 @@
-// Cifra de sites (spec 0007): a pessoa cola o texto copiado do site, ou o link da página do Cifra
-// Club; a prévia mostra as seções, os compassos e a letra, deixa escolher acordes por compasso e o
+// Cifra de sites (spec 0007): a pessoa cola o texto copiado do site (o link não: o Cifra Club recusa
+// o app, ADR-007); a prévia mostra as seções, os compassos e a letra, deixa escolher acordes por compasso e o
 // nome, e só "Aplicar" devolve a cifra nova para o rascunho da Montagem.
 import 'package:material_ui/material_ui.dart';
 
 import '../model/chord_chart.dart';
-import '../model/chord_link.dart';
 import '../model/chord_paste.dart';
 import 'theme.dart';
 
@@ -35,9 +34,7 @@ class _PasteDialogState extends State<_PasteDialog> {
   final text = TextEditingController();
   final bpmText = TextEditingController();
   PastedChart? parsed;
-  String? source; // "Título · Artista" da página do link
   String? error;
-  bool loading = false;
   bool alreadySounding = false;
   final perBar = <int, int>{};
   final names = <int, TextEditingController>{};
@@ -60,29 +57,15 @@ class _PasteDialogState extends State<_PasteDialog> {
     return v != null && v >= 20 && v <= 400 ? v : null;
   }
 
-  Future<void> _read() async {
+  void _read() {
     final t = text.text.trim();
     setState(() {
       error = null;
       parsed = null;
-      source = null;
     });
     if (t.isEmpty) return;
     try {
-      PastedChart p;
-      if (looksLikeLink(t)) {
-        final url = Uri.tryParse(t);
-        if (url == null || url.host.isEmpty) throw ChordLinkError('Link inválido');
-        final problem = chordLinkProblem(url);
-        if (problem != null) throw ChordLinkError(problem);
-        setState(() => loading = true);
-        final page = extractChordText(await chordPageFetcher(url));
-        p = parsePastedChart(page.text);
-        source = [page.title, page.artist].whereType<String>().join(' · ');
-      } else {
-        p = parsePastedChart(t);
-      }
-      if (!mounted) return;
+      final p = parsePastedChart(t);
       for (final c in names.values) {
         c.dispose();
       }
@@ -95,13 +78,8 @@ class _PasteDialogState extends State<_PasteDialog> {
           names[i] = TextEditingController(text: p.sections[i].name);
         }
       });
-    } on ChordLinkError catch (e) {
-      final m = e.message.contains('copie e cole') ? e.message : '${e.message}; copie e cole o texto da cifra';
-      if (mounted) setState(() => error = m);
     } on PasteError catch (e) {
-      if (mounted) setState(() => error = e.message);
-    } finally {
-      if (mounted) setState(() => loading = false);
+      setState(() => error = e.message);
     }
   }
 
@@ -153,7 +131,7 @@ class _PasteDialogState extends State<_PasteDialog> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Text('Colar cifra de site', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            const Text('Cole a cifra copiada do site (Cifra Club ou outro), ou o link da página dela no Cifra Club.',
+            const Text('Abra a cifra no navegador (Cifra Club ou outro site), selecione tudo, copie e cole aqui.',
                 style: TextStyle(color: PvColors.textDim)),
             const SizedBox(height: 10),
             Expanded(
@@ -169,15 +147,15 @@ class _PasteDialogState extends State<_PasteDialog> {
                         expands: true,
                         textAlignVertical: TextAlignVertical.top,
                         style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                        decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'https://www.cifraclub.com.br/...'),
+                        decoration: const InputDecoration(border: OutlineInputBorder(), hintText: '[Intro] G  D  Em  C ...'),
                       ),
                     ),
                     const SizedBox(height: 8),
                     FilledButton.tonalIcon(
                       key: const Key('paste-read'),
-                      onPressed: loading ? null : _read,
+                      onPressed: _read,
                       icon: const Icon(Icons.auto_fix_high),
-                      label: Text(loading ? 'Baixando...' : 'Ler cifra'),
+                      label: const Text('Ler cifra'),
                     ),
                   ]),
                 ),
@@ -223,7 +201,6 @@ class _PasteDialogState extends State<_PasteDialog> {
         child: Text(error!, key: const Key('paste-error'), style: const TextStyle(color: PvColors.error, fontSize: 15)),
       );
     }
-    if (loading) return const Center(child: CircularProgressIndicator());
     if (p == null) {
       return const Center(child: Text('A prévia aparece aqui.', style: TextStyle(color: PvColors.textDim)));
     }
@@ -236,8 +213,6 @@ class _PasteDialogState extends State<_PasteDialog> {
       shown[i] = p.dropped(i, names: _names) ? null : chart.sections[k++];
     }
     return ListView(children: [
-      if (source != null && source!.isNotEmpty)
-        Text(source!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
       Text('Tom ${chart.key ?? 'não informado'} · ${chart.sections.length} seções · '
           '${chart.totalBars} compassos (1 acorde por compasso, ajuste por seção)'),
       for (final w in p.warnings) Text(w, style: const TextStyle(color: PvColors.warning)),

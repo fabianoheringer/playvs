@@ -243,7 +243,18 @@ final RegExp _repeatAtEnd =
 
 const _separators = {'-', '–', '—', '/', '|', '||', '(', ')'};
 
-String _normalize(String line) => line.replaceAll('\t', ' ').replaceAll(' ', ' ').trimRight();
+/// Espaços especiais que o navegador põe ao copiar (sem quebra, finos, largos, ideográfico).
+final RegExp _oddSpaces = RegExp('[\t\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]');
+
+/// Caracteres invisíveis: espaço de largura zero, junções, marcas de direção, BOM e hífen suave.
+final RegExp _invisible = RegExp('[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]');
+
+String _normalize(String line) => line
+    .replaceAll(_invisible, '')
+    .replaceAll(_oddSpaces, ' ')
+    .replaceAll('\u266f', '#')
+    .replaceAll('\u266d', 'b')
+    .trimRight();
 
 /// Tira o `(2x)` do fim da linha: (texto sem ele, vezes).
 (String, int) _splitRepeat(String line) {
@@ -388,7 +399,15 @@ class _Builder {
     started = true;
   }
 
+  /// Dentro de "[Tab - ...]" nada entra: o site mostra a tablatura em partes ("Parte 1 de 4") com
+  /// o acorde de cada parte, que repetiria a seção de verdade.
+  bool get inTab => current?.isTab ?? false;
+
   void chords(List<String> chords, {int times = 1, String? lyric}) {
+    if (inTab) {
+      ignored.add(chords.join(' '));
+      return;
+    }
     final line = PastedLine(chords, times: times);
     if (lyric != null && lyric.isNotEmpty) line.lyrics.add(lyric);
     _section().lines.add(line);
@@ -397,7 +416,7 @@ class _Builder {
   }
 
   void lyric(String text, {int times = 1}) {
-    if (!started) {
+    if (!started || inTab) {
       ignored.add(text);
       return;
     }
@@ -427,12 +446,20 @@ class _Builder {
     if (s != null) s.repeat = n;
   }
 
-  PastedChart finish({String? key, String? shapeKey, int capo = 0, String? title}) {
+  PastedChart finish({String? key, String? shapeKey, int capo = 0, String? title, String text = ''}) {
     for (final s in sections) {
       s.name ??= s.lines.any((l) => l.lyrics.isNotEmpty) || s.leadLyrics.isNotEmpty ? 'Início' : 'Intro';
     }
     if (!sections.any((s) => s.lines.isNotEmpty)) {
-      throw PasteError('Não achei acordes neste texto. Cole a cifra com as linhas de acordes, ou o link dela no Cifra Club');
+      // Caracteres que sobraram depois da limpeza e que podem estar grudados nos acordes.
+      final odd = <String>{
+        for (final m in RegExp(r'[^\p{L}\p{N}\p{P}\p{S}\p{M} \t\n\r]', unicode: true).allMatches(text))
+          'U+${m.group(0)!.runes.first.toRadixString(16).toUpperCase().padLeft(4, '0')}',
+      };
+      throw PasteError(odd.isEmpty
+          ? 'Não achei acordes neste texto. Cole a cifra com as linhas de acordes.'
+          : 'Não achei acordes neste texto. Ele tem caracteres estranhos (${odd.take(3).join(', ')}); '
+              'mande este aviso para o suporte.');
     }
     return PastedChart(sections: sections, key: key, shapeKey: shapeKey, capo: capo, title: title, ignored: ignored);
   }
@@ -448,8 +475,12 @@ final RegExp _repeatOnly = RegExp(r'^\(?\s*(?:(\d{1,2})\s*[xX]|[xX]\s*(\d{1,2}))
 
 /// Lê o texto colado (R2 a R7, R10, R13). Lança [PasteError] se não há nenhuma linha de acordes.
 PastedChart parsePastedChart(String text) {
-  final lines = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n').map(_normalize).toList();
-  if (_isChordPro(lines)) return _parseChordPro(lines);
+  if (looksLikeLink(text)) {
+    throw PasteError('O Cifra Club não deixa o app abrir o link. Abra a página no navegador, selecione '
+        'a cifra, copie a cifra e cole aqui.');
+  }
+  final lines = text.split(RegExp('\r\n|[\r\n\u0085\u2028\u2029]')).map(_normalize).toList();
+  if (_isChordPro(lines)) return _parseChordPro(lines, text);
 
   final b = _Builder();
   String? key;
@@ -523,8 +554,11 @@ PastedChart parsePastedChart(String text) {
     final lyric = times > 1 ? body.trim() : t;
     b.lyric(lyric, times: times);
   }
-  return b.finish(key: key, shapeKey: shapeKey, capo: capo);
+  return b.finish(key: key, shapeKey: shapeKey, capo: capo, text: text);
 }
+
+/// O texto colado é só um link (sem quebra de linha nem espaço no meio).
+bool looksLikeLink(String text) => RegExp(r'^https?://\S+$', caseSensitive: false).hasMatch(text.trim());
 
 // ---------------------------------------------------------------- ChordPro (R13)
 
@@ -541,7 +575,7 @@ bool _isChordPro(List<String> lines) {
   return false;
 }
 
-PastedChart _parseChordPro(List<String> lines) {
+PastedChart _parseChordPro(List<String> lines, String text) {
   final b = _Builder();
   String? key;
   String? title;
@@ -607,5 +641,5 @@ PastedChart _parseChordPro(List<String> lines) {
       b.chords(chords, times: times, lyric: body.isEmpty ? null : body);
     }
   }
-  return b.finish(key: key, capo: capo, title: title);
+  return b.finish(key: key, capo: capo, title: title, text: text);
 }

@@ -1,6 +1,9 @@
 # ADR-007 – Ler a cifra de sites pelo link colado
 
-Status: Aceito (13/12/2026). O Fabiano escolheu, num cartão, colar o texto e também o link, e
+Status: Revogado em 13/12/2026: na 0.4.0 o Cifra Club respondeu 403 ao app (recusa pedidos de
+programas). Disfarçar o app de navegador seria contornar o bloqueio, então o Fabiano pediu tirar o
+link ("remove o link então, deixa só pra colar"); a 0.4.1 só aceita a cifra colada e não usa a
+rede. Antes: Aceito (13/12/2026). O Fabiano escolheu, num cartão, colar o texto e também o link, e
 leu o aviso legal do Cifra Club: "não menciona nada sobre isso, pode utilizar".
 
 ## Contexto
