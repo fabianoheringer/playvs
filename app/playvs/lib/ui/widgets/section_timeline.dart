@@ -1,4 +1,4 @@
-// Linha do tempo das seções no Palco (spec 0004, R24), no estilo do Playback: o agora fica parado
+// Linha do tempo das seções no Palco (spec 0004, R25), no estilo do Playback: o agora fica parado
 // a 20% da largura e as seções andam da direita para a esquerda, 16 compassos à frente, com a
 // grade de compassos embaixo e uma faixa fina com a música inteira em cima.
 import 'package:flutter/scheduler.dart';
@@ -33,7 +33,7 @@ class BarLine {
   final bool sectionStart;
 }
 
-/// Onde cada coisa fica num instante. Separado do desenho para os testes (A21).
+/// Onde cada coisa fica num instante. Separado do desenho para os testes (A22).
 class SectionTimelineLayout {
   SectionTimelineLayout._(
       this.beat, this.nowX, this.pxPerBeat, this.beatsPerBar, this.blocks, this.barLines, this.chords, this.current,

@@ -1,6 +1,6 @@
 // Tela Palco (spec 0003, tela 1; spec 0004): setlist à esquerda; no centro a música e o tempo,
-// o painel com abas Cifras, Vídeo e Lyrics que expande e recolhe (R23) e a linha do tempo das
-// seções (R24); próxima música e mudos rápidos à direita, transporte embaixo. Sem rolagem.
+// o painel com abas Cifras, Vídeo e Lyrics que expande e recolhe (R24) e a linha do tempo das
+// seções (R25); próxima música e mudos rápidos à direita, transporte embaixo. Sem rolagem.
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
@@ -205,7 +205,7 @@ class _Center extends StatelessWidget {
   }
 }
 
-/// Painel com abas do Palco (R23): Cifras, Vídeo e Lyrics. Expandido tem até 200 px; recolhido,
+/// Painel com abas do Palco (R24): Cifras, Vídeo e Lyrics. Expandido tem até 200 px; recolhido,
 /// só a barra das abas com o acorde atual e o próximo.
 class _StagePanel extends StatelessWidget {
   const _StagePanel({required this.c, required this.chart, required this.transpose, required this.dayKey});

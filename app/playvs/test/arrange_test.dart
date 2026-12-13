@@ -208,9 +208,16 @@ void main() {
     final song = r.c.currentSong!;
     r.c.saveChart(song, chart());
     await pumpArrange(tester, r);
+    await tester.ensureVisible(find.byKey(const Key('arrange-section-1')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('arrange-section-1'))); // Verso
     await tester.pump();
+    // A linha do tempo ocupa a parte de cima: a grade rola até os botões.
+    await tester.ensureVisible(find.byKey(const Key('arrange-new-line-repeat')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('arrange-new-line-repeat')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('arrange-repeat-bar-0')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('arrange-repeat-bar-0')));
     await tester.pump();

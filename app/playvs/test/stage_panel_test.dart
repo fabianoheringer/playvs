@@ -1,4 +1,4 @@
-// Spec 0004: A20 (painel da cifra com abas, expandir e recolher) e A21 (linha do tempo das seções).
+// Spec 0004: A21 (painel da cifra com abas, expandir e recolher) e A22 (linha do tempo das seções).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:playvs/model/app_data.dart';
@@ -23,7 +23,7 @@ Future<void> pumpApp(WidgetTester tester, Rig r, {Size size = const Size(1366, 7
 }
 
 void main() {
-  group('A20: painel da cifra', () {
+  group('A21: painel da cifra', () {
     testWidgets('expandido até 200 px, recolhido até 56 px com o acorde atual e o próximo', (tester) async {
       for (final size in const [Size(1366, 768), Size(1180, 820)]) {
         final r = makeRig();
@@ -96,7 +96,7 @@ void main() {
     });
   });
 
-  group('A21: linha do tempo das seções', () {
+  group('A22: linha do tempo das seções', () {
     final chart = ChordChart.parse(_cifra);
     final t = chart.timeline();
     const width = 1000.0;

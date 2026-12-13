@@ -35,8 +35,8 @@ como "depois" na tela, sem botão morto que pareça funcionar.
 As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de estado em todas.
 
 - **Palco:** setlist à esquerda (atual e próxima marcadas), nome, tom do dia, BPM, compasso,
-  tempo decorrido e restante, painel com abas Cifras, Vídeo e Lyrics que expande e recolhe (R23),
-  linha do tempo das seções andando com a música (R24, só mostra), painel da direita com a
+  tempo decorrido e restante, painel com abas Cifras, Vídeo e Lyrics que expande e recolhe (R24),
+  linha do tempo das seções andando com a música (R25, só mostra), painel da direita com a
   próxima música e mudos rápidos de click e guia.
   Transporte: anterior, parar (segurar 1 s), tocar (o maior botão; tocando, ele vira "segure
   para parar", com a mesma regra de 1 s, porque parar e pausar são a mesma coisa no motor) e
@@ -53,8 +53,9 @@ As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de
   CPU, memória e o caminho do log JSON Lines.
 - **Montagem da música:** carregar e salvar o arquivo de cifra, ver as seções e a grade de
   compassos, trocar o acorde de um compasso, editar a letra da seção, BPM, compasso e início.
-  Player em cima (R20): tocar e pausar, posição em milissegundos, barra para arrastar, -5 s,
-  ±1 compasso, +5 s, "1º compasso aqui" e "Marcar seção aqui" com o nome escolhido entre Intro,
+  Player em cima (R20, R23): linha do tempo com a forma de onda, a grade de compassos, as seções e
+  zoom; clicar nela leva a música ao ponto; tocar e pausar, posição em milissegundos, -1 e +1
+  compasso (o compasso atual fica destacado na linha), "1º compasso aqui" e "Marcar seção aqui" com o nome escolhido entre Intro,
   Verso, Pré-refrão, Refrão, Ponte, Solo, Instrumental e Final (R21); "Tocar desta seção" na
   seção aberta. Nova linha vazia ou repetindo os acordes da anterior, e "mais um compasso com os
   acordes do anterior" (R22). BPM, tom, compasso e início detectados (R19), com "Usar o
@@ -122,11 +123,12 @@ inicio: 2.5
 | R17 | Fim da música: com transição "parar" o transporte para e a próxima fica escolhida, na posição 0; com "seguir" a próxima entra com corte seco (spec 0002, R2) | Obrigatório |
 | R18 | WAV em 44,1 kHz (ou outra taxa de 22,05 a 192 kHz) é convertido para 48 kHz na importação, com qualidade de estúdio, sem mudar o arquivo original | Obrigatório |
 | R19 | BPM, início do 1º compasso e compasso detectados no stem de click; tom detectado nos stems tonais (sem click, guia e bateria); nome da pasta ou dos arquivos ("72 BPM", "Tom G") como reserva. Palco e Setlist mostram a cifra e, sem ela, o detectado. Nunca roda com a música tocando | Obrigatório |
-| R20 | Montagem toca a música atual a partir de qualquer ponto, com a posição em milissegundos, barra para arrastar e passos de 5 s e de 1 compasso | Obrigatório |
+| R20 | Montagem toca a música atual a partir de qualquer ponto, com a posição em milissegundos, clique na linha do tempo (R23) e passos de 1 compasso (os de 5 s e a barra saíram a pedido do Fabiano em 13/12/2026) | Obrigatório |
 | R21 | "Marcar seção aqui" começa uma seção no compasso mais perto do instante ouvido (posição menos a latência de saída do driver); "1º compasso aqui" acerta o início | Obrigatório |
 | R22 | Nova linha de compassos pode repetir os acordes da linha anterior, e um compasso novo pode repetir o anterior | Obrigatório |
-| R23 | Palco (pedido do Fabiano em 13/12/2026: "a cifra está muito grande"): a cifra fica num painel com abas Cifras, Vídeo e Lyrics que expande e recolhe. Expandido, ocupa no máximo 200 px de altura; recolhido, no máximo 56 px, e ainda mostra o acorde atual e o próximo numa linha. Cifras é a faixa da R7; Lyrics mostra a linha da letra atual e a próxima; Vídeo fica reservado (issue #13). Aba e expandido/recolhido persistem | Obrigatório |
-| R24 | Palco: as seções viram uma linha do tempo que anda com a música (estilo Playback): o agora fica parado a 20% da largura, a janela mostra 16 compassos à frente, cada seção é um bloco com o nome e o número de compassos, a grade marca cada compasso (com o número a cada 4) e a seção atual fica destacada; uma faixa fina em cima mostra a música inteira com o cursor | Obrigatório |
+| R23 | Montagem mostra a linha do tempo da música: forma de onda da banda, grade de compassos (e de tempos com zoom) pela cifra ou, sem ela, pelo detectado, seções da cifra, o compasso atual destacado e o cursor do que se ouve; zoom de 2 s até a música toda; a onda é lida dos WAVs uma vez, nunca com a música tocando (pedido do Fabiano em 13/12/2026) | Obrigatório |
+| R24 | Palco (pedido do Fabiano em 13/12/2026: "a cifra está muito grande"): a cifra fica num painel com abas Cifras, Vídeo e Lyrics que expande e recolhe. Expandido, ocupa no máximo 200 px de altura; recolhido, no máximo 56 px, e ainda mostra o acorde atual e o próximo numa linha. Cifras é a faixa da R7; Lyrics mostra a linha da letra atual e a próxima; Vídeo fica reservado (issue #13). Aba e expandido/recolhido persistem | Obrigatório |
+| R25 | Palco: as seções viram uma linha do tempo que anda com a música (estilo Playback): o agora fica parado a 20% da largura, a janela mostra 16 compassos à frente, cada seção é um bloco com o nome e o número de compassos, a grade marca cada compasso (com o número a cada 4) e a seção atual fica destacada; uma faixa fina em cima mostra a música inteira com o cursor | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -186,6 +188,15 @@ inicio: 2.5
   compassos vazios até ali (na última seção, se for simples, ou numa "Instrumental") e a nova
   ganha 4. Dentro de uma seção que se repete (×2 ou reaproveitada) a marcação é recusada com o
   motivo, porque cortar mudaria a outra. Sem cifra, a primeira marca cria uma com o detectado.
+- **Linha do tempo (R23):** a onda é o pico absoluto de cada stem da banda (sem click e guia; sem
+  banda, todos menos o click) a cada 10 ms, somado entre stems como potência e normalizado pelo
+  maior; desenhada pela raiz, para as partes baixas aparecerem. É lida num isolate, só com a
+  música parada (tocar cancela, como a detecção), e guardada em `<pasta da música>/playvs-onda.bin`
+  com a assinatura dos WAVs (nome, tamanho e data): stem trocado refaz a onda. Abre mostrando
+  30 s; roda do mouse e botões dão zoom (2 s até a música toda), arrastar ou Shift + roda andam, e
+  a linha segue o cursor até a pessoa arrastar. Clique vai ao ponto pela mesma `seekCurrent`
+  (R20). A grade começa no início do 1º compasso; antes dele fica sombreado. O cursor e o
+  compasso destacado usam o instante ouvido (R21), o mesmo que a marcação.
 - **Detecção (R19):** num isolate do Dart, com a música parada (começar a tocar cancela, e a
   análise volta depois). Click: pico por milissegundo, batida onde o pico cruza 25% do nível das
   batidas, reta de mínimos quadrados `batida = início + n × período` sem as que fogem mais de
@@ -214,6 +225,7 @@ inicio: 2.5
 | `app.json` corrompido | Lê o `app.json.bak`; se também falhar, abre vazio e guarda o corrompido como `app.json.corrompido` |
 | Interface volta depois de solta | Faixa diz "Interface desconectada: reabra em Saídas"; reabrir mantém a música escolhida, na posição 0 |
 | Disco cheio ou pasta sem permissão na conversão | A música não entra; a Setlist mostra o arquivo e o motivo; o original fica intacto e o convertido pela metade é apagado |
+| WAV ilegível para a onda | A linha do tempo diz "Sem forma de onda" com o motivo; grade, seções, clique e passos continuam |
 | Disco lento | Contador de falhas sobe, faixa mostra DISK_UNDERRUN com o stem; a música segue |
 
 ## Critérios de aceite
@@ -273,19 +285,25 @@ inicio: 2.5
   compasso certo sem parar a música, grava e "Tocar desta seção" posiciona no início dela.
 - A19 (R22): teste de widget: "Nova linha repetindo os acordes da anterior" e "mais um compasso
   com os acordes do anterior" gravam cópias soltas (sem `%`).
+- A20 (R20, R23): testes: a onda de 2 stems da banda (PCM e float estéreo) tem 100 níveis por
+  segundo, o pico no trecho alto e nada do click e da guia; o cache volta igual e é refeito quando
+  um stem muda; tocando, a onda não é lida, e parada é lida uma vez só. Teste de widget: sem -5 s
+  e +5 s; a linha abre com 30 s, a grade e as seções da cifra; +1 e -1 compasso vão ao começo do
+  compasso e ele fica destacado; clicar no meio da linha leva a 15 s; zoom aproxima mantendo o
+  cursor na tela e "ver tudo" mostra a música; sem cifra, a grade vem do detectado.
 
-- A20 (R23): teste de widget: em 1366×768 e 1180×820, o painel expandido tem até 200 px e o
+- A21 (R24): teste de widget: em 1366×768 e 1180×820, o painel expandido tem até 200 px e o
   recolhido até 56 px, sem overflow; recolhido mostra o acorde atual e o próximo; a aba Lyrics
   mostra a linha atual e a próxima; aba e recolhido continuam depois de trocar de tela e de
   salvar e reabrir o `app.json`.
-- A21 (R24): teste: no tempo 0 a seção atual começa na linha do agora; depois de 1 compasso os
+- A22 (R25): teste: no tempo 0 a seção atual começa na linha do agora; depois de 1 compasso os
   blocos andaram para a esquerda exatamente a largura de 1 compasso; na contagem antes do 1º
   compasso o primeiro bloco fica à direita do agora; o bloco da seção atual fica destacado e
   mostra o nome e os compassos.
 
 ## Plano de teste
 
-A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A21 no `flutter test` (CI Linux). A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A22 no `flutter test` (CI Linux). A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos

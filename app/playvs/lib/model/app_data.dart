@@ -223,13 +223,13 @@ class AppData {
   /// Procurar atualizações ao abrir e a cada 6 h (spec 0005, R3).
   bool checkForUpdates;
 
-  /// Abas do painel do Palco (spec 0004, R23).
+  /// Abas do painel do Palco (spec 0004, R24).
   static const stageTabs = ['cifras', 'video', 'lyrics'];
 
-  /// Painel do Palco expandido (R23).
+  /// Painel do Palco expandido (R24).
   bool stagePanelOpen;
 
-  /// Aba aberta no painel do Palco: um de [stageTabs] (R23).
+  /// Aba aberta no painel do Palco: um de [stageTabs] (R24).
   String stageTab;
 
   Setlist? get currentSetlist {

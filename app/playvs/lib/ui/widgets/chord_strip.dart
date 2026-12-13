@@ -97,7 +97,7 @@ class ChordStrip extends StatefulWidget {
   final String? dayKey;
   final int barsAhead;
 
-  /// Com moldura própria; dentro do painel com abas do Palco vai sem (R23).
+  /// Com moldura própria; dentro do painel com abas do Palco vai sem (R24).
   final bool framed;
 
   /// Mostra a linha da letra atual embaixo dos acordes.

@@ -16,6 +16,7 @@ import '../model/chord_chart.dart';
 import '../model/importer.dart';
 import '../model/mix.dart';
 import '../model/store.dart';
+import '../model/waveform.dart';
 
 enum AlertLevel { info, warning, error }
 
@@ -32,6 +33,9 @@ class StatusAlert {
 /// Analisa os WAVs de uma música (BPM, tom...). Nulo = cancelada (a música começou a tocar).
 typedef SongAnalyzer = Future<SongAnalysis?> Function(AnalysisRequest request);
 
+/// Lê ou calcula a forma de onda de uma música (R23). Nulo = cancelada (a música começou a tocar).
+typedef WaveformLoader = Future<Waveform?> Function(WaveformRequest request);
+
 class ShowController extends ChangeNotifier {
   ShowController({
     required this.engine,
@@ -41,8 +45,12 @@ class ShowController extends ChangeNotifier {
     bool autoPoll = true,
     bool? autoAnalyze,
     SongAnalyzer? analyzer,
+    WaveformLoader? waveformLoader,
+    bool? loadWaveforms,
   }) : autoAnalyze = autoAnalyze ?? autoPoll {
     _analyzer = analyzer ?? _isolateAnalyzer;
+    // Nos testes (sem poll automático) a onda só vem de um carregador dado pelo teste.
+    _waveformLoader = waveformLoader ?? ((loadWaveforms ?? autoPoll) ? _isolateWaveform : null);
     if (store.warning != null) alert = StatusAlert(AlertLevel.warning, store.warning!);
     if (engine.isDemo) {
       alert = StatusAlert(
@@ -584,7 +592,7 @@ class ShowController extends ChangeNotifier {
     return ids.isNotEmpty && ids.every((id) => song.mixOf(id).mute);
   }
 
-  /// Expande ou recolhe o painel da cifra no Palco (spec 0004, R23).
+  /// Expande ou recolhe o painel da cifra no Palco (spec 0004, R24).
   void setStagePanelOpen(bool open) {
     if (data.stagePanelOpen == open) return;
     data.stagePanelOpen = open;
@@ -888,7 +896,61 @@ class ShowController extends ChangeNotifier {
     }
   }
 
-  void _cancelAnalysis() => _analysisIsolate?.kill(priority: Isolate.immediate);
+  void _cancelAnalysis() {
+    _analysisIsolate?.kill(priority: Isolate.immediate);
+    _waveformIsolate?.kill(priority: Isolate.immediate);
+  }
+
+  // ------------------------------------------------------------ forma de onda da Montagem (R23)
+
+  late final WaveformLoader? _waveformLoader;
+  final Map<String, Waveform> _waveforms = {};
+  final Map<String, String> waveformErrors = {};
+  Isolate? _waveformIsolate;
+
+  /// Música cuja onda está sendo lida ou calculada.
+  String? waveformLoadingId;
+
+  Waveform? waveformOf(Song song) => _waveforms[song.id];
+
+  /// Pede a onda da música (a Montagem chama ao mostrar). Nunca lê os WAVs com a música tocando:
+  /// o disco é do motor; a Montagem pede de novo quando ela para.
+  void ensureWaveform(Song song) {
+    final load = _waveformLoader;
+    if (load == null || waveformLoadingId != null || isPlaying) return;
+    if (_waveforms.containsKey(song.id) || waveformErrors.containsKey(song.id)) return;
+    waveformLoadingId = song.id;
+    // Fora do build que pediu.
+    scheduleMicrotask(() async {
+      notifyListeners();
+      try {
+        final w = await load(WaveformRequest.forSong(song));
+        if (w != null) _waveforms[song.id] = w;
+      } catch (e) {
+        waveformErrors[song.id] = '$e';
+      } finally {
+        waveformLoadingId = null;
+        notifyListeners();
+      }
+    });
+  }
+
+  Future<Waveform?> _isolateWaveform(WaveformRequest req) async {
+    final port = ReceivePort();
+    try {
+      _waveformIsolate = await Isolate.spawn(waveformIsolateMain, [port.sendPort, req.files, req.cachePath],
+          onExit: port.sendPort, onError: port.sendPort);
+      final msg = await port.first;
+      if (msg is List && msg.length == 2 && msg[1] is Float32List) {
+        return Waveform(msg[0] as int, msg[1] as Float32List);
+      }
+      if (msg == null) return null; // cancelada
+      throw StateError(msg is List ? '${msg.first}' : '$msg');
+    } finally {
+      port.close();
+      _waveformIsolate = null;
+    }
+  }
 
   // ------------------------------------------------------------ gerador de músicas de teste
 

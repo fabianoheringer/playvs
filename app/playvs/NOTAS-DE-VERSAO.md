@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.3.0 – 13/12/2026
+- Montagem com linha do tempo: a forma de onda da música com a grade de compassos, as seções da cifra e o compasso atual destacado. Clique na linha para ir ao ponto; a roda do mouse (ou os botões no canto) dá zoom, e arrastar anda pela música.
+- -1 compasso e +1 compasso mostram na linha onde você está. Os botões de -5 s e +5 s saíram.
+- Sem cifra, a grade usa o BPM, o compasso e o início detectados.
+
 ## 0.2.0 – 13/12/2026
 - Barra de espaço pausa e toca na hora, em qualquer tela (antes era preciso segurar). Digitando a letra, o espaço continua sendo espaço.
 - BPM, tom, compasso e início do 1º compasso são detectados sozinhos: o BPM e o início pelo click, o tom pelos instrumentos. Aparecem no Palco e na Setlist mesmo sem cifra. Na Montagem, "Usar o detectado" passa os valores para a cifra.
