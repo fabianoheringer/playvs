@@ -1,6 +1,7 @@
 // Tela Montagem da música (spec 0003, tela 5; spec 0004): carregar a cifra por arquivo, ver e
 // editar as seções, os acordes por compasso e a letra; salvar na pasta da música. O player de cima
-// toca a música, vai para qualquer ponto e marca seções no compasso ouvido (R20, R21).
+// toca a música, mostra a linha do tempo com a onda e os compassos, vai para qualquer ponto e
+// marca seções no compasso ouvido (R20, R21, R23).
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -257,7 +258,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
         const SizedBox(height: 8),
         ArrangePlayer(
           c: c,
-          chart: d,
+          // Sem cifra, a grade vem do detectado (BPM, compasso e início).
+          chart: d ?? (song.analysis?.bpm != null ? _fromAnalysis(song) : null),
           onMark: (t) => _mark(song, t),
           onSetStart: (t) => _setStart(song, t),
         ),
