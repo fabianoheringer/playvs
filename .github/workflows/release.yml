@@ -1,0 +1,110 @@
+# Versão do app (spec 0005, R13; ADR-005). Uma tag vX.Y.Z no main gera o pacote do Windows, o
+# manifesto playvs-update.json e a versão no repositório público playvs-releases, de onde o app
+# se atualiza. Precisa do segredo PLAYVS_RELEASES_TOKEN (token fine-grained com
+# "Contents: read and write" só no playvs-releases).
+name: versão
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASES_REPO: fabianoheringer/playvs-releases
+
+jobs:
+  windows:
+    name: Pacote Windows
+    runs-on: windows-2025
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+          fetch-depth: 0
+      - name: Conferir tag, pubspec, notas e main
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          python app/tools/make_update_manifest.py --tag $tag --zip x --url https://x --out x --check-only
+          if ($LASTEXITCODE -ne 0) { throw "tag $tag recusada" }
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE -ne 0) { throw "a tag $tag não está no main" }
+          "version=$($tag.TrimStart('v'))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+      - name: Flutter 3.50.3
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch 3.50.3 https://github.com/flutter/flutter.git C:\flutter
+          "C:\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          C:\flutter\bin\flutter.bat config --no-analytics
+      - name: Ponte do motor (JUCE e ASIO)
+        run: |
+          cmake -S . -B build-app -DPLAYVS_WITH_JUCE=ON -DPLAYVS_BUILD_TESTS=OFF
+          cmake --build build-app --config Release --target playvs_bridge --parallel
+      - name: App
+        working-directory: app/playvs
+        shell: pwsh
+        run: |
+          $sha = "$env:GITHUB_SHA".Substring(0, 7)
+          flutter pub get
+          flutter build windows --release --build-name ${{ steps.ver.outputs.version }} --build-number ${{ github.run_number }} "--dart-define=PLAYVS_COMMIT=$sha"
+      - name: Pacote
+        shell: pwsh
+        run: |
+          $out = "app/playvs/build/windows/x64/runner/Release"
+          if (-not (Test-Path "$out/playvs_bridge.dll")) { throw "a playvs_bridge.dll não entrou no pacote" }
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR/System32/$dll" $out
+          }
+          Compress-Archive -Path "$out/*" -DestinationPath "playvs-windows-${{ steps.ver.outputs.version }}.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pacote
+          path: playvs-windows-${{ steps.ver.outputs.version }}.zip
+          retention-days: 90
+
+  publicar:
+    name: Publicar no playvs-releases
+    needs: windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: pacote
+      - name: Manifesto
+        env:
+          VERSION: ${{ needs.windows.outputs.version }}
+        run: |
+          zip="playvs-windows-$VERSION.zip"
+          url="https://github.com/$RELEASES_REPO/releases/download/$GITHUB_REF_NAME/$zip"
+          python3 app/tools/make_update_manifest.py --tag "$GITHUB_REF_NAME" --zip "$zip" --url "$url" \
+            --commit "${GITHUB_SHA::7}" --out playvs-update.json --body-out notas.md
+          cat playvs-update.json
+      - name: Criar a versão (rascunho, anexos, publicar)
+        env:
+          GH_TOKEN: ${{ secrets.PLAYVS_RELEASES_TOKEN }}
+          VERSION: ${{ needs.windows.outputs.version }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::falta o segredo PLAYVS_RELEASES_TOKEN (ADR-005)"; exit 1
+          fi
+          id=$(gh api "repos/$RELEASES_REPO/releases" -f tag_name="$GITHUB_REF_NAME" \
+                 -f name="playvs $VERSION" -F body=@notas.md -F draft=true --jq .id)
+          for f in "playvs-windows-$VERSION.zip:application/zip" "playvs-update.json:application/json"; do
+            name="${f%%:*}"; type="${f##*:}"
+            gh api --method POST -H "Content-Type: $type" \
+              "https://uploads.github.com/repos/$RELEASES_REPO/releases/$id/assets?name=$name" \
+              --input "$name" --jq .browser_download_url
+          done
+          gh api --method PATCH "repos/$RELEASES_REPO/releases/$id" -F draft=false -f make_latest=true --jq .html_url

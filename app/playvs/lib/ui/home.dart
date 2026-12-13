@@ -7,30 +7,34 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
+import '../update/update_controller.dart';
 import 'arrange_screen.dart';
 import 'mixer_screen.dart';
 import 'outputs_screen.dart';
 import 'setlist_screen.dart';
 import 'stage_screen.dart';
 import 'theme.dart';
+import 'update_dialog.dart';
 import 'widgets/status_strip.dart';
 
 class PlayvsApp extends StatelessWidget {
-  const PlayvsApp({super.key, required this.controller});
+  const PlayvsApp({super.key, required this.controller, this.updates});
   final ShowController controller;
+  final UpdateController? updates;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'playvs',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
-        home: HomeShell(controller: controller),
+        home: HomeShell(controller: controller, updates: updates),
       );
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.controller});
+  const HomeShell({super.key, required this.controller, this.updates});
   final ShowController controller;
+  final UpdateController? updates;
   @override
   State<HomeShell> createState() => HomeShellState();
 }
@@ -42,6 +46,19 @@ class HomeShellState extends State<HomeShell> {
   final FocusNode _focus = FocusNode(debugLabel: 'atalhos');
 
   ShowController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    // "O que mudou" na primeira abertura depois de mudar de versão (spec 0005, R10).
+    final u = widget.updates;
+    if (u != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final notes = u.takeWhatsNew();
+        if (notes.isNotEmpty && mounted) showUpdateDialog(context, u, whatsNew: notes);
+      });
+    }
+  }
 
   void goTo(int i) => setState(() => tab = i);
 
@@ -88,9 +105,9 @@ class HomeShellState extends State<HomeShell> {
       onKeyEvent: _onKey,
       child: Scaffold(
         body: ListenableBuilder(
-          listenable: c,
+          listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
           builder: (context, _) => Column(children: [
-            _TopBar(tab: tab, onTab: goTo, c: c),
+            _TopBar(tab: tab, onTab: goTo, c: c, u: widget.updates),
             StatusStrip(c: c),
             Expanded(
               child: switch (tab) {
@@ -109,10 +126,11 @@ class HomeShellState extends State<HomeShell> {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.tab, required this.onTab, required this.c});
+  const _TopBar({required this.tab, required this.onTab, required this.c, this.u});
   final int tab;
   final ValueChanged<int> onTab;
   final ShowController c;
+  final UpdateController? u;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -136,9 +154,54 @@ class _TopBar extends StatelessWidget {
                 child: Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               ),
             ),
-          const Spacer(),
-          if (c.setlist != null)
-            Text(c.setlist!.name, style: const TextStyle(fontSize: 16, color: PvColors.textDim)),
+          Expanded(
+            child: c.setlist == null
+                ? const SizedBox.shrink()
+                : Text(
+                    c.setlist!.name,
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                    style: const TextStyle(fontSize: 16, color: PvColors.textDim),
+                  ),
+          ),
+          if (u != null) ...[
+            const SizedBox(width: 12),
+            _VersionButton(u: u!),
+          ],
         ]),
       );
+}
+
+/// Versão instalada na barra de cima (spec 0005, R1) e o aviso discreto de versão nova (R4).
+class _VersionButton extends StatelessWidget {
+  const _VersionButton({required this.u});
+  final UpdateController u;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = u.manifest;
+    final fresh = u.hasUpdate && m != null;
+    final downloading = u.state == UpdateState.downloading;
+    final ready = u.state == UpdateState.ready;
+    final text = ready
+        ? 'Instalar ${m?.version}'
+        : downloading
+            ? 'Baixando ${u.total > 0 ? (100 * u.received / u.total).round() : 0}%'
+            : fresh
+                ? 'Nova versão ${m.version}'
+                : 'v${u.current}';
+    final color = fresh ? PvColors.accent : PvColors.textDim;
+    return TextButton.icon(
+      key: const Key('version-button'),
+      style: TextButton.styleFrom(
+        minimumSize: const Size(64, 40),
+        foregroundColor: color,
+        side: fresh ? BorderSide(color: color.withValues(alpha: 0.7)) : null,
+      ),
+      onPressed: () => showUpdateDialog(context, u),
+      icon: Icon(fresh ? Icons.system_update_alt : Icons.info_outline, size: 18),
+      label: Text(text, style: TextStyle(fontSize: 15, fontWeight: fresh ? FontWeight.w700 : FontWeight.w500)),
+    );
+  }
 }

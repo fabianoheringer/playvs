@@ -110,6 +110,9 @@ jobs:
         run: flutter analyze
       - name: Testes
         run: flutter test
+      - name: Gerador do manifesto de versão (spec 0005)
+        working-directory: .
+        run: python3 -m unittest discover -s app/tools -v
 
   app-windows:
     name: App Windows (pacote)
@@ -130,6 +133,9 @@ jobs:
         run: |
           cmake -S . -B build-app -DPLAYVS_WITH_JUCE=ON -DPLAYVS_BUILD_TESTS=OFF
           cmake --build build-app --config Release --target playvs_bridge --parallel
+      - name: Instalador da atualização (spec 0005, A5)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File app\tools\test_instalar.ps1
       - name: App
         working-directory: app/playvs
         run: |

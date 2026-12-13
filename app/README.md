@@ -6,7 +6,27 @@
   motor e a camada de dispositivo JUCE (ASIO) numa DLL chamada pelo Dart por FFI. O núcleo dela
   não tem JUCE e roda nos testes do CI comum (`playvs_bridge_tests`).
 
-## Baixar pronto
+## Versões e atualização (spec 0005)
+
+Os testadores baixam a versão mais nova em
+https://github.com/fabianoheringer/playvs-releases/releases/latest (repositório público só de
+binários, ADR-005), descompactam numa pasta com escrita (ex.: `Documentos\playvs`) e abrem o
+`playvs.exe`. Daí em diante o app procura versão nova 15 s depois de abrir e a cada 6 h, só com a
+música parada, e se atualiza pela janela que abre ao clicar no número da versão.
+
+Para lançar uma versão:
+
+1. Suba o número em `app/playvs/pubspec.yaml` (`version:`) e em `app/playvs/lib/version.dart`.
+2. Escreva a entrada nova no topo de `app/playvs/NOTAS-DE-VERSAO.md` (os testes conferem os três).
+3. Depois do merge no `main`: `git tag v0.2.0 && git push origin v0.2.0`. O workflow "versão"
+   compila, gera o `playvs-update.json` e publica no `playvs-releases` com o segredo
+   `PLAYVS_RELEASES_TOKEN`.
+
+O instalador (`app/playvs/assets/instalar.ps1`) guarda a versão anterior em
+`%LOCALAPPDATA%\playvs\atualizacoes\anterior` e escreve o que fez em `instalar.log`, na mesma
+pasta. Setlists, músicas e mixes (`%APPDATA%\playvs`) não mudam.
+
+## Baixar pronto (build de desenvolvimento)
 
 Cada execução do CI no GitHub (aba Actions, tarefa "App Windows (pacote)") publica o artefato
 `playvs-windows`: um .zip com `playvs.exe`, a `playvs_bridge.dll` e o resto. Descompacte numa

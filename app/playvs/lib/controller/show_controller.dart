@@ -201,6 +201,12 @@ class ShowController extends ChangeNotifier {
   static String _hms(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
 
+  /// Aviso na faixa de estado vindo de fora do controlador (ex.: a atualização, spec 0005).
+  void showAlert(StatusAlert a) {
+    alert = a;
+    notifyListeners();
+  }
+
   void resetFailures() {
     failures = 0;
     firstFailureAt = null;
