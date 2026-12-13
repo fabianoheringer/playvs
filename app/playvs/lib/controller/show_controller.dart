@@ -584,6 +584,24 @@ class ShowController extends ChangeNotifier {
     return ids.isNotEmpty && ids.every((id) => song.mixOf(id).mute);
   }
 
+  /// Expande ou recolhe o painel da cifra no Palco (spec 0004, R23).
+  void setStagePanelOpen(bool open) {
+    if (data.stagePanelOpen == open) return;
+    data.stagePanelOpen = open;
+    saveSoon();
+    notifyListeners();
+  }
+
+  /// Escolhe a aba do painel do Palco; escolher uma aba com o painel recolhido o expande.
+  void setStageTab(String tab) {
+    if (!AppData.stageTabs.contains(tab)) return;
+    if (data.stageTab == tab && data.stagePanelOpen) return;
+    data.stageTab = tab;
+    data.stagePanelOpen = true;
+    saveSoon();
+    notifyListeners();
+  }
+
   void setMixLocked(bool v) {
     data.mixLocked = v;
     save();

@@ -84,6 +84,8 @@ class ChordStrip extends StatefulWidget {
     this.transpose = 0,
     this.dayKey,
     this.barsAhead = 3,
+    this.framed = true,
+    this.showLyric = false,
   });
 
   final ChordChart? chart;
@@ -94,6 +96,12 @@ class ChordStrip extends StatefulWidget {
   final int transpose;
   final String? dayKey;
   final int barsAhead;
+
+  /// Com moldura própria; dentro do painel com abas do Palco vai sem (R23).
+  final bool framed;
+
+  /// Mostra a linha da letra atual embaixo dos acordes.
+  final bool showLyric;
 
   @override
   State<ChordStrip> createState() => _ChordStripState();
@@ -126,8 +134,9 @@ class _ChordStripState extends State<ChordStrip> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final chart = widget.chart;
+    Widget frame(Widget child) => widget.framed ? _Frame(child: child) : child;
     if (chart == null) {
-      return const _Frame(child: Center(child: Text('Sem cifra', style: TextStyle(fontSize: 24, color: PvColors.textDim))));
+      return frame(const Center(child: Text('Sem cifra', style: TextStyle(fontSize: 22, color: PvColors.textDim))));
     }
     if (!identical(_timelineOf, chart)) {
       _timeline = chart.timeline();
@@ -137,17 +146,17 @@ class _ChordStripState extends State<ChordStrip> with SingleTickerProviderStateM
     final state = ChordStripState.at(chart, t, widget.positionSeconds());
     final nextLabel = state.next == null ? null : chordLabel(state.next!.chord, widget.transpose, widget.dayKey);
     final beatsLeft = state.beatsToNext.isFinite ? state.beatsToNext.ceil() : null;
-    return _Frame(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return frame(
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
           child: Row(children: [
             Expanded(
               child: Text(state.section?.name ?? (state.beat < 0 ? 'Antes do primeiro compasso' : 'Fim'),
                   key: const Key('chord-section'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 18, color: PvColors.textDim, fontWeight: FontWeight.w600)),
+                  style: const TextStyle(fontSize: 16, color: PvColors.textDim, fontWeight: FontWeight.w600)),
             ),
             if (nextLabel != null)
               Text.rich(
@@ -161,7 +170,7 @@ class _ChordStripState extends State<ChordStrip> with SingleTickerProviderStateM
                       style: const TextStyle(color: PvColors.textDim)),
                 ]),
                 key: const Key('chord-next'),
-                style: const TextStyle(fontSize: 20),
+                style: const TextStyle(fontSize: 17),
               ),
           ]),
         ),
@@ -178,6 +187,15 @@ class _ChordStripState extends State<ChordStrip> with SingleTickerProviderStateM
             ),
           ),
         ),
+        if (widget.showLyric)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+            child: Text(state.lyric ?? '',
+                key: const Key('stage-lyric'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+          ),
       ]),
     );
   }
@@ -234,8 +252,8 @@ class _ChordLane extends StatelessWidget {
       final barStart = (c.startBeat % beatsPerBar).abs() < 1e-9;
       children.add(Positioned(
         left: left,
-        top: 8,
-        bottom: 12,
+        top: 6,
+        bottom: 6,
         width: w,
         child: Container(
           key: isNow ? const Key('chord-now') : null,
@@ -256,7 +274,7 @@ class _ChordLane extends StatelessWidget {
             child: Text(
               chordLabel(c.chord, transpose, dayKey),
               style: TextStyle(
-                fontSize: isNow ? 46 : 36,
+                fontSize: isNow ? 34 : 26,
                 fontWeight: isNow ? FontWeight.w800 : FontWeight.w600,
                 color: isNow ? PvColors.text : (isNext ? PvColors.chordNext : PvColors.textDim),
               ),

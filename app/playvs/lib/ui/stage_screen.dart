@@ -1,5 +1,6 @@
-// Tela Palco (spec 0003, tela 1; spec 0004): setlist à esquerda, música, tempo e cifra no
-// centro, próxima música e mudos rápidos à direita, transporte embaixo. Sem rolagem no centro.
+// Tela Palco (spec 0003, tela 1; spec 0004): setlist à esquerda; no centro a música e o tempo,
+// o painel com abas Cifras, Vídeo e Lyrics que expande e recolhe (R23) e a linha do tempo das
+// seções (R24); próxima música e mudos rápidos à direita, transporte embaixo. Sem rolagem.
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
@@ -9,6 +10,8 @@ import '../model/chord_chart.dart';
 import 'theme.dart';
 import 'widgets/chord_strip.dart';
 import 'widgets/hold_button.dart';
+import 'widgets/section_timeline.dart';
+import 'widgets/ticking_builder.dart';
 
 String formatTime(double seconds) {
   final s = seconds.isFinite ? seconds.floor().clamp(0, 359999) : 0;
@@ -182,81 +185,233 @@ class _Center extends StatelessWidget {
         ]),
       ),
       const SizedBox(height: 10),
-      Expanded(
-        child: ChordStrip(
-          chart: chart,
-          positionSeconds: c.positionSeconds,
-          playing: c.status.transport == Transport.playing,
-          transpose: transpose,
-          dayKey: key,
-        ),
-      ),
-      const SizedBox(height: 8),
-      if (chart != null) _LyricAndSections(c: c, chart: chart, pos: pos),
+      _StagePanel(c: c, chart: chart, transpose: transpose, dayKey: key),
+      const SizedBox(height: 10),
+      if (chart != null)
+        Expanded(
+          child: SectionTimeline(
+            key: const Key('stage-sections'),
+            chart: chart,
+            positionSeconds: c.positionSeconds,
+            playing: c.status.transport == Transport.playing,
+            chordLabel: (ch) => chordLabel(ch, transpose, key),
+          ),
+        )
+      else
+        const Spacer(),
       const SizedBox(height: 10),
       _Transport(c: c),
     ]);
   }
 }
 
-class _LyricAndSections extends StatelessWidget {
-  const _LyricAndSections({required this.c, required this.chart, required this.pos});
+/// Painel com abas do Palco (R23): Cifras, Vídeo e Lyrics. Expandido tem até 200 px; recolhido,
+/// só a barra das abas com o acorde atual e o próximo.
+class _StagePanel extends StatelessWidget {
+  const _StagePanel({required this.c, required this.chart, required this.transpose, required this.dayKey});
   final ShowController c;
+  final ChordChart? chart;
+  final int transpose;
+  final String? dayKey;
+
+  static const openHeight = 196.0;
+  static const barHeight = 50.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = c.data.stagePanelOpen;
+    final tab = c.data.stageTab;
+    final playing = c.status.transport == Transport.playing;
+    return Container(
+      key: const Key('stage-panel'),
+      height: open ? openHeight : barHeight,
+      decoration: BoxDecoration(
+        color: PvColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PvColors.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: barHeight - 2,
+          child: Row(children: [
+            const SizedBox(width: 6),
+            for (final (id, label, icon) in const [
+              ('cifras', 'Cifras', Icons.queue_music),
+              ('video', 'Vídeo', Icons.movie_outlined),
+              ('lyrics', 'Lyrics', Icons.notes),
+            ])
+              _TabChip(
+                key: Key('stage-tab-$id'),
+                label: label,
+                icon: icon,
+                selected: tab == id,
+                onTap: () => tab == id && open ? c.setStagePanelOpen(false) : c.setStageTab(id),
+              ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: open || chart == null
+                  ? const SizedBox()
+                  : TickingBuilder(
+                      playing: playing,
+                      builder: (context) => _Summary(
+                          chart: chart!, seconds: c.positionSeconds(), transpose: transpose, dayKey: dayKey),
+                    ),
+            ),
+            SizedBox(
+              width: 48,
+              height: 48,
+              child: IconButton(
+                key: const Key('stage-panel-toggle'),
+                tooltip: open ? 'Recolher' : 'Expandir',
+                onPressed: () => c.setStagePanelOpen(!open),
+                icon: Icon(open ? Icons.expand_less : Icons.expand_more, size: 28),
+              ),
+            ),
+          ]),
+        ),
+        if (open) ...[
+          const Divider(height: 1),
+          Expanded(child: _tabBody(tab, playing)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _tabBody(String tab, bool playing) {
+    switch (tab) {
+      case 'video':
+        return const Center(
+          child: Text('Vídeo sincronizado com a música: em breve.',
+              style: TextStyle(fontSize: 16, color: PvColors.textDim)),
+        );
+      case 'lyrics':
+        final ch = chart;
+        if (ch == null) {
+          return const Center(child: Text('Sem cifra', style: TextStyle(fontSize: 20, color: PvColors.textDim)));
+        }
+        return TickingBuilder(
+          playing: playing,
+          builder: (context) => _Lyrics(chart: ch, seconds: c.positionSeconds()),
+        );
+      default:
+        return ChordStrip(
+          chart: chart,
+          positionSeconds: c.positionSeconds,
+          playing: playing,
+          transpose: transpose,
+          dayKey: dayKey,
+          framed: false,
+          showLyric: true,
+        );
+    }
+  }
+}
+
+class _TabChip extends StatelessWidget {
+  const _TabChip(
+      {super.key, required this.label, required this.icon, required this.selected, required this.onTap});
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: SizedBox(
+          height: 44,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: selected ? PvColors.text : PvColors.textDim,
+              backgroundColor: selected ? PvColors.surfaceHigh : null,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              side: BorderSide(color: selected ? PvColors.accent : Colors.transparent, width: 1.5),
+            ),
+            onPressed: onTap,
+            icon: Icon(icon, size: 18),
+            label: Text(label, style: TextStyle(fontSize: 15, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+          ),
+        ),
+      );
+}
+
+/// Recolhido: seção, acorde atual e o próximo numa linha.
+class _Summary extends StatelessWidget {
+  const _Summary({required this.chart, required this.seconds, required this.transpose, required this.dayKey});
   final ChordChart chart;
-  final double pos;
+  final double seconds;
+  final int transpose;
+  final String? dayKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = ChordStripState.at(chart, chart.timeline(), seconds);
+    final beats = st.beatsToNext.isFinite ? st.beatsToNext.ceil() : null;
+    return Text.rich(
+      TextSpan(children: [
+        if (st.section != null)
+          TextSpan(text: '${st.section!.name}   ', style: const TextStyle(color: PvColors.textDim)),
+        TextSpan(
+          text: chordLabel(st.current?.chord, transpose, dayKey),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: PvColors.chordNow),
+        ),
+        if (st.next != null) ...[
+          const TextSpan(text: '   próximo ', style: TextStyle(color: PvColors.textDim)),
+          TextSpan(
+            text: chordLabel(st.next!.chord, transpose, dayKey),
+            style: const TextStyle(fontWeight: FontWeight.w700, color: PvColors.chordNext),
+          ),
+          if (beats != null) TextSpan(text: ' em $beats', style: const TextStyle(color: PvColors.textDim)),
+        ],
+      ]),
+      key: const Key('stage-panel-summary'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.right,
+      style: const TextStyle(fontSize: 17),
+    );
+  }
+}
+
+/// Aba Lyrics: a linha da letra atual, grande, e a próxima embaixo.
+class _Lyrics extends StatelessWidget {
+  const _Lyrics({required this.chart, required this.seconds});
+  final ChordChart chart;
+  final double seconds;
 
   @override
   Widget build(BuildContext context) {
     final t = chart.timeline();
-    final state = ChordStripState.at(chart, t, pos);
-    final totalBeats = t.totalBeats <= 0 ? 1.0 : t.totalBeats;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(
-        height: 34,
-        child: Text(state.lyric ?? '',
-            key: const Key('stage-lyric'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
+    final st = ChordStripState.at(chart, t, seconds);
+    String? next;
+    for (final l in t.lyrics) {
+      if (l.startBeat > st.beat + 1e-9) {
+        next = l.text;
+        break;
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(st.lyric ?? '—',
+              key: const Key('lyrics-now'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          Text(next ?? '',
+              key: const Key('lyrics-next'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 20, color: PvColors.textDim)),
+        ],
       ),
-      const SizedBox(height: 4),
-      SizedBox(
-        height: 36,
-        child: LayoutBuilder(builder: (context, box) {
-          final w = box.maxWidth;
-          return Stack(children: [
-            for (final s in t.sections)
-              Positioned(
-                left: s.startBeat / totalBeats * w,
-                width: (s.endBeat - s.startBeat) / totalBeats * w,
-                top: 0,
-                bottom: 0,
-                child: Container(
-                  margin: const EdgeInsets.only(right: 2),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  alignment: Alignment.centerLeft,
-                  decoration: BoxDecoration(
-                    color: identical(s, state.section) ? PvColors.surfaceHigh : PvColors.surface,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: identical(s, state.section) ? PvColors.accent : PvColors.line),
-                  ),
-                  child: Text(s.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.clip,
-                      style: const TextStyle(fontSize: 13, color: PvColors.textDim)),
-                ),
-              ),
-            Positioned(
-              left: (state.beat / totalBeats).clamp(0.0, 1.0) * w - 1,
-              width: 3,
-              top: 0,
-              bottom: 0,
-              child: const ColoredBox(color: PvColors.text),
-            ),
-          ]);
-        }),
-      ),
-    ]);
+    );
   }
 }
 
@@ -391,10 +546,6 @@ class _RightPanel extends StatelessWidget {
       Expanded(
         child: _Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Vídeo / letra', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
-            const SizedBox(height: 4),
-            const Text('Reservado (vídeo vem depois)', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
-            const Divider(height: 20),
             const Text('Próxima música', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
             const SizedBox(height: 4),
             Text(next?.title ?? 'Fim da setlist',

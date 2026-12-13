@@ -183,7 +183,7 @@ class OutputSettings {
 }
 
 class AppData {
-  AppData({Map<String, Song>? songs, List<Setlist>? setlists, this.currentSetlistId, OutputSettings? output, this.mixLocked = false, this.lastSeenVersion, this.checkForUpdates = true})
+  AppData({Map<String, Song>? songs, List<Setlist>? setlists, this.currentSetlistId, OutputSettings? output, this.mixLocked = false, this.lastSeenVersion, this.checkForUpdates = true, this.stagePanelOpen = true, this.stageTab = 'cifras'})
       : songs = songs ?? {},
         setlists = setlists ?? [],
         output = output ?? OutputSettings();
@@ -206,6 +206,8 @@ class AppData {
       mixLocked: j['mixLocked'] == true,
       lastSeenVersion: j['lastSeenVersion'] as String?,
       checkForUpdates: j['checkForUpdates'] != false,
+      stagePanelOpen: j['stagePanelOpen'] != false,
+      stageTab: stageTabs.contains(j['stageTab']) ? j['stageTab'] as String : 'cifras',
     );
   }
 
@@ -220,6 +222,15 @@ class AppData {
 
   /// Procurar atualizações ao abrir e a cada 6 h (spec 0005, R3).
   bool checkForUpdates;
+
+  /// Abas do painel do Palco (spec 0004, R23).
+  static const stageTabs = ['cifras', 'video', 'lyrics'];
+
+  /// Painel do Palco expandido (R23).
+  bool stagePanelOpen;
+
+  /// Aba aberta no painel do Palco: um de [stageTabs] (R23).
+  String stageTab;
 
   Setlist? get currentSetlist {
     for (final s in setlists) {
@@ -237,6 +248,8 @@ class AppData {
         'mixLocked': mixLocked,
         if (lastSeenVersion != null) 'lastSeenVersion': lastSeenVersion,
         'checkForUpdates': checkForUpdates,
+        'stagePanelOpen': stagePanelOpen,
+        'stageTab': stageTab,
       };
 }
 
