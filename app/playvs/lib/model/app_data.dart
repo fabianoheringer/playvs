@@ -174,7 +174,7 @@ class OutputSettings {
 }
 
 class AppData {
-  AppData({Map<String, Song>? songs, List<Setlist>? setlists, this.currentSetlistId, OutputSettings? output, this.mixLocked = false})
+  AppData({Map<String, Song>? songs, List<Setlist>? setlists, this.currentSetlistId, OutputSettings? output, this.mixLocked = false, this.lastSeenVersion, this.checkForUpdates = true})
       : songs = songs ?? {},
         setlists = setlists ?? [],
         output = output ?? OutputSettings();
@@ -195,6 +195,8 @@ class AppData {
       currentSetlistId: j['currentSetlistId'] as String?,
       output: j['output'] == null ? null : OutputSettings.fromJson(j['output'] as Map<String, dynamic>),
       mixLocked: j['mixLocked'] == true,
+      lastSeenVersion: j['lastSeenVersion'] as String?,
+      checkForUpdates: j['checkForUpdates'] != false,
     );
   }
 
@@ -203,6 +205,12 @@ class AppData {
   String? currentSetlistId;
   OutputSettings output;
   bool mixLocked;
+
+  /// Última versão do app aberta neste notebook (spec 0005, R10); nula na primeira abertura.
+  String? lastSeenVersion;
+
+  /// Procurar atualizações ao abrir e a cada 6 h (spec 0005, R3).
+  bool checkForUpdates;
 
   Setlist? get currentSetlist {
     for (final s in setlists) {
@@ -218,6 +226,8 @@ class AppData {
         if (currentSetlistId != null) 'currentSetlistId': currentSetlistId,
         'output': output.toJson(),
         'mixLocked': mixLocked,
+        if (lastSeenVersion != null) 'lastSeenVersion': lastSeenVersion,
+        'checkForUpdates': checkForUpdates,
       };
 }
 

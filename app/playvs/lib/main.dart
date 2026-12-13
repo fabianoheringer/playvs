@@ -9,6 +9,8 @@ import 'engine/engine.dart';
 import 'engine/fake_engine.dart';
 import 'engine/ffi_engine.dart';
 import 'model/store.dart';
+import 'update/platform_io.dart';
+import 'update/update_controller.dart';
 import 'ui/home.dart';
 
 Future<void> main() async {
@@ -22,12 +24,19 @@ Future<void> main() async {
   final store = AppStore(defaultDataDir());
   final data = store.load();
   final controller = ShowController(engine: engine, store: store, data: data);
+  // Versões e atualização pelo próprio app (spec 0005): procura 15 s depois de abrir e a cada 6 h,
+  // só com a música parada.
+  final updates = UpdateController(
+    show: controller,
+    platform: IoUpdatePlatform(onExit: controller.shutdown),
+    bundledNotes: await loadBundledNotes(),
+  )..start();
   // Ao fechar a janela: fecha a interface de áudio e a ponte antes de sair (libera o ASIO).
   AppLifecycleListener(onExitRequested: () async {
     await controller.shutdown();
     return AppExitResponse.exit;
   });
-  runApp(PlayvsApp(controller: controller));
+  runApp(PlayvsApp(controller: controller, updates: updates));
   // Abre a interface escolhida da última vez, sem diálogo se falhar (a faixa de estado avisa).
   if (!engine.isDemo && data.output.deviceName.isNotEmpty) {
     await controller.openDevice();

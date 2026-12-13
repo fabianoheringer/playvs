@@ -140,6 +140,20 @@ class _OutputsScreenState extends State<OutputsScreen> {
                   child: Switch(value: o.writeLog, onChanged: open ? null : (v) => c.updateOutput((o) => o.writeLog = v)),
                 ),
               ),
+              _field(
+                'Procurar atualizações',
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Switch(
+                    key: const Key('outputs-check-updates'),
+                    value: c.data.checkForUpdates,
+                    onChanged: (v) => setState(() {
+                      c.data.checkForUpdates = v;
+                      c.save();
+                    }),
+                  ),
+                ),
+              ),
               const SizedBox(height: 12),
               Row(children: [
                 SizedBox(
