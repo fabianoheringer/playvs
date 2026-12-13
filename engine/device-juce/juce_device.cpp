@@ -2,17 +2,20 @@
 // AudioDeviceManager põe uma trava no caminho do callback (revisão da spec 0002, item 8).
 //
 // Linhas: open, start, stop e close vêm da linha do cliente, que no playvs-poc é a linha de
-// mensagens da JUCE (spec, Design). O callback do driver chega em audioDeviceIOCallbackWithContext
+// mensagens da JUCE (spec, Design). O fechamento do aparelho perdido, que o motor pede da linha
+// de controle, também vai para a linha de mensagens (postToDeviceThread). O callback do driver chega em audioDeviceIOCallbackWithContext
 // e só repassa ponteiros para o motor: nada de alocação, trava ou chamada de sistema aqui.
 #include "juce_device.h"
 
 #include <juce_audio_devices/juce_audio_devices.h>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "device.h"
+#include "juce_message_thread.h"
 
 namespace playvs::juce_device {
 
@@ -125,8 +128,20 @@ class JuceDevice final : public Device, private juce::AudioIODeviceCallback {
 
 std::unique_ptr<Device> make(int32_t type) { return std::make_unique<JuceDevice>(type); }
 
+// O aparelho perdido fecha na linha de mensagens: o ASIO da JUCE fecha e reabre o driver nela
+// (timerCallback, depois de um kAsioResetRequest), e um close() de outra linha ao mesmo tempo
+// lia asioObject já nulo (fechamento por erro 0xc0000005 com o ASIO4ALL).
+bool postToDeviceThread(std::function<void()> task) {
+  if (messageThreadRunning()) return postToMessageThread(std::move(task));  // app (ponte)
+  if (juce::MessageManager::getInstanceWithoutCreating() == nullptr) return false;
+  return juce::MessageManager::callAsync(std::move(task));  // playvs-poc: linha principal
+}
+
 }  // namespace
 
-void registerJuceDevices() { registerDeviceFactory(&make); }
+void registerJuceDevices() {
+  registerDeviceFactory(&make);
+  registerDeviceThreadPoster(&postToDeviceThread);
+}
 
 }  // namespace playvs::juce_device
