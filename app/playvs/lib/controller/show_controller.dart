@@ -435,6 +435,9 @@ class ShowController extends ChangeNotifier {
 
   double? _pendingSeek;
   bool _seeking = false;
+
+  /// Uma mudança de posição está em andamento: a posição lida ainda pode ser a antiga.
+  bool get isSeeking => _seeking;
   int? _seekFrame;
   DateTime _seekAt = DateTime.now();
 
