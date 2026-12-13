@@ -16,6 +16,7 @@ import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
+import 'lyrics_panel.dart';
 import 'theme.dart';
 import 'widgets/arrange_player.dart';
 
@@ -88,6 +89,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Compasso destacado na grade (contando todas as linhas da seção aberta), ou nulo (R28).
   int? selectedBar;
   final GlobalKey _selectedBarKey = GlobalKey();
+  final GlobalKey _selectedSectionKey = GlobalKey();
   String? message;
   bool messageIsError = false;
 
@@ -96,10 +98,50 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
 
   ShowController get c => widget.c;
 
+  /// Último compasso que a Estrutura acompanhou tocando (R32).
+  int? _followBar;
+
+  /// O painel de letras (spec 0009) está no lugar da área de compassos.
+  bool lyricsMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    c.addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    c.removeListener(_follow);
+    super.dispose();
+  }
+
+  /// Tocando, a Estrutura acompanha a seção e o compasso que se ouve (R32), menos enquanto a
+  /// pessoa digita num campo, para não trocar a seção que ela edita.
+  void _follow() {
+    if (!mounted) return;
+    final d = draft;
+    if (d == null || !c.isPlaying || c.isSeeking) {
+      _followBar = null;
+      return;
+    }
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus != null && focus.mounted && (focus.widget is EditableText || focus.findAncestorStateOfType<EditableTextState>() != null)) {
+      // No campo do painel de letras nada troca sob o cursor: acompanha mesmo digitando (spec 0009, R10).
+      if (focus.findAncestorWidgetOfExactType<LyricsPanel>() == null) return;
+    }
+    final seconds = c.heardSeconds();
+    final bar = (d.secondsToBeat(seconds) / d.beatsPerBar + 1e-9).floor();
+    if (bar == _followBar) return;
+    _followBar = bar;
+    _jumped(seconds, follow: true);
+  }
+
   void _sync(Song song) {
     if (songId == song.id) return;
     songId = song.id;
     section = 0;
+    lyricsMode = false;
     selectedBar = null;
     // Rascunho com alterações não salvas continua de onde parou (R26).
     final kept = c.arrangeDrafts[song.id];
@@ -135,7 +177,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
 
   /// A música foi para [seconds] (clique na linha do tempo ou ±1 compasso): abre na Estrutura a
   /// seção daquele compasso e destaca o compasso (R28).
-  void _jumped(double seconds) {
+  void _jumped(double seconds, {bool follow = false}) {
     final d = draft;
     if (d == null) return;
     final bar = (d.secondsToBeat(seconds) / d.beatsPerBar + 1e-9).floor();
@@ -147,8 +189,22 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       selectedBar = n == 0 ? null : (bar - d.barOfEntry(e)) % n;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // A seção aparece na Estrutura (R32): rola só se ela estiver fora da vista.
+      final tile = _selectedSectionKey.currentContext;
+      if (tile != null && tile.mounted) {
+        const t = Duration(milliseconds: 150);
+        Scrollable.ensureVisible(tile, duration: t, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+        Scrollable.ensureVisible(tile, duration: t, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+      }
       final ctx = _selectedBarKey.currentContext;
-      if (ctx != null && ctx.mounted) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 150), alignment: 0.3);
+      if (ctx == null || !ctx.mounted) return;
+      // Acompanhando a música, a grade só rola quando o compasso sai da vista.
+      if (follow) {
+        Scrollable.ensureVisible(ctx,
+            duration: const Duration(milliseconds: 150), alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      } else {
+        Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 150), alignment: 0.3);
+      }
     });
   }
 
@@ -367,6 +423,21 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     _say('BPM, tom, compasso e início trocados pelo detectado.');
   }
 
+  /// Clique numa seção da Estrutura: abre a seção e, com o aparelho aberto, leva o cursor ao 1º
+  /// compasso dela, tocando ou parado (R28).
+  void _openSection(ChordChart d, int i) {
+    setState(() {
+      section = i;
+      selectedBar = null;
+    });
+    if (!c.isOpen) return;
+    final bar = d.barOfEntry(i);
+    final seconds = d.barStartSeconds(bar).clamp(0, double.infinity).toDouble();
+    _followBar = bar;
+    if (d.definitionOf(d.sections[i]).bars.isNotEmpty) setState(() => selectedBar = 0);
+    c.seekCurrent(seconds);
+  }
+
   Future<void> _playFromSection(ChordChart d, int entry) async {
     await c.seekCurrent(d.barStartSeconds(d.barOfEntry(entry)).clamp(0, double.infinity).toDouble());
     if (!c.isPlaying) await c.play();
@@ -403,8 +474,22 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             child: Text('Montagem: ${song.title}',
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           ),
-          if (dirty) const Text('alterações não salvas  ', style: TextStyle(color: PvColors.warning)),
+          if (dirty)
+            const Flexible(
+              child: Text('alterações não salvas  ',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: PvColors.warning)),
+            ),
           _generateMenu(song, d),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: d == null ? 'Comece a cifra (com o BPM) antes' : 'Letra da música inteira, por seção',
+            child: OutlinedButton.icon(
+              key: const Key('arrange-lyrics'),
+              onPressed: d == null ? null : () => setState(() => lyricsMode = !lyricsMode),
+              icon: Icon(lyricsMode ? Icons.grid_view : Icons.lyrics),
+              label: Text(lyricsMode ? 'Compassos' : 'Letras'),
+            ),
+          ),
           const SizedBox(width: 8),
           Tooltip(
             message: guideStemOf(song) == null
@@ -500,9 +585,24 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   SizedBox(width: 250, child: _sections(d)),
                   const SizedBox(width: 10),
-                  Expanded(child: _grid(d, idx)),
-                  const SizedBox(width: 10),
-                  SizedBox(width: 230, child: _header(d, song)),
+                  if (lyricsMode)
+                    Expanded(
+                      child: LyricsPanel(
+                        key: ValueKey('lyrics-${song.id}'),
+                        chart: d,
+                        songSeconds: song.seconds,
+                        onApply: (next, n) {
+                          _edit(() => draft = next);
+                          _say(n == 1 ? 'Letra aplicada em 1 seção. Confira e salve.' : 'Letra aplicada em $n seções. Confira e salve.');
+                        },
+                        onClose: () => setState(() => lyricsMode = false),
+                      ),
+                    )
+                  else ...[
+                    Expanded(child: _grid(d, idx)),
+                    const SizedBox(width: 10),
+                    SizedBox(width: 230, child: _header(d, song)),
+                  ],
                 ]),
         ),
       ]),
@@ -525,9 +625,13 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     return _box(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Text('Estrutura', style: TextStyle(fontSize: 15, color: PvColors.textDim, fontWeight: FontWeight.w700)),
       Expanded(
-        child: ListView(children: [
+        // Coluna, não lista preguiçosa: a seção acompanhada precisa existir para rolar até ela (R32).
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (var i = 0; i < d.sections.length; i++)
-            ListTile(
+            KeyedSubtree(
+              key: i == section ? _selectedSectionKey : null,
+              child: ListTile(
               key: Key('arrange-section-$i'),
               dense: true,
               selected: i == section,
@@ -537,10 +641,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               subtitle: Text(d.sections[i].isReference
                   ? 'repete a primeira'
                   : '${d.definitionOf(d.sections[i]).bars.length} compassos'),
-              onTap: () => setState(() {
-                section = i;
-                selectedBar = null;
-              }),
+              onTap: () => _openSection(d, i),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(
                   key: Key('arrange-up-$i'),
@@ -566,8 +667,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                   icon: const Icon(Icons.arrow_downward, size: 18),
                 ),
               ]),
-            ),
-        ]),
+            )),
+        ])),
       ),
       Wrap(spacing: 6, children: [
         TextButton(
@@ -694,6 +795,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                       transpose: transpose,
                       dayKey: dayKey,
                       onTap: () async {
+                        // A seção desta grade, mesmo que a Estrutura acompanhe a música com o diálogo aberto (R32).
+                        final sec = section;
                         setState(() => selectedBar = flat);
                         final b = def.lines[li].bars[bi];
                         final v = await _ask('Compasso ${bi + 1}', b.slots.map((s) => s.format()).join(' '),
@@ -702,7 +805,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                         final parsed = _parseBar(v, d);
                         if (parsed == null) return;
                         var others = 0;
-                        _edit(() => others = d.setBarChords(section, flat, parsed));
+                        _edit(() => others = d.setBarChords(sec, flat, parsed));
                         if (others > 0) {
                           _say(others == 1
                               ? 'Também mudou na outra "${entry.name}".'

@@ -3,6 +3,14 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.6.0 – 13/12/2026
+- Montagem: novo botão "Letras", no estilo do Holyrics. Escreva ou cole a letra da música inteira num campo grande: `[Verso 1]` abre a seção e cada linha vai para uma linha de compassos dela. O campo já abre com a letra que a música tem, então serve também para corrigir.
+- O app encaixa a letra nos compassos sem mudar nenhum acorde: se a seção tem 8 compassos e a letra tem 4 linhas, ficam 2 compassos por linha. A prévia mostra o que vai mudar em cada seção antes de "Aplicar" e avisa quando alguma seção vai ganhar compassos.
+- Escreva o Refrão uma vez e a letra vai para todos os Refrões. `-` sozinho na linha é uma linha de compassos sem letra, e " / " junta duas linhas cantadas na mesma linha de compassos.
+- Com o painel de letras aberto, a Estrutura continua acompanhando a música enquanto você digita. A letra aparece na aba Lyrics do Palco depois de salvar.
+- Montagem: clicar numa seção da Estrutura leva o cursor da linha do tempo ao começo dela (tocando, a música continua dali).
+- Montagem: com a música tocando, a Estrutura acompanha a seção e o compasso que você está ouvindo. Enquanto você digita (letra, acorde ou nome), ela não troca de seção.
+
 ## 0.5.0 – 13/12/2026
 - Montagem: o botão "Gerar cifras" junta os jeitos de montar a cifra: "Do arquivo", "Colar do site" e o novo "Gerar com IA", que ouve as stems e sugere os acordes da música toda para você conferir e corrigir. Na primeira vez, o app baixa o modelo de IA (cerca de 12 MB) e depois funciona sem internet.
 - Seções de mesmo nome andam juntas: escreva os acordes de um "Refrão" e os outros "Refrão" vazios recebem os mesmos. Trocar um acorde no primeiro Refrão troca nos outros que ainda estavam iguais; quem você editou diferente fica como está. "Copiar para as outras" passa a seção inteira de uma vez (a letra de cada uma fica).
