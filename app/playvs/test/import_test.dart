@@ -1,5 +1,5 @@
 // Spec 0004, R18 e A14: importar pasta com WAV em 44,1 kHz converte para playvs-48k/ e o
-// manifesto aponta para o convertido; na segunda vez reaproveita.
+// manifesto aponta para o convertido; na segunda vez reaproveita. R33 e A31: MP3 também.
 import 'dart:convert';
 import 'dart:io';
 
@@ -120,5 +120,81 @@ void main() {
     expect(r.song, isNotNull);
     expect([for (final s in r.song!.stems) s.id], ['baixo', 'click']);
     expect(r.problems, contains(startsWith('conversão para 48 kHz: ')));
+  });
+
+  // R33 e A31: MP3 vira playvs-48k/<nome>.mp3.wav, o id e o papel saem do nome do original, e um
+  // MP3 com o mesmo nome de um WAV da pasta fica de fora (é o mesmo stem em dois formatos).
+  test('MP3 é convertido para WAV em playvs-48k e entra com o nome do original', () async {
+    final mp3Folder = p.join(dir.path, 'Só MP3');
+    Directory(mp3Folder).createSync();
+    for (final f in ['Click.MP3', 'Teclado.mp3', 'baixo.mp3', 'baixo.wav', 'capa.mp3']) {
+      File(p.join(mp3Folder, f)).writeAsStringSync('dados $f');
+    }
+    Map<String, Object> mp3(String file, int channels, int rate, int frames) => {
+      'file': file,
+      'ok': false,
+      'convertible': true,
+      'channels': channels,
+      'sampleRate': rate,
+      'frames': frames,
+      'error': 'MP3, vira WAV de 48 kHz na importação',
+    };
+    e.folders[mp3Folder] = [
+      mp3('Click.MP3', 1, 48000, 480000),
+      mp3('Teclado.mp3', 2, 44100, 441000),
+      mp3('baixo.mp3', 2, 44100, 441000),
+      {
+        'file': 'baixo.wav',
+        'ok': true,
+        'convertible': false,
+        'channels': 1,
+        'sampleRate': 48000,
+        'frames': 480000,
+        'error': '',
+      },
+      {
+        'file': 'capa.mp3',
+        'ok': false,
+        'convertible': false,
+        'channels': 0,
+        'sampleRate': 0,
+        'frames': 0,
+        'error': 'capa.mp3: MP3 sem áudio (arquivo corrompido?)',
+      },
+    ];
+    e.songs[p.join(mp3Folder, kManifestName)] = FakeSong(480000);
+    final r = await importFolder(e, mp3Folder);
+    expect(r.song, isNotNull, reason: r.problems.join('\n'));
+    expect(e.convertJobs, [
+      (p.join(mp3Folder, 'Click.MP3'), p.join(mp3Folder, kConvertedDir, 'Click.MP3.wav')),
+      (p.join(mp3Folder, 'Teclado.mp3'), p.join(mp3Folder, kConvertedDir, 'Teclado.mp3.wav')),
+    ]);
+    final song = r.song!;
+    expect(
+      [for (final s in song.stems) s.file],
+      ['$kConvertedDir/Click.MP3.wav', '$kConvertedDir/Teclado.mp3.wav', 'baixo.wav'],
+    );
+    expect([for (final s in song.stems) s.id], ['Click', 'Teclado', 'baixo']);
+    expect([for (final s in song.stems) s.role], ['click', 'teclado', 'baixo']);
+    expect(song.stems[0].bus, 0);
+    expect(song.frames, 480000);
+    expect(r.problems, [
+      'baixo.mp3: a pasta já tem baixo.wav com o mesmo nome; fica o WAV',
+      'capa.mp3: capa.mp3: MP3 sem áudio (arquivo corrompido?)',
+    ]);
+
+    // Segunda vez: reaproveita os convertidos.
+    e.convertJobs.clear();
+    expect((await importFolder(e, mp3Folder)).song, isNotNull);
+    expect(e.convertJobs, isEmpty);
+  });
+
+  test('pasta sem WAV nem MP3 diz isso', () async {
+    final empty = p.join(dir.path, 'vazia');
+    Directory(empty).createSync();
+    e.folders[empty] = [];
+    final r = await importFolder(e, empty);
+    expect(r.song, isNull);
+    expect(r.problems, ['nenhum WAV ou MP3 na pasta $empty']);
   });
 }

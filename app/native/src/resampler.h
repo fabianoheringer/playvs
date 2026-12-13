@@ -43,8 +43,12 @@ class Resampler {
   std::string error_;
 };
 
-// Converte um WAV (16, 24 ou 32 float, mono ou estéreo, qualquer taxa de 22,05 a 192 kHz) para um
-// WAV float de 32 bits a 48 kHz. Lê e grava aos pedaços. Grava num .tmp e renomeia no fim; em
+// Arquivo com extensão .mp3 (sem diferença de maiúsculas): vai pelo leitor de MP3 (R33).
+bool isMp3Path(const std::string& utf8Path);
+
+// Converte um WAV (16, 24 ou 32 float, mono ou estéreo, qualquer taxa de 22,05 a 192 kHz) ou um MP3
+// (R33; mono ou estéreo, de 22,05 a 48 kHz; em 48 kHz só decodifica) para um WAV float de 32 bits
+// a 48 kHz. Lê e grava aos pedaços. Grava num .tmp e renomeia no fim; em
 // erro apaga o .tmp e não toca no destino. `cancel` (pode ser nulo) interrompe.
 pv_result convertFile(const std::string& srcUtf8, const std::string& dstUtf8, std::string* error,
                       const std::atomic<bool>* cancel = nullptr);
