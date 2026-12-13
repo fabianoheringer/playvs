@@ -325,3 +325,45 @@ TEST(Playlist, A16_DiscoParadoGeraUnderrunEARecuperacao) {
   }
   EXPECT_TRUE(found);
 }
+
+// spec 0004, A15 (R20): set_playlist_at começa a primeira música no quadro pedido, amostra por
+// amostra igual ao arquivo, com stems mais curtos que a posição em silêncio, e a seguinte começa
+// do zero. Posição fora da música é recusada.
+TEST(Playlist, A15_SetPlaylistAtComecaNoQuadroPedido) {
+  TempDir dir;
+  constexpr int64_t kLen1 = 9 * kSec + 31;
+  constexpr int64_t kLen2 = 2 * kSec + 7;
+  constexpr int64_t kStart = 5 * kSec + 123;  // depois do fim do stem curto
+  const std::string m1 = writeSong(dir.path(), "musica-1",
+                                   {markerStem(1, kLen1), StemDef{"curto", "pad", 1, 4 * kSec, [](int64_t, int) { return int16_t{9000}; }}});
+  const std::string m2 = writeSong(dir.path(), "musica-2", {markerStem(2, kLen2)});
+
+  for (uint32_t block : {64u, 256u}) {
+    Engine eng(block);
+    const char* paths[] = {m1.c_str(), m2.c_str()};
+    ASSERT_EQ(pv_engine_set_playlist_at(eng.e, paths, 2, 0, kStart), PV_OK);
+    render(eng.e, block);  // parado: o callback adota a lista e publica a posição
+    EXPECT_EQ(stats(eng.e).song_position_sample, kStart);
+    const auto at = static_cast<int64_t>(block);
+    ASSERT_EQ(pv_engine_play(eng.e, at), PV_OK);
+    const Output o = render(eng.e, static_cast<uint32_t>(kLen1 - kStart + kLen2 + 300));
+    for (int64_t k = 0; k < kLen1 - kStart; ++k)
+      ASSERT_EQ(o.band[static_cast<size_t>(k)], markerFloat(1, kStart + k)) << "música 1, amostra " << kStart + k;
+    for (int64_t k = 0; k < kLen2; ++k)
+      ASSERT_EQ(o.band[static_cast<size_t>(kLen1 - kStart + k)], markerFloat(2, k)) << "música 2, amostra " << k;
+    const auto evs = drainEvents(eng.e);
+    EXPECT_EQ(countEvents(evs, PV_EV_DISK_UNDERRUN), 0);
+    EXPECT_EQ(countEvents(evs, PV_EV_SONG_ENDED), 2);
+  }
+
+  Engine eng(256);
+  const char* one[] = {m1.c_str()};
+  EXPECT_EQ(pv_engine_set_playlist_at(eng.e, one, 1, 0, -1), PV_ERR_INVALID_ARG);
+  EXPECT_EQ(pv_engine_set_playlist_at(eng.e, one, 1, 0, kLen1), PV_ERR_INVALID_ARG);
+  EXPECT_EQ(pv_engine_set_playlist_at(eng.e, one, 1, 0, kLen1 - 1), PV_OK);
+  // Tocando: recusa, como set_playlist.
+  ASSERT_EQ(pv_engine_set_playlist_at(eng.e, one, 1, 0, 0), PV_OK);
+  ASSERT_EQ(pv_engine_play(eng.e, 0), PV_OK);
+  render(eng.e, 512);
+  EXPECT_EQ(pv_engine_set_playlist_at(eng.e, one, 1, 0, kSec), PV_ERR_STATE);
+}

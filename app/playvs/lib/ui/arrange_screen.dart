@@ -1,5 +1,6 @@
 // Tela Montagem da música (spec 0003, tela 5; spec 0004): carregar a cifra por arquivo, ver e
-// editar as seções, os acordes por compasso e a letra; salvar na pasta da música.
+// editar as seções, os acordes por compasso e a letra; salvar na pasta da música. O player de cima
+// toca a música, vai para qualquer ponto e marca seções no compasso ouvido (R20, R21).
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -9,6 +10,10 @@ import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import 'theme.dart';
+import 'widgets/arrange_player.dart';
+
+/// Nomes oferecidos ao marcar uma seção pelo player.
+const kSectionNames = ['Intro', 'Verso', 'Pré-refrão', 'Refrão', 'Ponte', 'Solo', 'Instrumental', 'Final'];
 
 class ArrangeScreen extends StatefulWidget {
   const ArrangeScreen({super.key, required this.c});
@@ -24,6 +29,9 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   int section = 0;
   String? message;
   bool messageIsError = false;
+
+  /// Nome da próxima seção marcada pelo player.
+  String markName = 'Verso';
 
   ShowController get c => widget.c;
 
@@ -103,6 +111,67 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     );
   }
 
+  /// Cifra nova com o que foi detectado nos WAVs (BPM, tom, compasso, início), sem seções.
+  ChordChart _fromAnalysis(Song song) {
+    final a = song.analysis;
+    return ChordChart(
+      bpm: a?.bpm ?? 120,
+      key: a?.key,
+      beatsPerBar: a?.beatsPerBar ?? 4,
+      startSeconds: a?.startSeconds ?? 0,
+    );
+  }
+
+  /// "Marcar seção aqui": a seção começa no compasso mais perto do instante ouvido.
+  void _mark(Song song, double seconds) {
+    final d = draft ?? _fromAnalysis(song);
+    final bar = d.barNearest(seconds);
+    try {
+      final i = d.startSectionAt(bar, markName);
+      _edit(() {
+        draft = d;
+        section = i;
+      });
+      _say('"$markName" começa no compasso ${bar + 1}, em ${formatPrecise(d.barStartSeconds(bar))} '
+          '(ouvido em ${formatPrecise(seconds)}).');
+      // Sugere o nome seguinte da lista para a próxima marcação.
+      final k = kSectionNames.indexOf(markName);
+      if (k >= 0 && k + 1 < kSectionNames.length) setState(() => markName = kSectionNames[k + 1]);
+    } on ChordChartError catch (e) {
+      _say('Não marquei: ${e.message}', error: true);
+    }
+  }
+
+  void _setStart(Song song, double seconds) {
+    final d = draft ?? _fromAnalysis(song);
+    _edit(() {
+      draft = d;
+      d.startSeconds = (seconds * 1000).round() / 1000;
+    });
+    _say('O 1º compasso começa em ${formatPrecise(d.startSeconds)}.');
+  }
+
+  void _useDetected(Song song) {
+    final a = song.analysis;
+    final d = draft;
+    if (a == null || d == null) return;
+    _edit(() {
+      if (a.bpm != null) d.bpm = a.bpm!;
+      if (a.key != null) d.key = a.key;
+      if (a.beatsPerBar != null) d.beatsPerBar = a.beatsPerBar!;
+      if (a.startSeconds != null) d.startSeconds = (a.startSeconds! * 1000).round() / 1000;
+    });
+    _say('BPM, tom, compasso e início trocados pelo detectado.');
+  }
+
+  Future<void> _playFromSection(ChordChart d, int entry) async {
+    await c.seekCurrent(d.barStartSeconds(d.barOfEntry(entry)).clamp(0, double.infinity).toDouble());
+    if (!c.isPlaying) await c.play();
+  }
+
+  /// Cópia solta (sem "%"): mudar o compasso de origem depois não muda a cópia.
+  static Bar _copyBar(Bar b) => b.copy()..repeatPrevious = false;
+
   /// Interpreta o texto de um compasso ("Em C", "C:3 D:1", "-") com o compasso da cifra.
   Bar? _parseBar(String text, ChordChart d) {
     try {
@@ -159,23 +228,48 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                 style: TextStyle(color: messageIsError ? PvColors.error : PvColors.accent)),
           ),
         const SizedBox(height: 8),
+        ArrangePlayer(
+          c: c,
+          chart: d,
+          onMark: (t) => _mark(song, t),
+          onSetStart: (t) => _setStart(song, t),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              const Text('Próxima seção marcada:  ', style: TextStyle(color: PvColors.textDim)),
+              for (final n in kSectionNames)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: ChoiceChip(
+                    key: Key('arrange-mark-name-$n'),
+                    label: Text(n),
+                    selected: markName == n,
+                    onSelected: (_) => setState(() => markName = n),
+                  ),
+                ),
+            ]),
+          ),
+        ),
         Expanded(
           child: d == null
               ? Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Text('Esta música não tem cifra.', style: TextStyle(fontSize: 20)),
                     const SizedBox(height: 8),
-                    const Text('Carregue um arquivo .cifra.txt ou comece uma em branco.',
+                    const Text(
+                        'Carregue um arquivo .cifra.txt, comece uma em branco ou toque a música e marque as seções.',
                         style: TextStyle(color: PvColors.textDim)),
                     const SizedBox(height: 12),
                     FilledButton(
                       key: const Key('arrange-new'),
                       onPressed: () => _edit(() {
-                        draft = ChordChart(bpm: 120, sections: [
-                          Section('Intro', lines: [
+                        draft = _fromAnalysis(song)
+                          ..sections.add(Section('Intro', lines: [
                             ChordLine([for (var i = 0; i < 4; i++) Bar([ChordSlot(null)])])
-                          ]),
-                        ]);
+                          ]));
                       }),
                       child: const Text('Começar cifra em branco'),
                     ),
@@ -186,7 +280,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                   const SizedBox(width: 10),
                   Expanded(child: _grid(d, idx)),
                   const SizedBox(width: 10),
-                  SizedBox(width: 230, child: _header(d)),
+                  SizedBox(width: 230, child: _header(d, song)),
                 ]),
         ),
       ]),
@@ -310,6 +404,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           Text('mostrando no tom do dia ($dayKey); grava no tom original',
               style: const TextStyle(color: PvColors.textDim)),
         const Spacer(),
+        TextButton.icon(
+          key: const Key('arrange-play-section'),
+          onPressed: c.isOpen ? () => _playFromSection(d, section) : null,
+          icon: const Icon(Icons.play_arrow, size: 18),
+          label: const Text('Tocar desta seção'),
+        ),
         if (entry.isReference)
           TextButton(
             onPressed: () => _edit(() {
@@ -350,6 +450,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                 onPressed: () => _edit(() => def.lines[li].bars.add(Bar([ChordSlot(null)]))),
                 icon: const Icon(Icons.add_box_outlined),
               ),
+              IconButton(
+                key: Key('arrange-repeat-bar-$li'),
+                tooltip: 'Mais um compasso com os acordes do anterior',
+                onPressed: () => _edit(() => def.lines[li].bars.add(_copyBar(def.lines[li].bars.last))),
+                icon: const Icon(Icons.repeat),
+              ),
               if (def.lines[li].bars.length > 1)
                 IconButton(
                   tooltip: 'Tirar o último compasso',
@@ -368,20 +474,31 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               ),
             ),
           ],
-          TextButton.icon(
-            onPressed: () => _edit(() {
-              if (entry.isReference) return;
-              def.lines.add(ChordLine([for (var i = 0; i < 4; i++) Bar([ChordSlot(null)])]));
-            }),
-            icon: const Icon(Icons.playlist_add),
-            label: const Text('Nova linha de compassos'),
-          ),
+          Wrap(spacing: 8, children: [
+            TextButton.icon(
+              key: const Key('arrange-new-line'),
+              onPressed: () => _edit(() {
+                if (entry.isReference) return;
+                def.lines.add(ChordLine([for (var i = 0; i < 4; i++) Bar([ChordSlot(null)])]));
+              }),
+              icon: const Icon(Icons.playlist_add),
+              label: const Text('Nova linha de compassos'),
+            ),
+            TextButton.icon(
+              key: const Key('arrange-new-line-repeat'),
+              onPressed: def.lines.isEmpty || entry.isReference
+                  ? null
+                  : () => _edit(() => def.lines.add(ChordLine([for (final b in def.lines.last.bars) _copyBar(b)]))),
+              icon: const Icon(Icons.repeat),
+              label: const Text('Nova linha repetindo os acordes da anterior'),
+            ),
+          ]),
         ]),
       ),
     ]));
   }
 
-  Widget _header(ChordChart d) {
+  Widget _header(ChordChart d, Song song) {
     Widget row(String label, String value, Future<void> Function() onEdit) => ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
@@ -423,10 +540,59 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
         if (v != null && v >= 0) _edit(() => d.startSeconds = v);
       }),
       const Divider(),
+      _detected(d, song),
+      const Divider(),
       Text('${t.sections.length} seções tocadas, ${(t.totalBeats / d.beatsPerBar).round()} compassos, '
           '${(t.totalBeats * d.secondsPerBeat / 60).toStringAsFixed(1)} min',
           style: const TextStyle(color: PvColors.textDim)),
     ]));
+  }
+}
+
+extension on _ArrangeScreenState {
+  Widget _detected(ChordChart d, Song song) {
+    final a = song.analysis;
+    final busy = c.analyzingSongId == song.id;
+    final parts = <String>[
+      if (a?.bpm != null) '${formatBpm(a!.bpm!)} BPM${a.tempoVaries ? ' (varia)' : ''}${a.bpmSource == 'nome' ? ' (pelo nome)' : ''}',
+      if (a?.key != null) 'tom ${a!.key}${a.keySource == 'nome' ? ' (pelo nome)' : ''}',
+      if (a?.beatsPerBar != null) '${a!.beatsPerBar}/4',
+      if (a?.startSeconds != null) 'início ${formatPrecise(a!.startSeconds!)}',
+    ];
+    final differs = a != null &&
+        ((a.bpm != null && a.bpm != d.bpm) ||
+            (a.key != null && a.key != d.key) ||
+            (a.beatsPerBar != null && a.beatsPerBar != d.beatsPerBar) ||
+            (a.startSeconds != null && ((a.startSeconds! * 1000).round() / 1000) != d.startSeconds));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Detectado nos WAVs', style: TextStyle(color: PvColors.textDim)),
+      Text(
+        busy
+            ? 'detectando...'
+            : a == null
+                ? 'ainda não detectado'
+                : parts.isEmpty
+                    ? (a.note ?? 'nada detectado')
+                    : parts.join(' · '),
+        key: const Key('arrange-detected'),
+        style: const TextStyle(fontSize: 15),
+      ),
+      if (a?.note != null && parts.isNotEmpty)
+        Text(a!.note!, style: const TextStyle(color: PvColors.textDim, fontSize: 12)),
+      Wrap(spacing: 4, children: [
+        if (differs)
+          TextButton(
+            key: const Key('arrange-use-detected'),
+            onPressed: () => _useDetected(song),
+            child: const Text('Usar o detectado'),
+          ),
+        TextButton(
+          key: const Key('arrange-detect'),
+          onPressed: busy || c.isPlaying ? null : () => c.analyzeSong(song),
+          child: const Text('Detectar de novo'),
+        ),
+      ]),
+    ]);
   }
 }
 

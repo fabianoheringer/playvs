@@ -506,9 +506,11 @@ char* pvb_close(void) {
   return dup(onClientThread([] { return closeOnClient(); }));
 }
 
-char* pvb_set_playlist(const char* manifest_paths) {
+char* pvb_set_playlist(const char* manifest_paths) { return pvb_set_playlist_at(manifest_paths, 0); }
+
+char* pvb_set_playlist_at(const char* manifest_paths, int64_t start_sample) {
   const std::string joined = manifest_paths != nullptr ? manifest_paths : "";
-  return dup(onClientThread([joined]() -> std::string {
+  return dup(onClientThread([joined, start_sample]() -> std::string {
     State& s = st();
     if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
     std::vector<std::string> paths;
@@ -523,7 +525,8 @@ char* pvb_set_playlist(const char* manifest_paths) {
     for (const auto& p : paths) ptrs.push_back(p.c_str());
     clearLastError();
     onClient();
-    const pv_result r = pv_engine_set_playlist(s.engine, ptrs.data(), static_cast<uint32_t>(ptrs.size()), 0);
+    const pv_result r =
+        pv_engine_set_playlist_at(s.engine, ptrs.data(), static_cast<uint32_t>(ptrs.size()), 0, start_sample);
     if (r != PV_OK) {
       const std::string why = lastErrorDetail();
       return errJson(r, why.empty() ? pv_result_name(r) : why);

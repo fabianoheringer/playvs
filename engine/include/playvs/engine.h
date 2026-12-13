@@ -108,6 +108,12 @@ pv_result pv_engine_open_device(pv_engine* engine);
 pv_result pv_engine_close_device(pv_engine* engine);
 pv_result pv_engine_set_playlist(pv_engine* engine, const char* const* manifest_paths,
                                  uint32_t count, int32_t repeat);
+/* Igual a set_playlist, mas a primeira música começa em start_sample (quadro da música, 48 kHz),
+ * já com os buffers cheios a partir dali; as outras começam do zero. Só com o transporte parado.
+ * start_sample negativo ou >= duração da primeira música: PV_ERR_INVALID_ARG. Usado pela
+ * Montagem para tocar a partir de qualquer ponto (spec 0004, R20). */
+pv_result pv_engine_set_playlist_at(pv_engine* engine, const char* const* manifest_paths,
+                                    uint32_t count, int32_t repeat, int64_t start_sample);
 
 pv_result pv_engine_set_output_profile(pv_engine* engine, const pv_output_profile* profile);
 pv_result pv_engine_play(pv_engine* engine, int64_t at_sample);

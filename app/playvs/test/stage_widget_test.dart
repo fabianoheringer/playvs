@@ -77,20 +77,23 @@ void main() {
     await settle(tester, r);
     expect(r.c.selected, 0);
 
-    // Espaço toca; tocando, espaço curto não para e segurado 1 s para.
+    // Espaço toca; tocando, espaço pausa na hora; de novo, continua de onde parou (sem remontar).
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await settle(tester, r);
     expect(r.c.isPlaying, isTrue);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
-    await tester.pump(const Duration(seconds: 1));
-    expect(r.engine.calls, isNot(contains('stop')));
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-    await tester.pump(const Duration(milliseconds: 1100));
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+    r.engine.advance(48000 * 7);
+    r.engine.calls.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await settle(tester, r);
-    expect(r.engine.calls, contains('stop'));
+    expect(r.engine.calls, ['stop']);
+    expect(r.c.isPlaying, isFalse);
+    expect(r.c.positionSeconds(), closeTo(7, 0.01));
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(tester, r);
+    expect(r.engine.calls, ['stop', 'play']);
+    expect(r.c.isPlaying, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(tester, r);
     expect(r.c.isPlaying, isFalse);
 
     // Tocando, → passa para a próxima com corte (a próxima não está no trecho do motor).
@@ -125,6 +128,37 @@ void main() {
     expect(find.textContaining('reabra em Saídas'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('A3: espaço toca e pausa mesmo com um botão focado, e não age digitando num campo', (tester) async {
+    final r = makeRig();
+    addTearDown(r.dispose);
+    await tester.runAsync(() => r.c.openDevice());
+    await pumpApp(tester, r);
+    // Clicar numa aba deixa o botão dela focado: o espaço não pode "apertar" a aba de novo.
+    await tester.tap(find.byKey(const Key('tab-Mixer')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tab-Montagem')));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(tester, r);
+    expect(r.c.isPlaying, isTrue);
+    expect(find.byKey(const Key('arrange-play')), findsOneWidget, reason: 'continua na Montagem');
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(tester, r);
+    expect(r.c.isPlaying, isFalse);
+
+    // Num campo de texto, o espaço é do campo.
+    await tester.tap(find.byKey(const Key('arrange-new')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('arrange-lyric-0')));
+    await tester.pump();
+    r.engine.calls.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle(tester, r);
+    expect(r.engine.calls, isEmpty);
+    expect(r.c.isPlaying, isFalse);
   });
 
   testWidgets('Palco cabe em 1366×768 e 1180×820; tocar tem pelo menos 200×80', (tester) async {

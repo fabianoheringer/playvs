@@ -81,6 +81,8 @@ struct Playlist {
   bool repeat = false;
   uint32_t readAheadFrames = 0;
   uint32_t maxStems = 0;
+  // Onde a primeira música começa (set_playlist_at). Escrito antes de publicar a lista.
+  int64_t startFrame = 0;
   std::vector<SongInfo> songs;
   std::array<SongSlot, 2> slots;
   std::atomic<int32_t> currentSlot{0};      // do callback
@@ -102,9 +104,11 @@ struct Playlist {
 };
 
 // Linha do cliente: lê os manifestos, confere os WAVs, aloca e zera tudo, e carrega a primeira
-// música no lugar 0 (pronta para tocar). Em erro, *error diz o motivo e o arquivo.
+// música no lugar 0 a partir de startFrame (pronta para tocar). Em erro, *error diz o motivo e o
+// arquivo. startFrame fora da primeira música (negativo ou >= duração) é PV_ERR_INVALID_ARG.
 pv_result buildPlaylist(const char* const* manifestPaths, uint32_t count, bool repeat, uint32_t readAheadFrames,
-                        uint64_t generation, std::unique_ptr<Playlist>& out, std::string* error);
+                        uint64_t generation, std::unique_ptr<Playlist>& out, std::string* error,
+                        int64_t startFrame = 0);
 
 // Um passo da linha de disco: completa os buffers abaixo de 75% (atual antes da próxima) e
 // carrega a próxima quando for a hora. clockNow só serve para marcar readyClock.

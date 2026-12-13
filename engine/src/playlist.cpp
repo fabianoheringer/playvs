@@ -26,23 +26,27 @@ void pushDiskError(Playlist& p, int64_t clock, const std::string& what) {
 SlotState stateOf(const SongSlot& s) { return static_cast<SlotState>(s.state.load(std::memory_order_acquire)); }
 void setState(SongSlot& s, SlotState st) { s.state.store(static_cast<int32_t>(st), std::memory_order_release); }
 
-// Põe a música `song` num lugar livre e abre os leitores. Só a linha de disco (ou o cliente,
-// antes de publicar a lista).
-void assignSlot(Playlist& p, SongSlot& slot, int32_t song, int64_t clock) {
+// Põe a música `song` num lugar livre e abre os leitores a partir de `start` (0, salvo a primeira
+// música de set_playlist_at). Só a linha de disco (ou o cliente, antes de publicar a lista).
+void assignSlot(Playlist& p, SongSlot& slot, int32_t song, int64_t clock, int64_t start = 0) {
   const SongInfo& info = p.songs[static_cast<std::size_t>(song)];
   slot.song = song;
   slot.stemCount = static_cast<uint32_t>(info.stems.size());
   slot.frames = info.frames;
-  slot.playPosition.store(0, std::memory_order_relaxed);
+  slot.playPosition.store(start, std::memory_order_relaxed);
   for (uint32_t i = 0; i < slot.stemCount; ++i) {
     StemStream& st = slot.stems[i];
     const StemInfo& si = info.stems[i];
-    st.ring.reset(0);
+    st.ring.reset(start);
     st.gain = si.gain;
     st.bus = si.bus;
     st.failed = false;
     if (st.reader.open(si.path.c_str()) != PV_OK || st.reader.info().channels != si.channels) {
       // O arquivo mudou depois de set_playlist: o stem sai em silêncio e a música segue.
+      st.failed = true;
+      pushDiskError(p, clock, si.id + ": " + st.reader.error());
+    } else if (start > 0 && st.reader.seek(std::min<int64_t>(start, st.reader.info().frames)) != PV_OK) {
+      // Stem mais curto que a posição: fica no fim dele e sai em silêncio, como no fim normal.
       st.failed = true;
       pushDiskError(p, clock, si.id + ": " + st.reader.error());
     }
@@ -112,8 +116,10 @@ void fillAndMaybeReady(Playlist& p, SongSlot& slot, int64_t clock) {
 }  // namespace
 
 pv_result buildPlaylist(const char* const* manifestPaths, uint32_t count, bool repeat, uint32_t readAheadFrames,
-                        uint64_t generation, std::unique_ptr<Playlist>& out, std::string* error) {
+                        uint64_t generation, std::unique_ptr<Playlist>& out, std::string* error,
+                        int64_t startFrame) {
   if (manifestPaths == nullptr || count == 0 || readAheadFrames == 0) return setError(error, PV_ERR_INVALID_ARG, "lista vazia");
+  if (startFrame < 0) return setError(error, PV_ERR_INVALID_ARG, "posição inicial negativa");
   auto p = std::make_unique<Playlist>();
   p->generation = generation;
   p->repeat = repeat;
@@ -155,8 +161,13 @@ pv_result buildPlaylist(const char* const* manifestPaths, uint32_t count, bool r
   p->readyClock = std::make_unique<std::atomic<int64_t>[]>(p->songs.size());
   for (std::size_t i = 0; i < p->songs.size(); ++i) p->readyClock[i].store(-1, std::memory_order_relaxed);
 
+  if (startFrame >= p->songs[0].frames) {
+    return setError(error, PV_ERR_INVALID_ARG, "posição inicial depois do fim da primeira música");
+  }
+  p->startFrame = startFrame;
+
   // A primeira música já sai pronta: play não espera o disco.
-  assignSlot(*p, p->slots[0], 0, -1);
+  assignSlot(*p, p->slots[0], 0, -1, startFrame);
   fillSlot(*p, p->slots[0], -1);
   setState(p->slots[0], SlotState::Ready);
   out = std::move(p);

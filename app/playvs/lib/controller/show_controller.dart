@@ -2,18 +2,25 @@
 // A tela só chama este controlador; ele fala com o motor pela interface Engine.
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
+
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../engine/engine.dart';
 import '../model/app_data.dart';
+import '../model/audio_analysis.dart';
 import '../model/chord_chart.dart';
 import '../model/importer.dart';
 import '../model/mix.dart';
 import '../model/store.dart';
 
 enum AlertLevel { info, warning, error }
+
+/// "72" ou "128.5".
+String formatBpm(double bpm) => bpm.toStringAsFixed(bpm % 1 == 0 ? 0 : (bpm * 10 % 1 == 0 ? 1 : 2));
 
 class StatusAlert {
   StatusAlert(this.level, this.text) : at = DateTime.now();
@@ -22,6 +29,9 @@ class StatusAlert {
   final DateTime at;
 }
 
+/// Analisa os WAVs de uma música (BPM, tom...). Nulo = cancelada (a música começou a tocar).
+typedef SongAnalyzer = Future<SongAnalysis?> Function(AnalysisRequest request);
+
 class ShowController extends ChangeNotifier {
   ShowController({
     required this.engine,
@@ -29,7 +39,10 @@ class ShowController extends ChangeNotifier {
     required this.data,
     this.pollPeriod = const Duration(milliseconds: 250),
     bool autoPoll = true,
-  }) {
+    bool? autoAnalyze,
+    SongAnalyzer? analyzer,
+  }) : autoAnalyze = autoAnalyze ?? autoPoll {
+    _analyzer = analyzer ?? _isolateAnalyzer;
     if (store.warning != null) alert = StatusAlert(AlertLevel.warning, store.warning!);
     if (engine.isDemo) {
       alert = StatusAlert(
@@ -111,6 +124,17 @@ class ShowController extends ChangeNotifier {
   double positionSeconds([DateTime? now]) {
     if (!status.open || !loaded) return 0;
     var s = status.songPositionSample / rate;
+    // Logo depois de mudar a posição, o motor ainda pode mostrar a antiga por alguns blocos.
+    final seek = _seekFrame;
+    if (seek != null) {
+      final pos = status.songPositionSample;
+      final fresh = pos >= seek && pos < seek + 2 * rate;
+      if (fresh || DateTime.now().difference(_seekAt).inMilliseconds > 1500) {
+        _seekFrame = null;
+      } else {
+        s = seek / rate;
+      }
+    }
     if (status.transport == Transport.playing) {
       final dt = (now ?? DateTime.now()).difference(statusAt).inMicroseconds / 1e6;
       s += dt.clamp(0, 0.5);
@@ -118,6 +142,14 @@ class ShowController extends ChangeNotifier {
     final song = currentSong;
     if (song != null && song.frames > 0) s = s.clamp(0, song.seconds);
     return s;
+  }
+
+  /// O que está saindo na caixa agora: a posição menos a latência de saída do driver. É este
+  /// instante que a Montagem marca, para a seção cair onde a pessoa ouviu.
+  double heardSeconds([DateTime? now]) {
+    final s = positionSeconds(now);
+    if (!isPlaying) return s;
+    return math.max(0, s - status.outputLatencyFrames / rate);
   }
 
   // ------------------------------------------------------------ leitura do motor
@@ -157,6 +189,7 @@ class ShowController extends ChangeNotifier {
     if (status.stale && !before.stale) {
       alert = StatusAlert(AlertLevel.error, 'O motor não responde (driver travado?): o estado na tela está parado');
     }
+    if (autoAnalyze) _maybeAnalyze();
     notifyListeners();
   }
 
@@ -285,6 +318,7 @@ class ShowController extends ChangeNotifier {
   /// Fecha a interface e a ponte (fim do app).
   Future<void> shutdown() async {
     _timer?.cancel();
+    _cancelAnalysis();
     if (_saveTimer?.isActive ?? false) {
       _saveTimer!.cancel();
       save();
@@ -325,7 +359,7 @@ class ShowController extends ChangeNotifier {
     return _load(i);
   }
 
-  Future<bool> _load(int i) async {
+  Future<bool> _load(int i, {int startFrame = 0}) async {
     loaded = false;
     if (!status.open || entries.isEmpty || i < 0 || i >= entries.length) {
       notifyListeners();
@@ -347,7 +381,7 @@ class ShowController extends ChangeNotifier {
       }
       paths.add(song.manifestPath);
     }
-    final r = await engine.setPlaylist(paths);
+    final r = await engine.setPlaylist(paths, startFrame: startFrame);
     if (!r.ok) {
       final bad = songAt(i);
       bad?.error = r.error;
@@ -374,6 +408,7 @@ class ShowController extends ChangeNotifier {
     }
     if (isPlaying) return;
     if (!loaded && !await _load(selected)) return;
+    _cancelAnalysis(); // o disco é do motor enquanto toca
     final r = await engine.play();
     if (!r.ok) alert = StatusAlert(AlertLevel.error, 'Não tocou: ${r.error}');
     poll();
@@ -384,6 +419,60 @@ class ShowController extends ChangeNotifier {
     final r = await engine.stop();
     if (!r.ok) alert = StatusAlert(AlertLevel.error, 'Não parou: ${r.error}');
     poll();
+  }
+
+  /// Barra de espaço (spec 0004, R10): tocando, pausa na hora (a posição fica guardada); parado,
+  /// toca dali.
+  Future<void> togglePlayPause() => isPlaying ? stop() : play();
+
+  double? _pendingSeek;
+  bool _seeking = false;
+  int? _seekFrame;
+  DateTime _seekAt = DateTime.now();
+
+  /// Leva a música atual para [seconds] (Montagem, R20). Tocando, para, remonta a lista na posição
+  /// e volta a tocar; parado, só posiciona. Pedidos seguidos (arrastar a barra) viram o último.
+  Future<void> seekCurrent(double seconds) async {
+    _pendingSeek = seconds;
+    if (_seeking) return;
+    _seeking = true;
+    try {
+      while (_pendingSeek != null) {
+        final target = _pendingSeek!;
+        _pendingSeek = null;
+        await _seekOnce(target);
+      }
+    } finally {
+      _seeking = false;
+    }
+  }
+
+  Future<void> _seekOnce(double seconds) async {
+    if (!status.open) {
+      alert = StatusAlert(AlertLevel.warning, 'Abra a interface em Saídas para tocar');
+      notifyListeners();
+      return;
+    }
+    final i = currentIndex;
+    final song = songAt(i);
+    if (song == null) return;
+    final last = song.frames > 0 ? song.frames - 1 : 0;
+    final frame = (seconds * rate).round().clamp(0, last);
+    final wasPlaying = isPlaying;
+    if (wasPlaying) {
+      final r = await engine.stop();
+      if (!r.ok || !await _waitStopped()) {
+        alert = StatusAlert(AlertLevel.error, 'Não consegui parar para mudar a posição${r.ok ? '' : ': ${r.error}'}');
+        poll();
+        return;
+      }
+    }
+    selected = i;
+    if (!await _load(i, startFrame: frame)) return;
+    _seekFrame = frame;
+    _seekAt = DateTime.now();
+    if (wasPlaying) await play();
+    notifyListeners();
   }
 
   /// Um comando de navegação por vez: duas batidas rápidas no pedal não pulam duas músicas
@@ -700,14 +789,88 @@ class ShowController extends ChangeNotifier {
   /// Transposição do dia em semitons para a música [i].
   int transposeOf(int i) => i >= 0 && i < entries.length ? entries[i].transpose : 0;
 
-  /// Tom do dia para mostrar (tom da cifra transposto), ou nulo.
+  /// Tom original: o da cifra, ou o detectado nos WAVs (R19).
+  String? keyOf(Song song) => chartFor(song)?.key ?? song.analysis?.key;
+
+  /// BPM: o da cifra, ou o detectado no click (R19).
+  double? bpmOf(Song song) => chartFor(song)?.bpm ?? song.analysis?.bpm;
+
+  /// Tom do dia para mostrar (tom original transposto), ou nulo.
   String? dayKey(int i) {
     final song = songAt(i);
     if (song == null) return null;
-    final chart = chartFor(song);
-    if (chart?.key == null) return null;
-    return transposeKey(chart!.key!, transposeOf(i));
+    final key = keyOf(song);
+    if (key == null) return null;
+    return transposeKey(key, transposeOf(i));
   }
+
+  // ------------------------------------------------------------ BPM e tom pelos WAVs (R19)
+
+  final bool autoAnalyze;
+  late final SongAnalyzer _analyzer;
+  bool _analyzing = false;
+  Isolate? _analysisIsolate;
+
+  /// Música sendo analisada agora (para a tela dizer "detectando").
+  String? analyzingSongId;
+
+  void _maybeAnalyze() {
+    if (_analyzing || isPlaying || importStatus != null) return;
+    for (final s in data.songs.values) {
+      final a = s.analysis;
+      if (a == null || a.version < kAnalysisVersion) {
+        analyzeSong(s);
+        return;
+      }
+    }
+  }
+
+  /// Detecta BPM, início, compasso e tom da música e guarda no app.json. Nunca com a música
+  /// tocando: se ela começar, a análise é cancelada e volta depois.
+  Future<SongAnalysis?> analyzeSong(Song song) async {
+    if (_analyzing) return null;
+    if (isPlaying) {
+      alert = StatusAlert(AlertLevel.warning, 'Pare a música para detectar BPM e tom');
+      notifyListeners();
+      return null;
+    }
+    _analyzing = true;
+    analyzingSongId = song.id;
+    notifyListeners();
+    try {
+      final a = await _analyzer(AnalysisRequest.forSong(song));
+      if (a == null) return null;
+      song.analysis = a;
+      save();
+      return a;
+    } catch (e) {
+      // Guarda o motivo para não tentar de novo a cada abertura; "Detectar de novo" refaz.
+      song.analysis = SongAnalysis(note: 'não consegui analisar: $e');
+      save();
+      return song.analysis;
+    } finally {
+      _analyzing = false;
+      analyzingSongId = null;
+      notifyListeners();
+    }
+  }
+
+  Future<SongAnalysis?> _isolateAnalyzer(AnalysisRequest req) async {
+    final port = ReceivePort();
+    try {
+      _analysisIsolate = await Isolate.spawn(analysisIsolateMain, [port.sendPort, req.toList()],
+          onExit: port.sendPort, onError: port.sendPort);
+      final msg = await port.first;
+      if (msg is Map) return SongAnalysis.fromJson(msg.cast<String, dynamic>());
+      if (msg == null) return null; // cancelada
+      throw StateError(msg is List ? '${msg.first}' : '$msg');
+    } finally {
+      port.close();
+      _analysisIsolate = null;
+    }
+  }
+
+  void _cancelAnalysis() => _analysisIsolate?.kill(priority: Isolate.immediate);
 
   // ------------------------------------------------------------ gerador de músicas de teste
 
@@ -758,6 +921,7 @@ class ShowController extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     _genTimer?.cancel();
+    _cancelAnalysis();
     if (_saveTimer?.isActive ?? false) {
       _saveTimer!.cancel();
       save();

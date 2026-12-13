@@ -91,8 +91,8 @@ void _worker(List<Object> init) {
         case 'set_playlist':
           return _take(
               lib,
-              lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>(
-                  'pvb_set_playlist')(s(0)));
+              lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>, Int64), Pointer<Utf8> Function(Pointer<Utf8>, int)>(
+                  'pvb_set_playlist_at')(s(0), a[1] as int));
         case 'set_output_profile':
           return _take(
               lib,
@@ -260,7 +260,8 @@ class FfiEngine implements Engine {
   @override
   Future<EngineResult> close() => _call('close');
   @override
-  Future<EngineResult> setPlaylist(List<String> manifestPaths) => _call('set_playlist', [manifestPaths.join('\n')]);
+  Future<EngineResult> setPlaylist(List<String> manifestPaths, {int startFrame = 0}) =>
+      _call('set_playlist', [manifestPaths.join('\n'), startFrame]);
   @override
   Future<EngineResult> setOutputProfile(String name, int clickChannel, int bandChannel, double clickDb, double bandDb) =>
       _call('set_output_profile', [name, clickChannel, bandChannel, clickDb, bandDb]);

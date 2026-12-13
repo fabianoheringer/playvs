@@ -171,6 +171,102 @@ class ChordChart {
     return ChordTimeline(chords, spans, lyrics, beat);
   }
 
+  // ---------------------------------------------------------------- marcação no tempo (R21)
+
+  int get totalBars => (timeline().totalBeats / beatsPerBar).round();
+
+  /// Compasso (a partir de 0) cujo começo fica mais perto de [seconds]. Pode ser negativo (antes
+  /// do início) ou passar do fim da cifra.
+  int barNearest(double seconds) => (secondsToBeat(seconds) / beatsPerBar).round();
+
+  /// Segundos em que começa o compasso [bar].
+  double barStartSeconds(int bar) => beatToSeconds(bar * beatsPerBar.toDouble());
+
+  /// Onde começa (em compassos) a primeira vez que a seção [entryIndex] toca.
+  int barOfEntry(int entryIndex) {
+    var bar = 0;
+    for (var i = 0; i < entryIndex && i < sections.length; i++) {
+      bar += definitionOf(sections[i]).bars.length * sections[i].repeat;
+    }
+    return bar;
+  }
+
+  /// Seção (índice em [sections]) que toca no compasso [bar], ou -1 fora da cifra.
+  int entryAtBar(int bar) {
+    if (bar < 0) return -1;
+    var at = 0;
+    for (var i = 0; i < sections.length; i++) {
+      final n = definitionOf(sections[i]).bars.length * sections[i].repeat;
+      if (bar < at + n) return i;
+      at += n;
+    }
+    return -1;
+  }
+
+  /// Começa uma seção [name] no compasso [bar] (Montagem: "Marcar seção aqui").
+  ///
+  /// - No meio de uma seção: ela é cortada ali, e os compassos dali em diante vão para a nova.
+  /// - Depois do fim da cifra: completa com compassos vazios até ali e a nova ganha 4 vazios.
+  /// - Numa seção que repete outra (ou ×2): recusa, porque cortar mudaria a outra também.
+  ///
+  /// Devolve o índice da seção nova em [sections], ou lança [ChordChartError] com o motivo.
+  int startSectionAt(int bar, String name) {
+    if (bar < 0) {
+      throw ChordChartError(0, 'esse ponto fica antes do 1º compasso; ajuste o início da música');
+    }
+    List<Bar> empty(int n) => [for (var i = 0; i < n; i++) Bar([ChordSlot(null)])];
+    List<ChordLine> linesOf(List<Bar> bars) => [
+          for (var i = 0; i < bars.length; i += 4) ChordLine(bars.sublist(i, i + 4 > bars.length ? bars.length : i + 4))
+        ];
+    final total = totalBars;
+    if (bar >= total) {
+      final gap = bar - total;
+      if (gap > 0) {
+        final last = sections.isEmpty ? null : sections.last;
+        if (last != null && !last.isReference && last.repeat == 1 && last.lines.isNotEmpty) {
+          last.lines.addAll(linesOf(empty(gap)));
+        } else {
+          sections.add(Section(sections.isEmpty ? 'Intro' : 'Instrumental', lines: linesOf(empty(gap))));
+        }
+      }
+      sections.add(Section(name, lines: linesOf(empty(4))));
+      return sections.length - 1;
+    }
+    final e = entryAtBar(bar);
+    final entry = sections[e];
+    final offset = bar - barOfEntry(e);
+    if (offset == 0) {
+      throw ChordChartError(0, 'a seção "${entry.name}" já começa nesse compasso');
+    }
+    if (entry.isReference || entry.repeat > 1) {
+      throw ChordChartError(
+          0, 'esse compasso fica dentro de "${entry.name}", que se repete; separe a repetição antes de cortar');
+    }
+    if (sections.any((s) => s != entry && s.isReference && s.name == entry.name)) {
+      throw ChordChartError(0, 'outra seção repete "${entry.name}"; cortar mudaria as duas');
+    }
+    // Corta a linha que contém o compasso; a letra dela fica na primeira parte.
+    final before = <ChordLine>[];
+    final after = <ChordLine>[];
+    var at = 0;
+    for (final line in entry.lines) {
+      final n = line.bars.length;
+      if (at + n <= offset) {
+        before.add(line);
+      } else if (at >= offset) {
+        after.add(line);
+      } else {
+        final k = offset - at;
+        before.add(ChordLine(line.bars.sublist(0, k), lyric: line.lyric));
+        after.add(ChordLine(line.bars.sublist(k)));
+      }
+      at += n;
+    }
+    entry.lines = before;
+    sections.insert(e + 1, Section(name, lines: after));
+    return e + 1;
+  }
+
   // ---------------------------------------------------------------- leitura
 
   static final RegExp _chordName = RegExp(r'^[A-G](#|b)?[^/\s:|]*(/[A-G](#|b)?)?$');

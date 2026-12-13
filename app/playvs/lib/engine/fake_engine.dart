@@ -71,7 +71,8 @@ class FakeEngine implements Engine {
   @override
   bool get isDemo => true;
 
-  int framesOf(int i) => songs[_playlist[i]]?.frames ?? 48000 * 180;
+  int framesOf(int i) => framesOfManifest(_playlist[i]);
+  int framesOfManifest(String manifest) => songs[manifest]?.frames ?? 48000 * 180;
 
   void _emit(String type, {int value = 0, String detail = ''}) {
     _events.add(EngineEvent(type,
@@ -165,8 +166,8 @@ class FakeEngine implements Engine {
   }
 
   @override
-  Future<EngineResult> setPlaylist(List<String> manifestPaths) async {
-    calls.add('set_playlist:${manifestPaths.join('|')}');
+  Future<EngineResult> setPlaylist(List<String> manifestPaths, {int startFrame = 0}) async {
+    calls.add('set_playlist:${manifestPaths.join('|')}${startFrame > 0 ? '@$startFrame' : ''}');
     if (!_open) return EngineResult.error('PV_ERR_STATE', 'aparelho fechado');
     if (_transport != Transport.stopped) return EngineResult.error('PV_ERR_STATE', 'tocando');
     for (final p in manifestPaths) {
@@ -175,9 +176,12 @@ class FakeEngine implements Engine {
         return EngineResult.error('PV_ERR_IO', 'arquivo ausente: $p');
       }
     }
+    if (startFrame < 0 || startFrame >= framesOfManifest(manifestPaths.first)) {
+      return EngineResult.error('PV_ERR_INVALID_ARG', 'posição fora da música');
+    }
     _playlist = List.of(manifestPaths);
     _song = 0;
-    _position = 0;
+    _position = startFrame;
     _ended = false;
     return EngineResult.ok();
   }

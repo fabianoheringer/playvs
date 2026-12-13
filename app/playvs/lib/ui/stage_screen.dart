@@ -159,8 +159,11 @@ class _Center extends StatelessWidget {
               Text(
                 [
                   if (key != null) 'Tom $key${transpose != 0 ? ' (${transpose > 0 ? '+' : ''}$transpose)' : ''}',
-                  if (chart != null) '${chart.bpm.toStringAsFixed(chart.bpm % 1 == 0 ? 0 : 1)} BPM',
-                  if (chart != null) '${chart.beatsPerBar}/${chart.beatUnit}',
+                  if (song != null && c.bpmOf(song) != null) '${formatBpm(c.bpmOf(song)!)} BPM',
+                  if (chart != null)
+                    '${chart.beatsPerBar}/${chart.beatUnit}'
+                  else if (song?.analysis?.beatsPerBar != null)
+                    '${song!.analysis!.beatsPerBar}/4',
                   if (song != null && c.chartErrors[song.id] != null) 'cifra com erro',
                 ].join('  ·  '),
                 style: const TextStyle(fontSize: 20, color: PvColors.textDim),
