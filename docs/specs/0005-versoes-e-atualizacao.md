@@ -29,8 +29,10 @@ instala nada com a música tocando, e sem internet ele funciona igual.
   for de teste, `MAJOR` fica em 0. A primeira versão distribuída é a `0.1.0`.
 - `app/playvs/lib/version.dart` repete o número numa constante (o Dart não lê o pubspec em
   execução); um teste confere que os dois batem.
-- Uma versão nasce de uma tag `vMAJOR.MINOR.PATCH` no `main`. O CI de versão recusa a tag se ela
-  não bater com o pubspec ou se faltar a entrada nas notas.
+- Uma versão nasce quando um `version:` novo do pubspec chega ao `main` (o merge do pull request
+  que sobe o número). O CI de versão publica e cria a tag `vMAJOR.MINOR.PATCH` no `playvs`; versão
+  que já tem tag não sai de novo. Uma tag empurrada à mão também publica. O CI recusa se a tag não
+  bater com o pubspec ou se faltar a entrada nas notas.
 - O build mostra versão e commit (`--dart-define=PLAYVS_COMMIT=<sha curto>`) na janela de notas.
 
 ## Notas de versão
@@ -98,7 +100,7 @@ mão"). Campo desconhecido é ignorado.
 | R10 | Na primeira abertura depois de mudar de versão, a janela "O que mudou" mostra as notas das versões novas (só com o transporte parado, que é como o app abre) | Obrigatório |
 | R11 | Sem internet, servidor fora ou manifesto inválido: o app segue normal; a janela diz "Não consegui procurar: motivo"; nenhum aviso vermelho | Obrigatório |
 | R12 | Pasta do app sem permissão de escrita (ex.: Arquivos de Programas): o app não baixa e diz "Mova a pasta do playvs para Documentos ou baixe o .zip" com o link | Obrigatório |
-| R13 | Uma tag `vX.Y.Z` no `main` gera o pacote, o manifesto e a versão no repositório público, sem passo manual | Obrigatório |
+| R13 | Um `version` novo no pubspec chegando ao `main` gera o pacote, o manifesto, a versão no repositório público e a tag `vX.Y.Z`, sem passo manual | Obrigatório |
 | R14 | Setlists, músicas, mix e ajustes (`%APPDATA%\playvs`) não mudam na atualização | Obrigatório |
 
 ## Design
@@ -134,13 +136,15 @@ mão"). Campo desconhecido é ignorado.
   "O que mudou" abre ao iniciar, com as notas embutidas mais novas que `lastSeenVersion`, e o
   campo é atualizado. Na primeira abertura de todas (sem `lastSeenVersion`) a janela não abre.
 - **Ajuste:** `checkForUpdates` (padrão ligado) no `app.json`, com chave em Saídas.
-- **CI de versão (`.github/workflows/release.yml`, R13):** dispara com tag `v*`. Tarefa Windows:
-  confere tag = pubspec e a entrada nas notas, compila a ponte e o app com
+- **CI de versão (`.github/workflows/release.yml`, R13):** dispara com push no `main` que muda o
+  pubspec (ou o próprio workflow) e com tag `v*`. Tarefa Linux de conferência: lê a versão do
+  pubspec, confere a entrada nas notas e pula se a tag `vX.Y.Z` já existir. Tarefa Windows: compila a ponte e o app com
   `--build-name/--build-number` e `PLAYVS_COMMIT`, empacota o .zip. Tarefa Linux: calcula o
   SHA-256, gera o `playvs-update.json` com o script `app/tools/make_update_manifest.py`
   (testado no CI comum) e cria a versão no `playvs-releases` com o segredo
   `PLAYVS_RELEASES_TOKEN` (token com escrita só nesse repositório), anexando .zip e manifesto. A
-  versão sai como "latest" e o texto dela são as notas.
+  versão sai como "latest" e o texto dela são as notas. Por último, cria a tag `vX.Y.Z` no
+  `playvs` com o `GITHUB_TOKEN` (a sessão do Claude na nuvem não consegue empurrar tags).
 
 ## Erros e casos-limite
 
@@ -177,13 +181,13 @@ mão"). Campo desconhecido é ignorado.
   com as notas da 0.1.0 e o campo vira 0.1.0; sem `lastSeenVersion`, não abre.
 - A7 (R12): teste: pasta do app sem escrita dá o aviso com o link e não baixa.
 - A8 (R13): teste do script do manifesto (tag errada recusada, notas extraídas, SHA-256 e tamanho
-  certos) e a primeira tag `v0.1.0` publicada no `playvs-releases` com os dois arquivos.
+  certos) e a primeira versão `0.1.0` publicada no `playvs-releases` com os dois arquivos.
 - A9: testes: `version.dart` = pubspec, e as notas têm a entrada da versão do pubspec.
 
 ## Plano de teste
 
 A1, A2, A3, A4, A6, A7 e A9 no `flutter test` (CI Linux). A5 no CI Windows (tarefa do app).
-A8: o script no CI comum e a publicação na primeira tag. Teste real: o Fabiano instala a 0.1.0,
+A8: o script no CI comum e a publicação da primeira versão. Teste real: o Fabiano instala a 0.1.0,
 eu publico uma 0.1.1 só com nota, e ele atualiza pelo app.
 
 ## Riscos

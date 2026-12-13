@@ -20,8 +20,9 @@ Formato `.playvs` (fase 2), contrato da ponte FFI (fase 3).
   macOS e Linux sem passos manuais.
 - R3 (obrigatório): avisos como erro (`/W4 /WX` no MSVC; `-Wall -Wextra -Wpedantic -Werror` no
   Clang e GCC) e matemática de ponto flutuante igual entre compiladores.
-- R4 (obrigatório): CI em todo pull request: Windows (MSVC), macOS (Apple Clang),
-  RealtimeSanitizer (LLVM 20) e ThreadSanitizer.
+- R4 (obrigatório): CI em todo pull request: Windows (MSVC), RealtimeSanitizer (LLVM 20) e
+  ThreadSanitizer, os dois no Linux. O macOS (Apple Clang) saiu em 13/12/2026 para caber nos
+  minutos grátis do GitHub (um minuto de macOS conta como 10); volta com o build do Mac.
 - R5 (obrigatório): áudio no Git LFS; nada de stems grandes ou música com direitos no repositório.
 - R6 (obrigatório): as regras do motor e os checklists ficam no `CLAUDE.md`.
 

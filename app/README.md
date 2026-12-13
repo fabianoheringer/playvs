@@ -21,9 +21,9 @@ Para lançar uma versão:
 
 1. Suba o número em `app/playvs/pubspec.yaml` (`version:`) e em `app/playvs/lib/version.dart`.
 2. Escreva a entrada nova no topo de `app/playvs/NOTAS-DE-VERSAO.md` (os testes conferem os três).
-3. Depois do merge no `main`: `git tag v0.2.0 && git push origin v0.2.0`. O workflow "versão"
-   compila, gera o `playvs-update.json` e publica no `playvs-releases` com o segredo
-   `PLAYVS_RELEASES_TOKEN`.
+3. Mergeie no `main`. O workflow "versão" vê o número novo, compila, gera o
+   `playvs-update.json`, publica no `playvs-releases` com o segredo `PLAYVS_RELEASES_TOKEN` e cria
+   a tag `v0.2.0` no `playvs`. Número que já tem tag não é publicado de novo.
 
 O instalador (`app/playvs/assets/instalar.ps1`) guarda a versão anterior em
 `%LOCALAPPDATA%\playvs\atualizacoes\anterior` e escreve o que fez em `instalar.log`, na mesma

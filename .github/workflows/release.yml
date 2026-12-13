@@ -1,12 +1,17 @@
-# Versão do app (spec 0005, R13; ADR-005). Uma tag vX.Y.Z no main gera o pacote do Windows, o
-# manifesto playvs-update.json e a versão no repositório público playvs-releases, de onde o app
-# se atualiza. Precisa do segredo PLAYVS_RELEASES_TOKEN (token fine-grained com
-# "Contents: read and write" só no playvs-releases).
+# Versão do app (spec 0005, R13; ADR-005). Um version novo no pubspec.yaml chegando ao main (ou
+# uma tag vX.Y.Z empurrada à mão) gera o pacote do Windows, o manifesto playvs-update.json e a
+# versão no repositório público playvs-releases, de onde o app se atualiza. Depois de publicar,
+# cria a tag vX.Y.Z no playvs; versão que já tem tag não é publicada de novo. Precisa do segredo
+# PLAYVS_RELEASES_TOKEN (token fine-grained com "Contents: read and write" só no playvs-releases).
 name: versão
 
 on:
   push:
+    branches: [main]
+    # O próprio workflow entra para que uma mudança nele publique a versão atual, se ainda sem tag.
+    paths: ['app/playvs/pubspec.yaml', '.github/workflows/release.yml']
     tags: ['v*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,26 +24,46 @@ env:
   RELEASES_REPO: fabianoheringer/playvs-releases
 
 jobs:
-  windows:
-    name: Pacote Windows
-    runs-on: windows-2025
+  conferir:
+    name: Conferir versão
+    runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      publish: ${{ steps.ver.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
           lfs: false
           fetch-depth: 0
-      - name: Conferir tag, pubspec, notas e main
+      - name: Versão do pubspec, notas e main
         id: ver
-        shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          python app/tools/make_update_manifest.py --tag $tag --zip x --url https://x --out x --check-only
-          if ($LASTEXITCODE -ne 0) { throw "tag $tag recusada" }
-          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
-          if ($LASTEXITCODE -ne 0) { throw "a tag $tag não está no main" }
-          "version=$($tag.TrimStart('v'))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          ver=$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' app/playvs/pubspec.yaml)
+          tag="v$ver"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "::error::a tag $GITHUB_REF_NAME não bate com o version do pubspec ($ver)"; exit 1
+          fi
+          python3 app/tools/make_update_manifest.py --tag "$tag" --zip x --url https://x --out x --check-only
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::o commit $GITHUB_SHA não está no main"; exit 1
+          fi
+          publish=true
+          if [[ "$GITHUB_REF" != refs/tags/* ]] && git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "A versão $ver já tem a tag $tag: nada a publicar."
+            publish=false
+          fi
+          { echo "version=$ver"; echo "tag=$tag"; echo "publish=$publish"; } >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Pacote Windows
+    needs: conferir
+    if: needs.conferir.outputs.publish == 'true'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
       - name: Flutter 3.50.3
         shell: pwsh
         run: |
@@ -55,7 +80,7 @@ jobs:
         run: |
           $sha = "$env:GITHUB_SHA".Substring(0, 7)
           flutter pub get
-          flutter build windows --release --build-name ${{ steps.ver.outputs.version }} --build-number ${{ github.run_number }} "--dart-define=PLAYVS_COMMIT=$sha"
+          flutter build windows --release --build-name ${{ needs.conferir.outputs.version }} --build-number ${{ github.run_number }} "--dart-define=PLAYVS_COMMIT=$sha"
       - name: Pacote
         shell: pwsh
         run: |
@@ -65,17 +90,19 @@ jobs:
           foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
             Copy-Item "$env:WINDIR/System32/$dll" $out
           }
-          Compress-Archive -Path "$out/*" -DestinationPath "playvs-windows-${{ steps.ver.outputs.version }}.zip"
+          Compress-Archive -Path "$out/*" -DestinationPath "playvs-windows-${{ needs.conferir.outputs.version }}.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: pacote
-          path: playvs-windows-${{ steps.ver.outputs.version }}.zip
+          path: playvs-windows-${{ needs.conferir.outputs.version }}.zip
           retention-days: 90
 
   publicar:
     name: Publicar no playvs-releases
-    needs: windows
+    needs: [conferir, windows]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # só para criar a tag vX.Y.Z no playvs depois de publicar
     steps:
       - uses: actions/checkout@v7
         with:
@@ -85,22 +112,24 @@ jobs:
           name: pacote
       - name: Manifesto
         env:
-          VERSION: ${{ needs.windows.outputs.version }}
+          VERSION: ${{ needs.conferir.outputs.version }}
+          TAG: ${{ needs.conferir.outputs.tag }}
         run: |
           zip="playvs-windows-$VERSION.zip"
-          url="https://github.com/$RELEASES_REPO/releases/download/$GITHUB_REF_NAME/$zip"
-          python3 app/tools/make_update_manifest.py --tag "$GITHUB_REF_NAME" --zip "$zip" --url "$url" \
+          url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$zip"
+          python3 app/tools/make_update_manifest.py --tag "$TAG" --zip "$zip" --url "$url" \
             --commit "${GITHUB_SHA::7}" --out playvs-update.json --body-out notas.md
           cat playvs-update.json
       - name: Criar a versão (rascunho, anexos, publicar)
         env:
           GH_TOKEN: ${{ secrets.PLAYVS_RELEASES_TOKEN }}
-          VERSION: ${{ needs.windows.outputs.version }}
+          VERSION: ${{ needs.conferir.outputs.version }}
+          TAG: ${{ needs.conferir.outputs.tag }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::falta o segredo PLAYVS_RELEASES_TOKEN (ADR-005)"; exit 1
           fi
-          id=$(gh api "repos/$RELEASES_REPO/releases" -f tag_name="$GITHUB_REF_NAME" \
+          id=$(gh api "repos/$RELEASES_REPO/releases" -f tag_name="$TAG" \
                  -f name="playvs $VERSION" -F body=@notas.md -F draft=true --jq .id)
           for f in "playvs-windows-$VERSION.zip:application/zip" "playvs-update.json:application/json"; do
             name="${f%%:*}"; type="${f##*:}"
@@ -109,3 +138,10 @@ jobs:
               --input "$name" --jq .browser_download_url
           done
           gh api --method PATCH "repos/$RELEASES_REPO/releases/$id" -F draft=false -f make_latest=true --jq .html_url
+      - name: Tag no playvs
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        env:
+          TAG: ${{ needs.conferir.outputs.tag }}
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
