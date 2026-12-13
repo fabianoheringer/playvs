@@ -2,9 +2,13 @@
 """Gera o playvs-update.json e o texto da versão (spec 0005, R13).
 
 Uso no CI de versão:
-  python3 app/tools/make_update_manifest.py --tag v0.2.0 --zip playvs-windows-0.2.0.zip \
-      --url https://github.com/fabianoheringer/playvs-releases/releases/download/v0.2.0/playvs-windows-0.2.0.zip \
+  python3 app/tools/make_update_manifest.py --tag v0.3.1 \
+      --zip playvs-windows-0.3.1.zip --url https://github.com/.../download/v0.3.1/playvs-windows-0.3.1.zip \
+      --installer playvs-setup-0.3.1.exe --installer-url https://github.com/.../download/v0.3.1/playvs-setup-0.3.1.exe \
       --commit abc1234 --out playvs-update.json --body-out notas.md
+
+Formato 2 (ADR-007): o app atualiza pelo instalador; as versões de formato 1 (0.1.0 a 0.3.0)
+recusam o manifesto e pedem o download à mão.
 
 Recusa a tag se ela não bater com o version do pubspec ou se faltar a entrada nas notas.
 """
@@ -72,31 +76,38 @@ def sha256_of(path):
     return h.hexdigest()
 
 
-def build(tag, pubspec_text, notes_text, zip_path, url, commit, today=None):
+def file_entry(path, url):
+    if not url.startswith("https://"):
+        raise ReleaseError("o endereço precisa ser https://")
+    return {"url": url, "sha256": sha256_of(path), "size": os.path.getsize(path)}
+
+
+def build(tag, pubspec_text, notes_text, zip_path, url, commit, installer_path, installer_url, today=None):
     version = semver(tag)
     vtext = "%d.%d.%d" % version
     pv = pubspec_version(pubspec_text)
     if pv != vtext:
         raise ReleaseError(f"a tag {tag} não bate com o version do pubspec ({pv})")
-    if not url.startswith("https://"):
-        raise ReleaseError("o endereço do .zip precisa ser https://")
     notes = parse_notes(notes_text)
     mine = [n for n in notes if n["version"] == vtext]
     if not mine or not mine[0]["items"]:
         raise ReleaseError(f"NOTAS-DE-VERSAO.md sem a entrada (com itens) da versão {vtext}")
     upto = [n for n in notes if semver(n["version"]) <= version][:MAX_NOTES]
     manifest = {
-        "format": 1,
+        "format": 2,
         "version": vtext,
         "date": (today or datetime.date.today()).isoformat(),
         "commit": commit,
-        "windows": {"url": url, "sha256": sha256_of(zip_path), "size": os.path.getsize(zip_path)},
+        "windows": {**file_entry(zip_path, url), "installer": file_entry(installer_path, installer_url)},
         "notes": upto,
     }
     body = "\n".join(["## Novidades", ""] + [f"- {i}" for i in mine[0]["items"]] + [
         "",
-        "Para instalar pela primeira vez: baixe o `.zip`, descompacte numa pasta (ex.: Documentos\\playvs) "
-        "e abra o `playvs.exe`. Depois disso o app avisa e se atualiza sozinho.",
+        "**Para instalar:** baixe o `playvs-setup-*.exe` e abra. Se o Windows mostrar \"O Windows protegeu "
+        "o computador\", clique em \"Mais informações\" e \"Executar assim mesmo\" (o instalador não é "
+        "assinado). Depois disso o app avisa e se atualiza sozinho.",
+        "",
+        "O `.zip` é a mesma versão sem instalador: extraia numa pasta e abra o `playvs.exe`.",
         "",
     ])
     return manifest, body
@@ -107,6 +118,8 @@ def main(argv=None):
     ap.add_argument("--tag", required=True)
     ap.add_argument("--zip", required=True)
     ap.add_argument("--url", required=True)
+    ap.add_argument("--installer", default="")
+    ap.add_argument("--installer-url", default="")
     ap.add_argument("--commit", default="")
     ap.add_argument("--pubspec", default=os.path.join(APP, "pubspec.yaml"))
     ap.add_argument("--notes", default=os.path.join(APP, "NOTAS-DE-VERSAO.md"))
@@ -127,7 +140,9 @@ def main(argv=None):
                 raise ReleaseError(f"NOTAS-DE-VERSAO.md sem a entrada (com itens) da versão {vtext}")
             print(f"ok: {vtext}")
             return 0
-        manifest, body = build(a.tag, pubspec, notes, a.zip, a.url, a.commit)
+        if not a.installer or not a.installer_url:
+            raise ReleaseError("faltam --installer e --installer-url")
+        manifest, body = build(a.tag, pubspec, notes, a.zip, a.url, a.commit, a.installer, a.installer_url)
     except (ReleaseError, OSError) as e:
         print(f"erro: {e}", file=sys.stderr)
         return 1

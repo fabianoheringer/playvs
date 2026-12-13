@@ -1,8 +1,7 @@
-// Ajudantes dos testes da atualização (spec 0005): plataforma falsa, pacote .zip e servidor local.
+// Ajudantes dos testes da atualização (spec 0005): plataforma falsa, instalador falso e servidor local.
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/update/manifest.dart';
@@ -25,19 +24,24 @@ class FakePlatform implements UpdatePlatform {
   final String workDir;
   @override
   int get pid => 4242;
-  String? launchedScript;
+  String? launchedInstaller;
   List<String>? launchedArgs;
   bool exited = false;
   Object? launchError;
+  bool fromTemp = false;
+  final List<String> logLines = [];
+
+  @override
+  bool get runningFromTemp => fromTemp;
+  @override
+  void log(String line) => logLines.add(line);
 
   @override
   bool canWriteAppDir() => writable;
   @override
-  Future<String> installerScript() async => File('assets/instalar.ps1').readAsStringSync();
-  @override
-  Future<void> launchInstaller(String scriptPath, List<String> args) async {
+  Future<void> launchInstaller(String installerPath, List<String> args) async {
     if (launchError != null) throw launchError!;
-    launchedScript = scriptPath;
+    launchedInstaller = installerPath;
     launchedArgs = args;
   }
 
@@ -45,21 +49,8 @@ class FakePlatform implements UpdatePlatform {
   Future<void> exitApp() async => exited = true;
 }
 
-/// .zip com os arquivos dados (nome → conteúdo).
-List<int> makeZip(Map<String, String> files) {
-  final a = Archive();
-  for (final e in files.entries) {
-    final bytes = utf8.encode(e.value);
-    a.addFile(ArchiveFile(e.key, bytes.length, bytes));
-  }
-  return ZipEncoder().encode(a);
-}
-
-List<int> goodZip() => makeZip({
-      'playvs.exe': 'exe nova',
-      'playvs_bridge.dll': 'dll nova',
-      'data/flutter_assets/NOTAS-DE-VERSAO.md': '## 0.2.0',
-    });
+/// Bytes de um "playvs-setup.exe" falso.
+List<int> fakeInstaller([int n = 3000]) => List<int>.generate(n, (i) => (i * 7) % 251);
 
 Map<String, dynamic> manifestJson({
   String version = '0.2.0',
@@ -67,13 +58,19 @@ Map<String, dynamic> manifestJson({
   required List<int> zip,
   String? sha,
   int? size,
+  int format = 2,
 }) =>
     {
-      'format': 1,
+      'format': format,
       'version': version,
       'date': '2026-12-20',
       'commit': 'abc1234',
-      'windows': {'url': url, 'sha256': sha ?? sha256.convert(zip).toString(), 'size': size ?? zip.length},
+      'windows': {
+        'url': url.replaceAll('setup', 'zip'),
+        'sha256': sha256.convert(zip).toString(),
+        'size': zip.length,
+        'installer': {'url': url, 'sha256': sha ?? sha256.convert(zip).toString(), 'size': size ?? zip.length},
+      },
       'notes': [
         {'version': '0.2.0', 'date': '20/12/2026', 'items': ['Novidade da 0.2.0']},
         {'version': '0.1.1', 'date': '15/12/2026', 'items': ['Correção da 0.1.1']},
@@ -82,7 +79,7 @@ Map<String, dynamic> manifestJson({
     };
 
 UpdateManifest manifestFor(List<int> zip, {String version = '0.2.0'}) => UpdateManifest.fromJson(
-      manifestJson(version: version, url: 'http://127.0.0.1:1/z.zip', zip: zip),
+      manifestJson(version: version, url: 'http://127.0.0.1:1/playvs-setup-$version.exe', zip: zip),
       policy: localOnly,
     );
 

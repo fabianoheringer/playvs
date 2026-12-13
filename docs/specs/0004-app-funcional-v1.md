@@ -35,8 +35,9 @@ como "depois" na tela, sem botão morto que pareça funcionar.
 As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de estado em todas.
 
 - **Palco:** setlist à esquerda (atual e próxima marcadas), nome, tom do dia, BPM, compasso,
-  tempo decorrido e restante, faixa de cifra andando com a música, barra de seções com o cursor
-  (só mostra), painel da direita com a próxima música e mudos rápidos de click e guia.
+  tempo decorrido e restante, painel com abas Cifras, Vídeo e Lyrics que expande e recolhe (R24),
+  linha do tempo das seções andando com a música (R25, só mostra), painel da direita com a
+  próxima música e mudos rápidos de click e guia.
   Transporte: anterior, parar (segurar 1 s), tocar (o maior botão; tocando, ele vira "segure
   para parar", com a mesma regra de 1 s, porque parar e pausar são a mesma coisa no motor) e
   próxima. A barra de espaço pausa e toca na hora (R10), em qualquer tela.
@@ -126,6 +127,8 @@ inicio: 2.5
 | R21 | "Marcar seção aqui" começa uma seção no compasso mais perto do instante ouvido (posição menos a latência de saída do driver); "1º compasso aqui" acerta o início | Obrigatório |
 | R22 | Nova linha de compassos pode repetir os acordes da linha anterior, e um compasso novo pode repetir o anterior | Obrigatório |
 | R23 | Montagem mostra a linha do tempo da música: forma de onda da banda, grade de compassos (e de tempos com zoom) pela cifra ou, sem ela, pelo detectado, seções da cifra, o compasso atual destacado e o cursor do que se ouve; zoom de 2 s até a música toda; a onda é lida dos WAVs uma vez, nunca com a música tocando (pedido do Fabiano em 13/12/2026) | Obrigatório |
+| R24 | Palco (pedido do Fabiano em 13/12/2026: "a cifra está muito grande"): a cifra fica num painel com abas Cifras, Vídeo e Lyrics que expande e recolhe. Expandido, ocupa no máximo 200 px de altura; recolhido, no máximo 56 px, e ainda mostra o acorde atual e o próximo numa linha. Cifras é a faixa da R7; Lyrics mostra a linha da letra atual e a próxima; Vídeo fica reservado (issue #13). Aba e expandido/recolhido persistem | Obrigatório |
+| R25 | Palco: as seções viram uma linha do tempo que anda com a música (estilo Playback): o agora fica parado a 20% da largura, a janela mostra 16 compassos à frente, cada seção é um bloco com o nome e o número de compassos, a grade marca cada compasso (com o número a cada 4) e a seção atual fica destacada; uma faixa fina em cima mostra a música inteira com o cursor | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -289,9 +292,18 @@ inicio: 2.5
   compasso e ele fica destacado; clicar no meio da linha leva a 15 s; zoom aproxima mantendo o
   cursor na tela e "ver tudo" mostra a música; sem cifra, a grade vem do detectado.
 
+- A21 (R24): teste de widget: em 1366×768 e 1180×820, o painel expandido tem até 200 px e o
+  recolhido até 56 px, sem overflow; recolhido mostra o acorde atual e o próximo; a aba Lyrics
+  mostra a linha atual e a próxima; aba e recolhido continuam depois de trocar de tela e de
+  salvar e reabrir o `app.json`.
+- A22 (R25): teste: no tempo 0 a seção atual começa na linha do agora; depois de 1 compasso os
+  blocos andaram para a esquerda exatamente a largura de 1 compasso; na contagem antes do 1º
+  compasso o primeiro bloco fica à direita do agora; o bloco da seção atual fica destacado e
+  mostra o nome e os compassos.
+
 ## Plano de teste
 
-A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A20 no `flutter test` (CI Linux). A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A22 no `flutter test` (CI Linux). A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos

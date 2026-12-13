@@ -2,7 +2,6 @@
 // em cima da letra, sem compassos) ou em ChordPro, e monta a cifra do playvs (spec 0004) com 1, 2
 // ou 4 acordes por compasso. Funções puras: nada aqui usa a rede nem o motor.
 import 'chord_chart.dart';
-import 'guide_sections.dart' show kSectionWords, kNumberWords, plainWords;
 
 /// Texto que não dá para usar (sem acordes), com o motivo para a pessoa.
 class PasteError implements Exception {
@@ -297,25 +296,55 @@ bool _looksLikeChords(String line) {
 
 // ---------------------------------------------------------------- nomes de seção (R3)
 
+/// Nomes de seção dos sites para os do playvs (tabela da spec 0007). A ordem importa:
+/// "pré-refrão" antes de "refrão".
+const List<(String, String)> _sectionWords = [
+  (r'pre ?refrao|pre ?chorus|pre ?coro', 'Pré-refrão'),
+  (r'intro|introducao|introduction', 'Intro'),
+  (r'refrao|chorus|coro|refrain', 'Refrão'),
+  (r'verso|verse|estrofe', 'Verso'),
+  (r'ponte|bridge', 'Ponte'),
+  (r'interludio|interlude', 'Interlúdio'),
+  (r'instrumental', 'Instrumental'),
+  (r'solo', 'Solo'),
+  (r'final|ending|outro|fim|finalizacao|coda', 'Final'),
+];
+
+const _numberWords = {
+  'um': 1, 'uma': 1, 'one': 1, 'dois': 2, 'duas': 2, 'two': 2, 'tres': 3, 'three': 3,
+  'quatro': 4, 'four': 4, 'cinco': 5, 'five': 5,
+};
+
 const _ordinals = {'primeira': 1, 'segunda': 2, 'terceira': 3, 'quarta': 4, 'quinta': 5, 'sexta': 6};
+
+/// Sem acento, minúsculas, só letras e números separados por um espaço.
+String _plainWords(String text) {
+  const from = 'áàâãäéèêëíìîïóòôõöúùûüç';
+  const to = 'aaaaaeeeeiiiiooooouuuuc';
+  final b = StringBuffer();
+  for (final ch in text.toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b.toString().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+}
 
 /// O nome do playvs se [heading] é um nome de seção conhecido, inteiro ("Refrão", "Estrofe 2",
 /// "Segunda Parte"); senão nulo. É o que decide se `Nome:` sozinho na linha abre seção.
 String? knownSectionName(String heading) {
-  var t = plainWords(heading.replaceFirst(RegExp(r'^\s*tab\s*[-–:]\s*', caseSensitive: false), ''));
+  var t = _plainWords(heading.replaceFirst(RegExp(r'^\s*tab\s*[-–:]\s*', caseSensitive: false), ''));
   if (t.isEmpty) return null;
   final parte = RegExp(r'^(?:(\w+) parte|parte (\d+))$').firstMatch(t);
   if (parte != null) {
     final n = parte.group(2) != null ? int.parse(parte.group(2)!) : _ordinals[parte.group(1)];
     if (n != null) return 'Verso $n';
   }
-  if (RegExp(r'^coda$').hasMatch(t)) return 'Final';
-  for (final (pattern, name) in kSectionWords) {
+  for (final (pattern, name) in _sectionWords) {
     final m = RegExp('^(?:$pattern)(?: (\\w+))?\$').firstMatch(t);
     if (m == null) continue;
     final after = m.group(1);
     if (after == null) return name;
-    final n = int.tryParse(after) ?? kNumberWords[after];
+    final n = int.tryParse(after) ?? _numberWords[after];
     return n == null ? null : '$name $n';
   }
   return null;

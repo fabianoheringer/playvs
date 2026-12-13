@@ -24,33 +24,31 @@ void main() {
   });
 
   Future<UpdateManifest> serve(List<int> zip, {String? sha, int? size, bool slow = false}) async {
-    srv.bytes('/z.zip', zip, slow: slow);
-    srv.json('/m.json', manifestJson(url: srv.url('/z.zip'), zip: zip, sha: sha, size: size));
+    srv.bytes('/playvs-setup-0.2.0.exe', zip, slow: slow);
+    srv.json('/m.json', manifestJson(url: srv.url('/playvs-setup-0.2.0.exe'), zip: zip, sha: sha, size: size));
     return http.fetchManifest(Uri.parse(srv.url('/m.json')));
   }
 
-  test('manifesto e download bons: arquivo conferido e pacote extraído', () async {
-    final zip = goodZip();
+  test('manifesto e download bons: instalador conferido', () async {
+    final zip = fakeInstaller();
     final m = await serve(zip);
     expect(m.version, SemVer(0, 2, 0));
     final progress = <int>[];
-    final f = await http.download(m, tmp, onProgress: (r, t) => progress.add(r));
-    expect(f.lengthSync(), zip.length);
+    final f = await http.download(m.installer, tmp, onProgress: (r, t) => progress.add(r));
+    expect(p.basename(f.path), 'playvs-setup-0.2.0.exe');
+    expect(f.readAsBytesSync(), zip);
     expect(progress.last, zip.length);
     expect(File('${f.path}.parcial').existsSync(), isFalse);
-    final dir = await extractPackage(f, Directory(p.join(tmp.path, '0.2.0')));
-    expect(File(p.join(dir.path, 'playvs.exe')).readAsStringSync(), 'exe nova');
-    expect(File(p.join(dir.path, 'data', 'flutter_assets', 'NOTAS-DE-VERSAO.md')).existsSync(), isTrue);
 
     // Já baixado e conferido: reaproveita sem ir ao servidor.
     final hits = srv.hits;
-    await http.download(m, tmp);
+    await http.download(m.installer, tmp);
     expect(srv.hits, hits);
   });
 
   test('redirecionamento seguido e conferido', () async {
-    final zip = goodZip();
-    srv.json('/real.json', manifestJson(url: srv.url('/z.zip'), zip: zip));
+    final zip = fakeInstaller();
+    srv.json('/real.json', manifestJson(url: srv.url('/playvs-setup-0.2.0.exe'), zip: zip));
     srv.redirect('/latest.json', srv.url('/real.json'));
     final m = await http.fetchManifest(Uri.parse(srv.url('/latest.json')));
     expect(m.version, SemVer(0, 2, 0));
@@ -65,20 +63,20 @@ void main() {
   });
 
   test('A3: SHA-256 errado apaga o arquivo e não deixa nada pronto', () async {
-    final m = await serve(goodZip(), sha: '0' * 64);
-    await expectLater(http.download(m, tmp),
+    final m = await serve(fakeInstaller(), sha: '0' * 64);
+    await expectLater(http.download(m.installer, tmp),
         throwsA(isA<UpdateError>().having((e) => e.message, 'message', contains('SHA-256'))));
     expect(tmp.listSync(), isEmpty);
   });
 
   test('A3: tamanho diferente do manifesto é erro', () async {
-    final zip = goodZip();
+    final zip = fakeInstaller();
     final m = await serve(zip, size: zip.length - 10);
-    await expectLater(http.download(m, tmp),
+    await expectLater(http.download(m.installer, tmp),
         throwsA(isA<UpdateError>().having((e) => e.message, 'message', contains('corrompido'))));
     final m2 = await serve(zip, size: zip.length + 10);
-    await expectLater(http.download(m2, tmp), throwsA(isA<UpdateError>()));
-    expect(tmp.listSync().whereType<File>().where((f) => f.path.endsWith('.zip')), isEmpty);
+    await expectLater(http.download(m2.installer, tmp), throwsA(isA<UpdateError>()));
+    expect(tmp.listSync().whereType<File>().where((f) => f.path.endsWith('.exe')), isEmpty);
   });
 
   test('A3: manifesto inválido, 404 e servidor fora viram UpdateError', () async {
@@ -98,22 +96,12 @@ void main() {
     final m = await serve(zip, slow: true);
     final token = CancelToken();
     var got = 0;
-    final fut = http.download(m, tmp, token: token, onProgress: (r, t) {
+    final fut = http.download(m.installer, tmp, token: token, onProgress: (r, t) {
       got = r;
       if (r >= 256) token.cancel();
     });
     await expectLater(fut, throwsA(isA<UpdateCancelled>()));
     expect(got, lessThan(zip.length));
-    expect(File(p.join(tmp.path, 'playvs-windows-0.2.0.zip')).existsSync(), isFalse);
-  });
-
-  test('pacote sem a DLL é recusado; caminho com .. também', () async {
-    final noDll = File(p.join(tmp.path, 'a.zip'))..writeAsBytesSync(makeZip({'playvs.exe': 'x'}));
-    await expectLater(extractPackage(noDll, Directory(p.join(tmp.path, 'a'))),
-        throwsA(isA<UpdateError>().having((e) => e.message, 'message', contains('playvs_bridge.dll'))));
-    final evil = File(p.join(tmp.path, 'b.zip'))
-      ..writeAsBytesSync(makeZip({'playvs.exe': 'x', 'playvs_bridge.dll': 'y', '../fora.txt': 'z'}));
-    await expectLater(extractPackage(evil, Directory(p.join(tmp.path, 'b'))), throwsA(isA<UpdateError>()));
-    expect(File(p.join(tmp.path, 'fora.txt')).existsSync(), isFalse);
+    expect(File(p.join(tmp.path, 'playvs-setup-0.2.0.exe')).existsSync(), isFalse);
   });
 }

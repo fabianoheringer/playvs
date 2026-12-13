@@ -91,10 +91,21 @@ jobs:
             Copy-Item "$env:WINDIR/System32/$dll" $out
           }
           Compress-Archive -Path "$out/*" -DestinationPath "playvs-windows-${{ needs.conferir.outputs.version }}.zip"
+      - name: Instalador (Inno Setup) e teste de instalação silenciosa
+        timeout-minutes: 10
+        shell: powershell
+        run: |
+          $ver = '${{ needs.conferir.outputs.version }}'
+          powershell -NoProfile -ExecutionPolicy Bypass -File app\installer\build-installer.ps1 -Version $ver -SourceDir app\playvs\build\windows\x64\runner\Release -OutDir .
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File app\installer\test_instalador.ps1 -Setup "playvs-setup-$ver.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v7
         with:
           name: pacote
-          path: playvs-windows-${{ needs.conferir.outputs.version }}.zip
+          path: |
+            playvs-windows-${{ needs.conferir.outputs.version }}.zip
+            playvs-setup-${{ needs.conferir.outputs.version }}.exe
           retention-days: 90
 
   publicar:
@@ -116,8 +127,10 @@ jobs:
           TAG: ${{ needs.conferir.outputs.tag }}
         run: |
           zip="playvs-windows-$VERSION.zip"
-          url="https://github.com/$RELEASES_REPO/releases/download/$TAG/$zip"
-          python3 app/tools/make_update_manifest.py --tag "$TAG" --zip "$zip" --url "$url" \
+          setup="playvs-setup-$VERSION.exe"
+          base="https://github.com/$RELEASES_REPO/releases/download/$TAG"
+          python3 app/tools/make_update_manifest.py --tag "$TAG" --zip "$zip" --url "$base/$zip" \
+            --installer "$setup" --installer-url "$base/$setup" \
             --commit "${GITHUB_SHA::7}" --out playvs-update.json --body-out notas.md
           cat playvs-update.json
       - name: Criar a versão (rascunho, anexos, publicar)
@@ -131,7 +144,7 @@ jobs:
           fi
           id=$(gh api "repos/$RELEASES_REPO/releases" -f tag_name="$TAG" \
                  -f name="playvs $VERSION" -F body=@notas.md -F draft=true --jq .id)
-          for f in "playvs-windows-$VERSION.zip:application/zip" "playvs-update.json:application/json"; do
+          for f in "playvs-setup-$VERSION.exe:application/vnd.microsoft.portable-executable" "playvs-windows-$VERSION.zip:application/zip" "playvs-update.json:application/json"; do
             name="${f%%:*}"; type="${f##*:}"
             gh api --method POST -H "Content-Type: $type" \
               "https://uploads.github.com/repos/$RELEASES_REPO/releases/$id/assets?name=$name" \

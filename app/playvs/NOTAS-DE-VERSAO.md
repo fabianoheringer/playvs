@@ -9,6 +9,12 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 - O BPM, o compasso e o início da cifra aberta continuam os mesmos; só seções, acordes e letra mudam, e nada vai para o disco antes de "Salvar".
 - O link precisa de internet só na hora de colar, na Montagem. Depois de salva, a cifra fica na pasta da música como qualquer outra.
 
+## 0.3.1 – 13/12/2026
+- Atualização mais clara: se algo impedir de baixar ou instalar, o motivo aparece na janela da versão, e cada passo fica registrado em `%LOCALAPPDATA%\playvs\atualizacoes\atualizacao.log`.
+- Aberto de dentro do .zip (pasta temporária do WinRAR, 7-Zip ou Explorer), o app avisa na faixa de estado para extrair numa pasta antes de usar, porque ali a atualização e os arquivos se perdem.
+- Instalador de verdade: `playvs-setup-0.3.1.exe` instala em `%LOCALAPPDATA%\Programs\playvs` (sem pedir administrador), com atalho no Menu Iniciar e desinstalador em "Aplicativos instalados". A atualização pelo app agora roda esse instalador em silêncio e reabre o playvs. Na 0.2.0 e na 0.3.0 o app fechava e não instalava: dessas versões, baixe o instalador à mão uma vez.
+- Fechar a janela não derruba mais o app, e a interface de áudio fecha direito. Com o ASIO4ALL, perder o aparelho não fecha mais o app.
+
 ## 0.3.0 – 13/12/2026
 - Montagem com linha do tempo: a forma de onda da música com a grade de compassos, as seções da cifra e o compasso atual destacado. Clique na linha para ir ao ponto; a roda do mouse (ou os botões no canto) dá zoom, e arrastar anda pela música.
 - -1 compasso e +1 compasso mostram na linha onde você está. Os botões de -5 s e +5 s saíram.

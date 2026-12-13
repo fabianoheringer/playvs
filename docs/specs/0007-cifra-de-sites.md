@@ -80,7 +80,8 @@ e cola no app, ou cola o link da página da cifra. O app reconhece seções, aco
 | Tab - Nome | O nome sem o "Tab - " |
 | Outro nome | O próprio nome, como está |
 
-Os nomes seguem os mesmos da spec 0006 (seções pela guia).
+A guia (spec 0006) mantém o nome como foi falado; a cifra colada usa esta tabela, porque os sites
+escrevem os nomes de jeitos diferentes ("Primeira Parte", "Coro").
 
 ## Design
 

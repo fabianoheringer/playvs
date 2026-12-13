@@ -25,6 +25,7 @@ NOTES = """# Notas
 - Ainda não saiu
 """
 URL = "https://github.com/fabianoheringer/playvs-releases/releases/download/v0.2.0/playvs-windows-0.2.0.zip"
+SETUP_URL = "https://github.com/fabianoheringer/playvs-releases/releases/download/v0.2.0/playvs-setup-0.2.0.exe"
 
 
 class ManifestTest(unittest.TestCase):
@@ -33,13 +34,20 @@ class ManifestTest(unittest.TestCase):
         self.zip = os.path.join(self.tmp.name, "p.zip")
         with open(self.zip, "wb") as f:
             f.write(b"PK conteudo de teste")
+        self.setup = os.path.join(self.tmp.name, "s.exe")
+        with open(self.setup, "wb") as f:
+            f.write(b"MZ instalador")
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def test_manifesto_certo(self):
-        man, body = m.build("v0.2.0", PUBSPEC, NOTES, self.zip, URL, "abc1234", today=datetime.date(2026, 12, 20))
-        self.assertEqual(man["format"], 1)
+        man, body = m.build("v0.2.0", PUBSPEC, NOTES, self.zip, URL, "abc1234", self.setup, SETUP_URL,
+                            today=datetime.date(2026, 12, 20))
+        self.assertEqual(man["format"], 2)
+        self.assertEqual(man["windows"]["installer"]["url"], SETUP_URL)
+        self.assertEqual(man["windows"]["installer"]["sha256"], hashlib.sha256(b"MZ instalador").hexdigest())
+        self.assertEqual(man["windows"]["installer"]["size"], len(b"MZ instalador"))
         self.assertEqual(man["version"], "0.2.0")
         self.assertEqual(man["date"], "2026-12-20")
         self.assertEqual(man["windows"]["sha256"], hashlib.sha256(b"PK conteudo de teste").hexdigest())
@@ -50,17 +58,17 @@ class ManifestTest(unittest.TestCase):
 
     def test_tag_diferente_do_pubspec_e_recusada(self):
         with self.assertRaisesRegex(m.ReleaseError, "não bate"):
-            m.build("v0.2.1", PUBSPEC, NOTES, self.zip, URL, "")
+            m.build("v0.2.1", PUBSPEC, NOTES, self.zip, URL, "", self.setup, SETUP_URL)
 
     def test_sem_notas_da_versao_e_recusada(self):
         with self.assertRaisesRegex(m.ReleaseError, "sem a entrada"):
-            m.build("v0.2.0", PUBSPEC, "## 0.1.0 – x\n- a\n", self.zip, URL, "")
+            m.build("v0.2.0", PUBSPEC, "## 0.1.0 – x\n- a\n", self.zip, URL, "", self.setup, SETUP_URL)
 
     def test_tag_invalida_e_url_http(self):
         with self.assertRaises(m.ReleaseError):
-            m.build("0.2", PUBSPEC, NOTES, self.zip, URL, "")
+            m.build("0.2", PUBSPEC, NOTES, self.zip, URL, "", self.setup, SETUP_URL)
         with self.assertRaisesRegex(m.ReleaseError, "https"):
-            m.build("v0.2.0", PUBSPEC, NOTES, self.zip, "http://x/y.zip", "")
+            m.build("v0.2.0", PUBSPEC, NOTES, self.zip, "http://x/y.zip", "", self.setup, SETUP_URL)
 
     def test_linha_de_comando(self):
         out = os.path.join(self.tmp.name, "m.json")
@@ -70,7 +78,8 @@ class ManifestTest(unittest.TestCase):
             f.write(PUBSPEC)
         with open(notes, "w", encoding="utf-8") as f:
             f.write(NOTES)
-        args = ["--tag", "v0.2.0", "--zip", self.zip, "--url", URL, "--pubspec", pub, "--notes", notes, "--out", out]
+        args = ["--tag", "v0.2.0", "--zip", self.zip, "--url", URL, "--installer", self.setup,
+                "--installer-url", SETUP_URL, "--pubspec", pub, "--notes", notes, "--out", out]
         self.assertEqual(m.main(args), 0)
         with open(out, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["version"], "0.2.0")

@@ -13,6 +13,7 @@ add_executable(playvs_engine_tests
   measurement_test.cpp
   device_test.cpp
   event_log_test.cpp
+  exit_safe_thread_test.cpp
   playlist_test.cpp
   render_offline_test.cpp
   spsc_queue_test.cpp

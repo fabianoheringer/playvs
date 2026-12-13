@@ -67,13 +67,15 @@ void main() {
   });
 
   group('A4: manifesto', () {
-    final zip = goodZip();
+    final zip = fakeInstaller();
     Map<String, dynamic> j(String url) => manifestJson(url: url, zip: zip);
 
     test('manifesto bom do GitHub é aceito', () {
-      final m = UpdateManifest.fromJson(j('https://github.com/fabianoheringer/playvs-releases/releases/download/v0.2.0/x.zip'));
+      final m = UpdateManifest.fromJson(
+          j('https://github.com/fabianoheringer/playvs-releases/releases/download/v0.2.0/playvs-setup-0.2.0.exe'));
       expect(m.version, SemVer(0, 2, 0));
       expect(m.size, zip.length);
+      expect(m.installer.fileName, 'playvs-setup-0.2.0.exe');
       expect(m.notes.first.version, SemVer(0, 2, 0));
     });
 
@@ -92,7 +94,11 @@ void main() {
 
     test('formato maior, versão, sha e tamanho inválidos são recusados', () {
       const ok = 'https://github.com/x.zip';
-      expect(() => UpdateManifest.fromJson({...j(ok), 'format': 2}), throwsFormatException);
+      expect(() => UpdateManifest.fromJson({...j(ok), 'format': 3}), throwsFormatException);
+      expect(() => UpdateManifest.fromJson(manifestJson(url: ok, zip: zip, format: 1)), throwsFormatException,
+          reason: 'formato 1 não tem instalador');
+      final noInstaller = j(ok)..['windows'] = {'url': ok, 'sha256': '0' * 64, 'size': 1};
+      expect(() => UpdateManifest.fromJson(noInstaller), throwsFormatException);
       expect(() => UpdateManifest.fromJson({...j(ok), 'version': 'nova'}), throwsFormatException);
       expect(() => UpdateManifest.fromJson(manifestJson(url: ok, zip: zip, sha: 'abc')), throwsFormatException);
       expect(() => UpdateManifest.fromJson(manifestJson(url: ok, zip: zip, size: 0)), throwsFormatException);

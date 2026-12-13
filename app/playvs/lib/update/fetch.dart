@@ -3,9 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 
-import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
@@ -43,9 +41,6 @@ class CancelToken {
     if (_cancelled) throw UpdateCancelled();
   }
 }
-
-/// Arquivos que o pacote do Windows precisa ter (spec 0005, Design).
-const List<String> kRequiredFiles = ['playvs.exe', 'playvs_bridge.dll'];
 
 class UpdateHttp {
   UpdateHttp({this.policy = githubOnly, this.timeout = const Duration(seconds: 20)});
@@ -130,16 +125,18 @@ class UpdateHttp {
     }
   }
 
-  /// Baixa o .zip para [dir], confere tamanho e SHA-256 e devolve o arquivo pronto (R6).
+  /// Baixa [f] para [dir], confere tamanho e SHA-256 e devolve o arquivo pronto (R6).
   /// Um arquivo já baixado e conferido é reaproveitado.
   Future<File> download(
-    UpdateManifest m,
+    UpdateFile f,
     Directory dir, {
     CancelToken? token,
     void Function(int received, int total)? onProgress,
   }) async {
     dir.createSync(recursive: true);
-    final done = File(p.join(dir.path, 'playvs-windows-${m.version}.zip'));
+    final m = f;
+    final name = f.fileName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    final done = File(p.join(dir.path, name.isEmpty ? 'download' : name));
     if (done.existsSync() && done.lengthSync() == m.size && await _sha256Of(done) == m.sha256) {
       onProgress?.call(m.size, m.size);
       return done;
@@ -210,43 +207,3 @@ class _DigestSink implements Sink<Digest> {
 }
 
 Future<String> _sha256Of(File f) async => (await sha256.bind(f.openRead()).first).toString();
-
-/// Extrai o .zip conferido em [outDir] (apagando o que houver) num isolate de trabalho e confere
-/// que o pacote tem os arquivos obrigatórios. Devolve a pasta com o `playvs.exe`.
-Future<Directory> extractPackage(File zip, Directory outDir) async {
-  final zipPath = zip.path;
-  final outPath = outDir.path;
-  final String? error = await Isolate.run(() {
-    try {
-      final d = Directory(outPath);
-      if (d.existsSync()) d.deleteSync(recursive: true);
-      d.createSync(recursive: true);
-      final input = InputFileStream(zipPath);
-      try {
-        final archive = ZipDecoder().decodeStream(input);
-        for (final f in archive) {
-          final n = p.normalize(f.name);
-          if (p.isAbsolute(n) || n.split(RegExp(r'[\\/]')).contains('..')) {
-            return 'Pacote inválido: caminho "${f.name}"';
-          }
-        }
-        extractArchiveToDiskSync(archive, outPath, throwOnError: true);
-      } finally {
-        input.closeSync();
-      }
-      return null;
-    } catch (e) {
-      return 'Não consegui abrir o pacote: $e';
-    }
-  });
-  if (error != null) throw UpdateError(error);
-  // O .zip do CI tem os arquivos na raiz; aceita também uma pasta única por cima.
-  var root = outDir;
-  if (!File(p.join(root.path, 'playvs.exe')).existsSync()) {
-    final subs = outDir.listSync().whereType<Directory>().toList();
-    if (subs.length == 1) root = subs.single;
-  }
-  final missing = [for (final f in kRequiredFiles) if (!File(p.join(root.path, f)).existsSync()) f];
-  if (missing.isNotEmpty) throw UpdateError('Pacote incompleto: falta ${missing.join(', ')}');
-  return root;
-}

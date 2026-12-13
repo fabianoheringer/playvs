@@ -13,6 +13,8 @@ namespace playvs::juce_device {
 bool startMessageThread();
 // Para o laço e espera a linha terminar (as tarefas já postadas rodam antes).
 void stopMessageThread();
+// true entre startMessageThread e stopMessageThread.
+bool messageThreadRunning();
 // Põe a tarefa na fila da linha de mensagens e volta na hora. false se a linha não roda.
 bool postToMessageThread(std::function<void()> task);
 

@@ -13,8 +13,9 @@
 
 Os testadores baixam a versão mais nova em
 https://github.com/fabianoheringer/playvs-releases/releases/latest (repositório público só de
-binários, ADR-005), descompactam numa pasta com escrita (ex.: `Documentos\playvs`) e abrem o
-`playvs.exe`. Daí em diante o app procura versão nova 15 s depois de abrir e a cada 6 h, só com a
+binários, ADR-005) e rodam o `playvs-setup-X.Y.Z.exe` (instala sem administrador em
+`%LOCALAPPDATA%\Programs\playvs`, com atalho e desinstalador; o SmartScreen pode pedir "Mais
+informações" → "Executar assim mesmo"). O .zip continua lá para quem prefere sem instalar. Daí em diante o app procura versão nova 15 s depois de abrir e a cada 6 h, só com a
 música parada, e se atualiza pela janela que abre ao clicar no número da versão.
 
 Para lançar uma versão:
@@ -25,9 +26,10 @@ Para lançar uma versão:
    `playvs-update.json`, publica no `playvs-releases` com o segredo `PLAYVS_RELEASES_TOKEN` e cria
    a tag `v0.2.0` no `playvs`. Número que já tem tag não é publicado de novo.
 
-O instalador (`app/playvs/assets/instalar.ps1`) guarda a versão anterior em
-`%LOCALAPPDATA%\playvs\atualizacoes\anterior` e escreve o que fez em `instalar.log`, na mesma
-pasta. Setlists, músicas e mixes (`%APPDATA%\playvs`) não mudam.
+A atualização usa o instalador Inno Setup (`app/installer/playvs.iss`, ADR-007): o app baixa o
+`playvs-setup-X.Y.Z.exe`, confere o SHA-256, fecha e roda o instalador em modo silencioso na mesma
+pasta, que reabre o app. O registro fica em `%LOCALAPPDATA%\playvs\atualizacoes\` (`atualizacao.log`
+do app e `instalar.log` do instalador). Setlists, músicas e mixes (`%APPDATA%\playvs`) não mudam.
 
 ## Baixar pronto (build de desenvolvimento)
 
