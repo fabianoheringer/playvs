@@ -17,6 +17,16 @@ import 'semver.dart';
 const String kTempFolderMessage = 'O playvs está aberto de dentro do .zip (pasta temporária). '
     'Feche, extraia o .zip numa pasta (ex.: Documentos\\playvs) e abra o playvs.exe de lá.';
 
+/// Parâmetros do instalador do Inno Setup para a atualização silenciosa (ADR-007).
+List<String> installerArgs({required String appDir, required String logFile}) => [
+      '/VERYSILENT',
+      '/SUPPRESSMSGBOXES',
+      '/NORESTART',
+      '/CLOSEAPPLICATIONS',
+      '/DIR=$appDir',
+      '/LOG=$logFile',
+    ];
+
 enum UpdateState { idle, checking, upToDate, available, downloading, ready, installing, error }
 
 /// O que depende do sistema: pastas, permissão de escrita, abrir o instalador e sair.
@@ -35,11 +45,8 @@ abstract class UpdatePlatform {
   /// A pasta do app aceita escrita? (R12)
   bool canWriteAppDir();
 
-  /// Texto do `instalar.ps1` embutido no app.
-  Future<String> installerScript();
-
-  /// Abre o instalador desligado do app; erro se não conseguir.
-  Future<void> launchInstaller(String scriptPath, List<String> args);
+  /// Abre o instalador (playvs-setup-X.Y.Z.exe) desligado do app; erro se não conseguir.
+  Future<void> launchInstaller(String installerPath, List<String> args);
 
   /// Fecha a interface de áudio e sai do app.
   Future<void> exitApp();
@@ -90,7 +97,7 @@ class UpdateController extends ChangeNotifier {
   DateTime? lastChecked;
   int received = 0;
   int total = 0;
-  Directory? _prepared;
+  File? _prepared;
 
   Timer? _first;
   Timer? _periodic;
@@ -177,7 +184,7 @@ class UpdateController extends ChangeNotifier {
       manifest = m;
       lastChecked = DateTime.now();
       state = m.version > current ? UpdateState.available : UpdateState.upToDate;
-      _log('manifesto: versão ${m.version}, ${m.size} bytes, ${m.url}');
+      _log('manifesto: versão ${m.version}, instalador de ${m.size} bytes em ${m.installer.url}');
     } on UpdateCancelled {
       _log('procura cancelada');
       state = hasUpdate ? UpdateState.available : UpdateState.idle;
@@ -237,17 +244,14 @@ class UpdateController extends ChangeNotifier {
     _notify();
     try {
       final work = Directory(platform.workDir);
-      _log('baixando ${m.url} para ${work.path}');
-      final zip = await http.download(m, work, token: token, onProgress: (r, t) {
+      _log('baixando ${m.installer.url} para ${work.path}');
+      _prepared = await http.download(m.installer, work, token: token, onProgress: (r, t) {
         received = r;
         total = t;
         _notify();
       });
       token.throwIfCancelled();
-      _log('baixado e conferido: ${zip.path}; extraindo');
-      _prepared = await extractPackage(zip, Directory(p.join(work.path, '${m.version}')));
-      token.throwIfCancelled();
-      _log('pronto para instalar: ${_prepared!.path}');
+      _log('instalador baixado e conferido: ${_prepared!.path}');
       state = UpdateState.ready;
     } on UpdateCancelled {
       _log('download cancelado: a música começou');
@@ -277,8 +281,8 @@ class UpdateController extends ChangeNotifier {
 
   /// Abre o instalador e fecha o app (R8). Tocando, não faz nada.
   Future<void> install() async {
-    final dir = _prepared;
-    if (state != UpdateState.ready || dir == null) {
+    final file = _prepared;
+    if (state != UpdateState.ready || file == null) {
       _log('instalação ignorada: ${state.name}');
       return;
     }
@@ -292,26 +296,16 @@ class UpdateController extends ChangeNotifier {
     message = null;
     _notify();
     try {
-      final work = platform.workDir;
-      final script = File(p.join(work, 'instalar.ps1'));
-      // Com BOM: o Windows PowerShell 5.1 lê script sem BOM como ANSI e estraga os acentos.
-      var text = await platform.installerScript();
-      if (text.startsWith('\uFEFF')) text = text.substring(1);
-      script.writeAsStringSync('\uFEFF$text', flush: true);
-      final args = [
-        '-AppPid', '${platform.pid}',
-        '-NewDir', dir.path,
-        '-AppDir', platform.appDir,
-        '-BackupDir', p.join(work, 'anterior'),
-        '-LogFile', p.join(work, 'instalar.log'),
-      ];
-      _log('abrindo o instalador ${script.path} ${args.join(' ')}');
-      await platform.launchInstaller(script.path, args);
+      // Inno Setup em silêncio, na mesma pasta do app (ADR-007). /CLOSEAPPLICATIONS fecha o que
+      // ainda estiver aberto ali; o [Run] do instalador abre o playvs de novo no fim.
+      final args = installerArgs(appDir: platform.appDir, logFile: p.join(platform.workDir, 'instalar.log'));
+      _log('abrindo o instalador ${file.path} ${args.join(' ')}');
+      await platform.launchInstaller(file.path, args);
       _log('instalador aberto; fechando o app');
     } catch (e) {
       _log('não consegui abrir o instalador: $e');
       state = UpdateState.error;
-      message = 'Não consegui iniciar a instalação ($e). Baixe o .zip na página das versões';
+      message = 'Não consegui iniciar a instalação ($e). Baixe o instalador na página das versões';
       appDirReadOnly = true;
       _notify();
       return;

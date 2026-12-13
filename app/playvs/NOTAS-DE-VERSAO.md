@@ -3,9 +3,15 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
-## 0.2.1 – 13/12/2026
+## 0.3.1 – 13/12/2026
 - Atualização mais clara: se algo impedir de baixar ou instalar, o motivo aparece na janela da versão, e cada passo fica registrado em `%LOCALAPPDATA%\playvs\atualizacoes\atualizacao.log`.
 - Aberto de dentro do .zip (pasta temporária do WinRAR, 7-Zip ou Explorer), o app avisa na faixa de estado para extrair numa pasta antes de usar, porque ali a atualização e os arquivos se perdem.
+- Instalador de verdade: `playvs-setup-0.3.1.exe` instala em `%LOCALAPPDATA%\Programs\playvs` (sem pedir administrador), com atalho no Menu Iniciar e desinstalador em "Aplicativos instalados". A atualização pelo app agora roda esse instalador em silêncio e reabre o playvs. Na 0.2.0 e na 0.3.0 o app fechava e não instalava: dessas versões, baixe o instalador à mão uma vez.
+
+## 0.3.0 – 13/12/2026
+- Montagem com linha do tempo: a forma de onda da música com a grade de compassos, as seções da cifra e o compasso atual destacado. Clique na linha para ir ao ponto; a roda do mouse (ou os botões no canto) dá zoom, e arrastar anda pela música.
+- -1 compasso e +1 compasso mostram na linha onde você está. Os botões de -5 s e +5 s saíram.
+- Sem cifra, a grade usa o BPM, o compasso e o início detectados.
 
 ## 0.2.0 – 13/12/2026
 - Barra de espaço pausa e toca na hora, em qualquer tela (antes era preciso segurar). Digitando a letra, o espaço continua sendo espaço.

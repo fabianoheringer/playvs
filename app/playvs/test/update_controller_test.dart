@@ -23,7 +23,7 @@ class FakeHttp extends UpdateHttp {
   UpdateError? fail;
   int checks = 0;
   Completer<void>? hold;
-  List<int> zip = goodZip();
+  List<int> zip = fakeInstaller();
 
   @override
   Future<UpdateManifest> fetchManifest(Uri url, {CancelToken? token}) async {
@@ -35,13 +35,13 @@ class FakeHttp extends UpdateHttp {
   }
 
   @override
-  Future<File> download(UpdateManifest m, Directory dir,
+  Future<File> download(UpdateFile f, Directory dir,
       {CancelToken? token, void Function(int received, int total)? onProgress}) async {
-    onProgress?.call(1, m.size);
+    onProgress?.call(1, f.size);
     if (hold != null) await hold!.future;
     token?.throwIfCancelled();
     dir.createSync(recursive: true);
-    return File(p.join(dir.path, 'z.zip'))..writeAsBytesSync(zip);
+    return File(p.join(dir.path, f.fileName))..writeAsBytesSync(zip);
   }
 }
 
@@ -71,7 +71,7 @@ void main() {
   setUp(() {
     r = makeRig();
     plat = FakePlatform(r.dir);
-    http = FakeHttp(manifestFor(goodZip()));
+    http = FakeHttp(manifestFor(fakeInstaller()));
   });
   tearDown(() => r.dispose());
 
@@ -102,7 +102,7 @@ void main() {
   });
 
   test('A2: versão igual ou menor não oferece nada', () async {
-    http.manifest = manifestFor(goodZip(), version: '0.1.0');
+    http.manifest = manifestFor(fakeInstaller(), version: '0.1.0');
     final u = make();
     await u.check();
     expect(u.state, UpdateState.upToDate);
@@ -125,7 +125,7 @@ void main() {
     final u = make();
     await u.check();
     expect(http.checks, 0);
-    u.manifest = manifestFor(goodZip());
+    u.manifest = manifestFor(fakeInstaller());
     u.state = UpdateState.available;
     await u.download();
     expect(u.state, UpdateState.available);
@@ -170,30 +170,28 @@ void main() {
     u.dispose();
   });
 
-  test('R8/R14: baixar, extrair e instalar chama o PowerShell com as pastas certas e sai', () async {
+  test('R8/R14: baixar e instalar abre o instalador em silêncio na pasta do app e sai', () async {
     final u = make();
     await u.check();
     await u.download();
     expect(u.state, UpdateState.ready, reason: u.message);
     await u.install();
-    expect(plat.launchedScript, p.join(plat.workDir, 'instalar.ps1'));
-    final written = File(plat.launchedScript!).readAsBytesSync();
-    expect(written.sublist(0, 3), [0xEF, 0xBB, 0xBF], reason: 'BOM para o PowerShell 5.1');
-    expect(written.sublist(3, 6), isNot([0xEF, 0xBB, 0xBF]), reason: 'um BOM só');
-    expect(File(plat.launchedScript!).readAsStringSync(), contains('BackupDir'));
-    final a = plat.launchedArgs!;
-    String arg(String k) => a[a.indexOf(k) + 1];
-    expect(arg('-AppPid'), '4242');
-    expect(arg('-AppDir'), plat.appDir);
-    expect(arg('-NewDir'), p.join(plat.workDir, '0.2.0'));
-    expect(File(p.join(arg('-NewDir'), 'playvs.exe')).existsSync(), isTrue);
-    expect(arg('-BackupDir'), p.join(plat.workDir, 'anterior'));
-    expect(a.join(' '), isNot(contains(r.c.store.dir)), reason: 'o instalador não recebe a pasta de dados');
+    expect(plat.launchedInstaller, p.join(plat.workDir, 'playvs-setup-0.2.0.exe'));
+    expect(File(plat.launchedInstaller!).existsSync(), isTrue);
+    expect(plat.launchedArgs, [
+      '/VERYSILENT',
+      '/SUPPRESSMSGBOXES',
+      '/NORESTART',
+      '/CLOSEAPPLICATIONS',
+      '/DIR=${plat.appDir}',
+      '/LOG=${p.join(plat.workDir, 'instalar.log')}',
+    ]);
+    expect(plat.launchedArgs!.join(' '), isNot(contains(r.c.store.dir)), reason: 'o instalador não recebe a pasta de dados');
     expect(plat.exited, isTrue);
     u.dispose();
   });
 
-  test('falha ao abrir o PowerShell: o app não fecha e mostra o link', () async {
+  test('falha ao abrir o instalador: o app não fecha e mostra o link', () async {
     plat.launchError = const OSError('bloqueado pela política');
     final u = make();
     await u.check();
@@ -244,14 +242,14 @@ void main() {
     final log = plat.logLines.join('\n');
     expect(log, contains('manifesto: versão 0.2.0'));
     expect(log, contains('download da 0.2.0 pedido'));
-    expect(log, contains('pronto para instalar'));
+    expect(log, contains('instalador baixado e conferido'));
     expect(log, contains('abrindo o instalador'));
     u.dispose();
 
     plat.logLines.clear();
     await startPlaying();
     final u2 = make();
-    u2.manifest = manifestFor(goodZip());
+    u2.manifest = manifestFor(fakeInstaller());
     u2.state = UpdateState.available;
     await u2.download();
     expect(plat.logLines.single, contains('música tocando'));

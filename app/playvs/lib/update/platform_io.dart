@@ -44,16 +44,12 @@ class IoUpdatePlatform implements UpdatePlatform {
   bool canWriteAppDir() => canWriteDir(appDir);
 
   @override
-  Future<String> installerScript() => rootBundle.loadString('assets/instalar.ps1');
-
-  @override
-  Future<void> launchInstaller(String scriptPath, List<String> args) async {
-    await Process.start(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath, ...args],
-      mode: ProcessStartMode.detached,
-      workingDirectory: p.dirname(scriptPath),
-    );
+  Future<void> launchInstaller(String installerPath, List<String> args) async {
+    // O instalador é um programa de janela (não de console): detached basta, e ele segue
+    // depois que o app sai.
+    final proc = await Process.start(installerPath, args,
+        mode: ProcessStartMode.detached, workingDirectory: p.dirname(installerPath));
+    log('instalador aberto: pid ${proc.pid}');
   }
 
   @override

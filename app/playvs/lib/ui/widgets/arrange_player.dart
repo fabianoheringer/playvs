@@ -1,11 +1,13 @@
-// Player da Montagem (spec 0004, R20 e R21): toca a música atual, mostra a posição em
-// milissegundos, deixa arrastar para qualquer ponto e marca seções onde a pessoa ouviu.
+// Player da Montagem (spec 0004, R20, R21 e R23): toca a música atual, mostra a posição em
+// milissegundos, a linha do tempo com a onda e a grade de compassos, anda de compasso em
+// compasso e marca seções onde a pessoa ouviu.
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../controller/show_controller.dart';
 import '../../model/chord_chart.dart';
 import '../theme.dart';
+import 'arrange_timeline.dart';
 
 /// "1:23.456"
 String formatPrecise(double seconds) {
@@ -25,7 +27,8 @@ class ArrangePlayer extends StatefulWidget {
   });
   final ShowController c;
 
-  /// Cifra em edição (rascunho), para mostrar o compasso e andar de compasso em compasso.
+  /// Cifra em edição (rascunho) ou, sem ela, só o BPM, compasso e início detectados: dá a grade,
+  /// o compasso atual e os passos de 1 compasso.
   final ChordChart? chart;
 
   /// "Marcar seção aqui", com o instante ouvido em segundos.
@@ -40,7 +43,6 @@ class ArrangePlayer extends StatefulWidget {
 
 class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker((_) => setState(() {}));
-  double? _drag;
 
   ShowController get c => widget.c;
 
@@ -67,16 +69,11 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
     super.dispose();
   }
 
-  void _seekBy(double delta) {
-    final total = c.currentSong?.seconds ?? 0;
-    c.seekCurrent((c.positionSeconds() + delta).clamp(0, total > 0 ? total : 0).toDouble());
-  }
-
   void _seekBars(int n) {
     final chart = widget.chart;
     if (chart == null) return;
     // Vai para o começo do compasso: o atual (se já passou do começo) ou o vizinho.
-    final pos = c.positionSeconds();
+    final pos = c.heardSeconds();
     var bar = (chart.secondsToBeat(pos) / chart.beatsPerBar).floor();
     if (n < 0 && pos - chart.barStartSeconds(bar) > 0.25) bar++;
     final target = chart.barStartSeconds(bar + n);
@@ -88,15 +85,28 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
     final song = c.currentSong;
     final total = song?.seconds ?? 0;
     final open = c.isOpen;
-    final pos = _drag ?? c.positionSeconds();
+    final pos = c.positionSeconds();
     final chart = widget.chart;
+    if (song != null) c.ensureWaveform(song);
+    final wave = song == null ? null : c.waveformOf(song);
+    final waveErr = song == null ? null : c.waveformErrors[song.id];
+    final waveNote = wave != null
+        ? null
+        : waveErr != null
+        ? 'Sem forma de onda: $waveErr'
+        : c.waveformLoadingId == song?.id
+        ? 'Lendo a forma de onda...'
+        : c.isPlaying
+        ? 'A forma de onda aparece quando a música parar'
+        : null;
     String where = '';
     if (chart != null) {
       final bar = (chart.secondsToBeat(c.heardSeconds()) / chart.beatsPerBar).floor();
       final e = chart.entryAtBar(bar);
-      where = bar < 0
-          ? 'antes do 1º compasso'
-          : 'compasso ${bar + 1}${e >= 0 ? ' · ${chart.sections[e].name}' : ' · depois do fim da cifra'}';
+      final after = e >= 0
+          ? ' · ${chart.sections[e].name}'
+          : (chart.sections.isEmpty ? '' : ' · depois do fim da cifra');
+      where = bar < 0 ? 'antes do 1º compasso' : 'compasso ${bar + 1}$after';
     }
     return Material(
       color: PvColors.surface,
@@ -109,6 +119,16 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ArrangeTimeline(
+              totalSeconds: total,
+              position: c.heardSeconds(),
+              grid: chart,
+              waveform: wave,
+              waveformNote: waveNote,
+              enabled: open && total > 0,
+              onSeek: (t) => c.seekCurrent(t),
+            ),
+            const SizedBox(height: 6),
             Row(
               children: [
                 IconButton.filled(
@@ -118,45 +138,39 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
                   icon: Icon(c.isPlaying ? Icons.pause : Icons.play_arrow),
                 ),
                 const SizedBox(width: 10),
-                SizedBox(
-                  width: 190,
-                  child: Text(
-                    '${formatPrecise(pos)} / ${formatPrecise(total)}',
-                    key: const Key('arrange-time'),
-                    style: const TextStyle(fontSize: 17, fontFeatures: [FontFeature.tabularFigures()]),
-                  ),
-                ),
                 Expanded(
-                  child: Slider(
-                    key: const Key('arrange-seek'),
-                    value: total > 0 ? pos.clamp(0, total).toDouble() : 0,
-                    max: total > 0 ? total : 1,
-                    onChanged: open && total > 0 ? (v) => setState(() => _drag = v) : null,
-                    onChangeEnd: open && total > 0
-                        ? (v) {
-                            c.seekCurrent(v);
-                            setState(() => _drag = null);
-                          }
-                        : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${formatPrecise(pos)} / ${formatPrecise(total)}',
+                        key: const Key('arrange-time'),
+                        style: const TextStyle(fontSize: 17, fontFeatures: [FontFeature.tabularFigures()]),
+                      ),
+                      Text(
+                        open ? where : 'Abra a interface em Saídas para tocar aqui.',
+                        key: const Key('arrange-where'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: PvColors.textDim),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    open ? where : 'Abra a interface em Saídas para tocar aqui.',
-                    key: const Key('arrange-where'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: PvColors.textDim),
-                  ),
+                OutlinedButton.icon(
+                  key: const Key('arrange-bar-back'),
+                  onPressed: open && chart != null ? () => _seekBars(-1) : null,
+                  icon: const Icon(Icons.skip_previous, size: 18),
+                  label: const Text('-1 compasso'),
                 ),
-                _Small('-5 s', open ? () => _seekBy(-5) : null),
-                _Small('-1 comp.', open && chart != null ? () => _seekBars(-1) : null),
-                _Small('+1 comp.', open && chart != null ? () => _seekBars(1) : null),
-                _Small('+5 s', open ? () => _seekBy(5) : null),
+                const SizedBox(width: 6),
+                OutlinedButton.icon(
+                  key: const Key('arrange-bar-forward'),
+                  onPressed: open && chart != null ? () => _seekBars(1) : null,
+                  icon: const Icon(Icons.skip_next, size: 18),
+                  label: const Text('+1 compasso'),
+                ),
                 const SizedBox(width: 8),
                 OutlinedButton(
                   key: const Key('arrange-set-start'),
@@ -177,12 +191,4 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
       ),
     );
   }
-}
-
-class _Small extends StatelessWidget {
-  const _Small(this.label, this.onTap);
-  final String label;
-  final VoidCallback? onTap;
-  @override
-  Widget build(BuildContext context) => TextButton(onPressed: onTap, child: Text(label));
 }

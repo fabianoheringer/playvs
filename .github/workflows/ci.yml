@@ -121,9 +121,6 @@ jobs:
         run: |
           cmake -S . -B build-app -DPLAYVS_WITH_JUCE=ON -DPLAYVS_WITH_WHISPER=ON -DPLAYVS_BUILD_TESTS=OFF
           cmake --build build-app --config Release --target playvs_bridge playvs_speech --parallel
-      - name: Instalador da atualização (spec 0005, A5)
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File app\tools\test_instalar.ps1
       - name: App
         working-directory: app/playvs
         run: |
@@ -140,8 +137,18 @@ jobs:
             Copy-Item "$env:WINDIR/System32/$dll" $out
           }
           Compress-Archive -Path "$out/*" -DestinationPath playvs-windows.zip
+      - name: Instalador (Inno Setup) e teste de instalação silenciosa (spec 0005, A5)
+        shell: powershell
+        run: |
+          $ver = (Select-String -Path app/playvs/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
+          powershell -NoProfile -ExecutionPolicy Bypass -File app\installer\build-installer.ps1 -Version $ver -SourceDir app\playvs\build\windows\x64\runner\Release -OutDir instalador
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File app\installer\test_instalador.ps1 -Setup "instalador\playvs-setup-$ver.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v7
         with:
           name: playvs-windows
-          path: playvs-windows.zip
+          path: |
+            playvs-windows.zip
+            instalador/playvs-setup-*.exe
           retention-days: 30

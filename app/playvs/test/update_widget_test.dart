@@ -41,7 +41,7 @@ void main() {
     final r = makeRig();
     addTearDown(r.dispose);
     r.c.data.lastSeenVersion = '0.1.0';
-    await pumpWithUpdates(tester, r, FakeHttp(manifestFor(goodZip())));
+    await pumpWithUpdates(tester, r, FakeHttp(manifestFor(fakeInstaller())));
     expect(find.text('v0.1.0'), findsOneWidget);
     expect(find.byKey(const Key('update-dialog')), findsNothing);
     await tester.tap(find.byKey(const Key('version-button')));
@@ -60,7 +60,7 @@ void main() {
     final r = makeRig();
     addTearDown(r.dispose);
     r.c.data.lastSeenVersion = '0.1.0';
-    final u = await pumpWithUpdates(tester, r, FakeHttp(manifestFor(goodZip())));
+    final u = await pumpWithUpdates(tester, r, FakeHttp(manifestFor(fakeInstaller())));
     await tester.runAsync(u.check);
     await tester.pump();
     expect(find.text('Nova versão 0.2.0'), findsOneWidget);
@@ -79,7 +79,7 @@ void main() {
     final r = makeRig();
     addTearDown(r.dispose);
     r.c.data.lastSeenVersion = '0.0.9';
-    await pumpWithUpdates(tester, r, FakeHttp(manifestFor(goodZip())));
+    await pumpWithUpdates(tester, r, FakeHttp(manifestFor(fakeInstaller())));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('update-dialog')), findsOneWidget);
     expect(find.text('O que mudou no playvs 0.1.0'), findsOneWidget);
@@ -93,7 +93,7 @@ void main() {
     addTearDown(r.dispose);
     r.c.data.lastSeenVersion = '0.1.0';
     await tester.runAsync(() => r.c.openDevice());
-    await pumpWithUpdates(tester, r, FakeHttp(manifestFor(goodZip())));
+    await pumpWithUpdates(tester, r, FakeHttp(manifestFor(fakeInstaller())));
 
     await tester.tap(find.byKey(const Key('version-button')));
     await tester.pumpAndSettle();
