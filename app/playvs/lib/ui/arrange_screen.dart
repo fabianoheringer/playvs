@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
+import '../model/guide_sections.dart';
+import 'guide_sections_dialog.dart';
 import 'theme.dart';
 
 class ArrangeScreen extends StatefulWidget {
@@ -83,6 +85,20 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     }
   }
 
+  /// Seções sugeridas pela stem guia (spec 0006): a pessoa revisa no diálogo e o resultado
+  /// substitui as seções do rascunho, que só vai para o disco ao salvar.
+  Future<void> _suggestFromGuide(Song song, ChordChart d) async {
+    final rows = await showGuideSectionsDialog(context, song, d);
+    if (rows == null || !mounted) return;
+    final bars = totalBars(song.seconds, bpm: d.bpm, beatsPerBar: d.beatsPerBar, startSeconds: d.startSeconds);
+    final next = applySuggestions(d, rows, songBars: bars);
+    _edit(() {
+      draft = next;
+      section = 0;
+    });
+    _say('${next.sections.length} seções aplicadas pela guia. Confira e salve.');
+  }
+
   Future<String?> _ask(String title, String initial, {String hint = ''}) {
     final ctl = TextEditingController(text: initial);
     return showDialog<String>(
@@ -139,9 +155,20 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             label: const Text('Carregar arquivo de cifra'),
           ),
           const SizedBox(width: 8),
-          const Tooltip(
-            message: 'Detectar acordes pelo áudio: vem depois (issue #15)',
-            child: OutlinedButton(onPressed: null, child: Text('Detectar por IA (depois)')),
+          Tooltip(
+            message: guideStemOf(song) == null
+                ? 'Esta música não tem stem guia'
+                : d == null
+                    ? 'Comece a cifra (com o BPM) antes'
+                    : c.isPlaying
+                        ? 'Pare a música para analisar'
+                        : 'Acha as falas da guia (Intro, Verso, Refrão...) e propõe as seções',
+            child: OutlinedButton.icon(
+              key: const Key('arrange-guide-sections'),
+              onPressed: guideStemOf(song) == null || d == null || c.isPlaying ? null : () => _suggestFromGuide(song, d),
+              icon: const Icon(Icons.record_voice_over),
+              label: const Text('Seções pela guia'),
+            ),
           ),
           const SizedBox(width: 8),
           FilledButton.icon(

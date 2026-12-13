@@ -11,6 +11,7 @@ option(PLAYVS_WITH_JUCE "Baixa a JUCE e compila a camada de dispositivo e o play
 option(PLAYVS_RTSAN "Compila com o RealtimeSanitizer (LLVM 20+)" OFF)
 option(PLAYVS_TSAN "Compila com o ThreadSanitizer" OFF)
 option(PLAYVS_BUILD_BRIDGE "Compila a ponte do app (spec 0004); a DLL só com PLAYVS_WITH_JUCE" ON)
+option(PLAYVS_WITH_WHISPER "Baixa o whisper.cpp e compila a playvs_speech (seções pela guia, spec 0006)" OFF)
 
 include(cmake/PlayvsWarnings.cmake)
 
@@ -40,4 +41,8 @@ endif()
 
 if(PLAYVS_BUILD_BRIDGE)
   add_subdirectory(app/native)
+endif()
+
+if(PLAYVS_WITH_WHISPER)
+  add_subdirectory(app/speech)
 endif()

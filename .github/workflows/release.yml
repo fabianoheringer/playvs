@@ -47,8 +47,8 @@ jobs:
           C:\flutter\bin\flutter.bat config --no-analytics
       - name: Ponte do motor (JUCE e ASIO)
         run: |
-          cmake -S . -B build-app -DPLAYVS_WITH_JUCE=ON -DPLAYVS_BUILD_TESTS=OFF
-          cmake --build build-app --config Release --target playvs_bridge --parallel
+          cmake -S . -B build-app -DPLAYVS_WITH_JUCE=ON -DPLAYVS_WITH_WHISPER=ON -DPLAYVS_BUILD_TESTS=OFF
+          cmake --build build-app --config Release --target playvs_bridge playvs_speech --parallel
       - name: App
         working-directory: app/playvs
         shell: pwsh
@@ -61,6 +61,7 @@ jobs:
         run: |
           $out = "app/playvs/build/windows/x64/runner/Release"
           if (-not (Test-Path "$out/playvs_bridge.dll")) { throw "a playvs_bridge.dll não entrou no pacote" }
+          if (-not (Test-Path "$out/playvs_speech.dll")) { throw "a playvs_speech.dll não entrou no pacote" }
           foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
             Copy-Item "$env:WINDIR/System32/$dll" $out
           }
