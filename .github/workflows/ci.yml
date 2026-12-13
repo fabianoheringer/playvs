@@ -96,6 +96,11 @@ jobs:
         run: flutter pub get
       - name: Análise
         run: flutter analyze
+      - name: Pesos do BTC (spec 0008)
+        working-directory: .
+        run: |
+          tools/btc-convert/fetch_and_convert.sh "$RUNNER_TEMP/btc-large-v1.bin"
+          echo "PLAYVS_BTC_WEIGHTS=$RUNNER_TEMP/btc-large-v1.bin" >> "$GITHUB_ENV"
       - name: Testes
         run: flutter test
       - name: Gerador do manifesto de versão (spec 0005)

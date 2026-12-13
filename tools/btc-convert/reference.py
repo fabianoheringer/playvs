@@ -39,7 +39,7 @@ def main():
     model_cfg["num_chords"] = 170
     model = BTC_model(config=model_cfg)
     ckpt = load(ckpt_path)
-    model.load_state_dict(ckpt["model"])
+    model.load_state_dict({k: torch.from_numpy(v) for k, v in ckpt["model"].items()})
     model.eval()
     rng = numpy.random.default_rng(8)
     x = rng.standard_normal((1, 108, 144)).astype(numpy.float32)
