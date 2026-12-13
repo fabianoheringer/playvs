@@ -2,19 +2,37 @@
 # - playvs_bridge_core: o núcleo da ponte, sem JUCE (compila e testa no CI comum).
 # - playvs_bridge: a DLL do app, com a linha de mensagens e os aparelhos da JUCE
 #   (só com -DPLAYVS_WITH_JUCE=ON; a JUCE entra só pela engine/device-juce).
+# - dr_mp3 (domínio público ou MIT-0, um só .h): decodifica MP3 na importação (R33). Fixo num
+#   commit; sem rede, passar -DFETCHCONTENT_SOURCE_DIR_DR_LIBS=<clone>.
+include(FetchContent)
+FetchContent_Declare(dr_libs
+  GIT_REPOSITORY https://github.com/mackron/dr_libs.git
+  GIT_TAG dfbebc36e7a17a0f9511798c1bd77d96f0e74413
+  SOURCE_SUBDIR sem-cmake)  # só o cabeçalho: não entra o CMakeLists dos testes deles
+FetchContent_MakeAvailable(dr_libs)
+
+# Código de terceiros: compilado à parte, sem os avisos-como-erro do playvs.
+add_library(playvs_drmp3 OBJECT src/dr_mp3_impl.c)
+target_include_directories(playvs_drmp3 PUBLIC ${dr_libs_SOURCE_DIR})
+if(PLAYVS_TSAN)
+  target_compile_options(playvs_drmp3 PRIVATE -fsanitize=thread -g)
+endif()
+
 add_library(playvs_bridge_core OBJECT
   src/bridge.cpp
+  src/mp3_reader.cpp
   src/resampler.cpp
   src/thread_executor.cpp)
 target_include_directories(playvs_bridge_core
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
-  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/engine/src)
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/engine/src ${dr_libs_SOURCE_DIR})
 target_compile_definitions(playvs_bridge_core PUBLIC PLAYVS_BRIDGE_BUILD)
 target_link_libraries(playvs_bridge_core PUBLIC playvs_engine playvs_stemgen)
 playvs_set_compile_options(playvs_bridge_core)
 
 if(PLAYVS_BUILD_TESTS)
-  add_executable(playvs_bridge_tests tests/bridge_test.cpp tests/resampler_test.cpp $<TARGET_OBJECTS:playvs_bridge_core>)
+  add_executable(playvs_bridge_tests tests/bridge_test.cpp tests/resampler_test.cpp tests/mp3_test.cpp
+    $<TARGET_OBJECTS:playvs_bridge_core> $<TARGET_OBJECTS:playvs_drmp3>)
   target_include_directories(playvs_bridge_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/engine/src)
   target_link_libraries(playvs_bridge_tests PRIVATE playvs_bridge_core GTest::gtest_main)
@@ -24,7 +42,7 @@ if(PLAYVS_BUILD_TESTS)
 endif()
 
 if(TARGET playvs_device_juce)
-  add_library(playvs_bridge SHARED src/bridge_juce.cpp $<TARGET_OBJECTS:playvs_bridge_core>)
+  add_library(playvs_bridge SHARED src/bridge_juce.cpp $<TARGET_OBJECTS:playvs_bridge_core> $<TARGET_OBJECTS:playvs_drmp3>)
   target_include_directories(playvs_bridge PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_link_libraries(playvs_bridge PRIVATE
     playvs_bridge_core

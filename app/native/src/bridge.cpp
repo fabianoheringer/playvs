@@ -32,6 +32,7 @@
 #include "playvs/engine.h"
 #include "playvs/stem_gen.h"
 #include "resampler.h"
+#include "mp3_reader.h"
 #include "wav_reader.h"
 
 namespace playvs::bridge {
@@ -643,16 +644,33 @@ char* pvb_scan_folder(const char* folder) {
     if (!it->is_regular_file(ec)) continue;
     std::string ext = toUtf8(it->path().extension());
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (ext == ".wav") wavs.push_back(it->path());
+    if (ext == ".wav" || ext == ".mp3") wavs.push_back(it->path());
   }
   if (ec) return dup(errJson(PV_ERR_IO, "não consegui ler a pasta: " + ec.message()));
   std::sort(wavs.begin(), wavs.end());
   std::string files = "[";
   for (std::size_t i = 0; i < wavs.size(); ++i) {
-    playvs::WavReader reader;
     const std::string path = toUtf8(wavs[i]);
-    const pv_result r = reader.open(path.c_str());
     files += (i ? "," : "") + std::string("{\"file\":") + jsonString(toUtf8(wavs[i].filename()));
+    if (playvs::convert::isMp3Path(path)) {
+      // MP3: sempre decodificado para WAV a 48 kHz na importação (spec 0004, R33).
+      playvs::convert::Mp3Reader mp3;
+      if (mp3.open(path) != PV_OK) {
+        files += ",\"ok\":false,\"convertible\":false,\"channels\":0,\"sampleRate\":0,\"frames\":0,\"error\":" +
+                 jsonString(mp3.error()) + "}";
+        continue;
+      }
+      const playvs::convert::Resampler rs(mp3.info().sample_rate, playvs::convert::kTargetRate);
+      files += ",\"ok\":false,\"convertible\":" + std::string(rs.ok() ? "true" : "false") +
+               ",\"channels\":" + std::to_string(mp3.info().channels) +
+               ",\"sampleRate\":" + std::to_string(mp3.info().sample_rate) +
+               ",\"frames\":" + std::to_string(mp3.info().frames) +
+               ",\"error\":" + jsonString(rs.ok() ? path + ": MP3, vira WAV de 48 kHz na importação" : path + ": " + rs.error()) +
+               "}";
+      continue;
+    }
+    playvs::WavReader reader;
+    const pv_result r = reader.open(path.c_str());
     if (r == PV_OK) {
       files += ",\"ok\":true,\"convertible\":false,\"channels\":" + std::to_string(reader.info().channels) +
                ",\"sampleRate\":" + std::to_string(reader.info().sample_rate) +

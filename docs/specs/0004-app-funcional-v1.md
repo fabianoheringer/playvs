@@ -23,7 +23,8 @@ como "depois" na tela, sem botão morto que pareça funcionar.
 - Vídeo (issue #13): o painel fica reservado e mostra a próxima música.
 - Conversão de taxa durante o show: o motor continua tocando só 48 kHz. WAV em outra taxa é
   convertido uma vez, na importação (R18), nunca durante a execução.
-- Formato `.playvs`, FLAC, LUFS, cache e biblioteca: fase 2.
+- MP3 no motor: o motor não decodifica MP3. O MP3 vira WAV uma vez, na importação (R33).
+- Formato `.playvs`, FLAC, AAC/M4A, OGG, LUFS, cache e biblioteca: fase 2.
 - Instalador assinado. O CI entrega um .zip com o .exe e as DLLs.
 - Detecção de acordes por IA (issue #15).
 - Reabertura automática da interface depois de DEVICE_LOST (fase 2): o app para e o Fabiano
@@ -139,6 +140,7 @@ inicio: 2.5
 | R29 | Montagem: o controle de reprodução tem, nesta ordem, voltar 1 compasso, tocar, pausar e avançar 1 compasso; os botões "-1 compasso" e "+1 compasso" saem | Obrigatório |
 | R30 | Montagem: "Abrir" e "Colar" viram um botão "Gerar cifras" com o menu "Do arquivo", "Colar do site" e "Gerar com IA" (acordes pelo áudio, spec 0008); a opção indisponível fica desligada com o motivo | Obrigatório |
 | R31 | Montagem: seções de mesmo nome (sem diferença de maiúsculas, acentos e espaços) recebem os acordes umas das outras: trocar um compasso numa seção preenche o mesmo compasso nas outras de mesmo nome onde ele está vazio; trocar na primeira seção do nome (o modelo) muda também onde ele ainda está igual ao de antes; trocar numa das outras é edição separada e não mexe nas demais. Uma seção marcada com nome que já tem acordes nasce com eles. "Copiar para as outras" copia a seção inteira (só acordes) para as de mesmo nome | Obrigatório |
+| R33 | MP3 (camada III, mono ou estéreo, de 22,05 a 48 kHz, taxa de bits constante ou variável) na pasta da música é importado como os WAVs: vira um WAV de 48 kHz uma vez, na importação, sem mudar o original, e entra alinhado com os outros stems; extensão `.mp3` sem diferença de maiúsculas (pedido do Fabiano em 13/12/2026: "muitos stems são assim") | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -186,6 +188,17 @@ inicio: 2.5
   continuam alinhados entre si. A conversão roda em até 4 linhas próprias, fora da linha do
   cliente, com progresso na Setlist. Arquivo já convertido e mais novo que o original é
   reaproveitado. Float de 32 bits evita corte em picos entre amostras.
+- **MP3 (R33):** a importação lista `.mp3` junto com `.wav` e manda todo MP3 para a mesma
+  conversão do R18, que grava `<pasta da música>/playvs-48k/<nome>.mp3.wav` (o `.wav` no fim evita
+  colidir com um `baixo.wav` ao lado de um `baixo.mp3`). O id do stem e o papel saem do nome do
+  original (`baixo.mp3` → `baixo`). Decodificador: dr_mp3 (um só cabeçalho, domínio público ou
+  MIT-0, fixo num commit no CMake), só na ponte, numa unidade de compilação à parte; nada de JUCE
+  e nada no motor. Ele lê a marca Info/LAME e tira o atraso e o enchimento do codificador, então
+  o quadro 0 do convertido é o quadro 0 da música e o comprimento é o do original; sem a marca
+  (alguns codificadores antigos), o áudio sai com o atraso do decodificador, cerca de 529 amostras
+  (11 ms), igual em todos os stems MP3 da mesma música. MP3 a 48 kHz só é decodificado, sem filtro;
+  em 44,1 ou 32 kHz passa pelo conversor do R18; abaixo de 22,05 kHz é recusado como o WAV. A
+  contagem de quadros vem da marca ou dos cabeçalhos dos quadros, sem decodificar o arquivo.
 - **Posição na Montagem (R20):** `pv_engine_set_playlist_at(..., start_sample)` (e
   `pvb_set_playlist_at`) é o `set_playlist` com a primeira música começando em `start_sample`:
   na linha do cliente, com o transporte parado, os leitores posicionam e os buffers enchem a
@@ -235,6 +248,7 @@ inicio: 2.5
 | `app.json` corrompido | Lê o `app.json.bak`; se também falhar, abre vazio e guarda o corrompido como `app.json.corrompido` |
 | Interface volta depois de solta | Faixa diz "Interface desconectada: reabra em Saídas"; reabrir mantém a música escolhida, na posição 0 |
 | Disco cheio ou pasta sem permissão na conversão | A música não entra; a Setlist mostra o arquivo e o motivo; o original fica intacto e o convertido pela metade é apagado |
+| MP3 corrompido, sem áudio ou truncado | O arquivo fica de fora com o nome e o motivo na Setlist; um MP3 que acaba antes do que os cabeçalhos prometem falha na conversão sem deixar arquivo pela metade; os outros stems entram |
 | WAV ilegível para a onda | A linha do tempo diz "Sem forma de onda" com o motivo; grade, seções, clique e passos continuam |
 | Disco lento | Contador de falhas sobe, faixa mostra DISK_UNDERRUN com o stem; a música segue |
 
@@ -330,10 +344,21 @@ inicio: 2.5
   editar o 2º Refrão para Am e depois trocar o 1º para C deixa o 2º em Am e muda o 3º; "refrao"
   casa com "Refrão"; marcar "Refrão" pelo player nasce com os acordes; "Copiar para as outras"
   sobrescreve os acordes e mantém a letra.
+- A31 (R33): testes C++ da ponte com MP3 sintéticos do LAME (gerados por
+  `app/native/tests/mp3/gerar_mp3.py`, embutidos num `.h`): um MP3 de 22050 quadros a 44,1 kHz
+  estéreo lê 22050 quadros (sem atraso nem enchimento) e um de 12000 a 48 kHz mono lê 12000; o de
+  44,1 kHz vira 24000 quadros a 48 kHz, com o pulso do quadro 11025 no quadro 12000 (±2), o seno
+  de 1 kHz da esquerda com erro abaixo de -30 dBFS contra o seno ideal (fase certa) e a direita
+  abaixo de -50 dBFS longe do pulso; o de 48 kHz sai amostra por amostra igual ao decodificado;
+  bytes que não são MP3 e um MP3 cortado ao meio são recusados com o nome, sem deixar arquivo;
+  `pvb_scan_folder` lista `BAIXO.MP3` como convertível com taxa, canais e quadros. Teste do app:
+  a importação de uma pasta com `Click.MP3`, `baixo.mp3` e `baixo.wav` converte os MP3 para
+  `playvs-48k/<nome>.mp3.wav`, os ids são `Click`, `baixo` e `baixo-2`, o click vai para o bus
+  de click e na segunda importação nada é convertido de novo.
 
 ## Plano de teste
 
-A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A28 no `flutter test` (CI Linux). A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A28 no `flutter test` (CI Linux); A31 nos dois. A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos

@@ -4,12 +4,14 @@
 #include "resampler.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <numeric>
 
+#include "mp3_reader.h"
 #include "wav_reader.h"
 
 namespace playvs::convert {
@@ -59,6 +61,12 @@ void writeHeader(std::ofstream& f, uint32_t channels, uint64_t frames) {
 }
 
 }  // namespace
+
+bool isMp3Path(const std::string& utf8Path) {
+  std::string ext = fromUtf8(utf8Path).extension().string();
+  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return ext == ".mp3";
+}
 
 Resampler::Resampler(uint32_t inRate, uint32_t outRate) : in_(inRate), out_(outRate) {
   if (inRate < kMinRate || inRate > kMaxRate) {
@@ -131,11 +139,29 @@ pv_result convertFile(const std::string& srcUtf8, const std::string& dstUtf8, st
     if (error != nullptr) *error = why;
     return code;
   };
-  WavReader reader;
-  if (const pv_result r = reader.open(srcUtf8.c_str(), true); r != PV_OK) return fail(r, reader.error());
-  const WavInfo info = reader.info();
+  // Origem: WAV em qualquer taxa (R18) ou MP3 (R33), lidos aos pedaços do mesmo jeito.
+  WavReader wav;
+  Mp3Reader mp3;
+  const bool isMp3 = isMp3Path(srcUtf8);
+  struct {
+    uint32_t sample_rate, channels;
+    int64_t frames;
+  } info{};
+  if (isMp3) {
+    if (const pv_result r = mp3.open(srcUtf8); r != PV_OK) return fail(r, mp3.error());
+    info = {mp3.info().sample_rate, mp3.info().channels, mp3.info().frames};
+  } else {
+    if (const pv_result r = wav.open(srcUtf8.c_str(), true); r != PV_OK) return fail(r, wav.error());
+    info = {wav.info().sample_rate, wav.info().channels, wav.info().frames};
+  }
+  auto readChunk = [&](float* dst, uint32_t frames, uint32_t* got) {
+    return isMp3 ? mp3.read(dst, frames, got) : wav.read(dst, frames, got);
+  };
+  auto readError = [&]() -> const std::string& { return isMp3 ? mp3.error() : wav.error(); };
   const Resampler rs(info.sample_rate, kTargetRate);
   if (!rs.ok()) return fail(PV_ERR_FORMAT, srcUtf8 + ": " + rs.error());
+  // Já em 48 kHz (só MP3 chega aqui assim): copia, sem passar pelo filtro.
+  const bool same = info.sample_rate == kTargetRate;
 
   const std::filesystem::path dst = fromUtf8(dstUtf8);
   std::filesystem::path tmp = dst;
@@ -161,7 +187,7 @@ pv_result convertFile(const std::string& srcUtf8, const std::string& dstUtf8, st
     auto loadUntil = [&](int64_t lastNeeded) -> pv_result {
       while (!eof && winStart + static_cast<int64_t>(win.size() / ch) <= lastNeeded) {
         uint32_t got = 0;
-        const pv_result r = reader.read(chunk.data(), WavReader::kChunkFrames, &got);
+        const pv_result r = readChunk(chunk.data(), WavReader::kChunkFrames, &got);
         if (r != PV_OK) return r;
         win.insert(win.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(got) * ch);
         if (got < WavReader::kChunkFrames) eof = true;
@@ -183,10 +209,16 @@ pv_result convertFile(const std::string& srcUtf8, const std::string& dstUtf8, st
       if (const pv_result r = loadUntil(lastI0 + taps / 2); r != PV_OK) {
         f.close();
         std::filesystem::remove(tmp, ec);
-        return fail(r, reader.error());
+        return fail(r, readError());
       }
       const int64_t winFrames = static_cast<int64_t>(win.size() / ch);
-      for (int64_t i = 0; i < count; ++i) {
+      for (int64_t i = 0; same && i < count; ++i) {
+        const int64_t j = o0 + i - winStart;
+        for (uint32_t c = 0; c < ch; ++c)
+          outBuf[static_cast<std::size_t>(i) * ch + c] =
+              j < winFrames ? win[static_cast<std::size_t>(j) * ch + c] : 0.0f;
+      }
+      for (int64_t i = 0; !same && i < count; ++i) {
         const int64_t num = (o0 + i) * rs.down();
         const int64_t i0 = num / rs.up();
         const double* h = rs.phase(static_cast<uint32_t>(num % rs.up()));

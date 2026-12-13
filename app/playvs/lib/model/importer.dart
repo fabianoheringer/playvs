@@ -1,6 +1,7 @@
-// Importação de uma pasta de WAVs (spec 0004, Dados do app): confere os arquivos pela ponte,
+// Importação de uma pasta de WAVs e MP3 (spec 0004, Dados do app): confere os arquivos pela ponte,
 // escolhe o papel pelo nome e grava o manifesto da spec 0002 em playvs-manifest.json. WAV em outra
-// taxa (44,1 kHz, 96 kHz...) é convertido uma vez para 48 kHz em playvs-48k/ (R18).
+// taxa (44,1 kHz, 96 kHz...) é convertido uma vez para 48 kHz em playvs-48k/ (R18); MP3 vira WAV
+// de 48 kHz ali também (R33), em `<nome>.mp3.wav`.
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +17,10 @@ const int kMaxStems = 64;
 
 /// Subpasta da música com os WAVs convertidos para 48 kHz (spec 0004, R18).
 const String kConvertedDir = 'playvs-48k';
+
+/// Nome do convertido em playvs-48k/: o WAV mantém o nome; o MP3 ganha `.wav` no fim (R33), para não
+/// colidir com um WAV de mesmo nome na pasta.
+String convertedName(String file) => p.extension(file).toLowerCase() == '.wav' ? file : '$file.wav';
 
 /// Progresso da conversão: arquivos prontos de [total].
 typedef ImportProgress = void Function(int done, int total);
@@ -88,7 +93,7 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
   }
   if (good.length + toConvert.length > kMaxStems) {
     return ImportResult(null, [
-      'a pasta tem ${good.length + toConvert.length} WAVs; o motor toca até $kMaxStems por música',
+      'a pasta tem ${good.length + toConvert.length} arquivos de áudio; o motor toca até $kMaxStems por música',
     ]);
   }
   if (toConvert.isNotEmpty) {
@@ -98,7 +103,7 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
     good.sort((a, b) => order(a).compareTo(order(b)));
   }
   if (good.isEmpty) {
-    return ImportResult(null, [...problems, if (files.isEmpty) 'nenhum WAV na pasta $folder']);
+    return ImportResult(null, [...problems, if (files.isEmpty) 'nenhum WAV ou MP3 na pasta $folder']);
   }
   final pocRoles = _rolesFromPocManifest(folder);
   final used = <String>{};
@@ -106,10 +111,12 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
   var frames = 0;
   for (final f in good) {
     final file = f['file'] as String;
-    var stemId = p.basenameWithoutExtension(file);
+    // O id vem do original (baixo.mp3 -> baixo), não do convertido (baixo.mp3.wav).
+    final base = p.basenameWithoutExtension((f['origin'] ?? file) as String);
+    var stemId = base;
     var k = 2;
     while (!used.add(stemId)) {
-      stemId = '${p.basenameWithoutExtension(file)}-${k++}';
+      stemId = '$base-${k++}';
     }
     final role = pocRoles[f['origin'] ?? file] ?? roleForFile(file);
     stems.add(
@@ -138,7 +145,8 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
 }
 
 /// Marca ao lado do convertido: tamanho, data e formato do original de onde ele veio.
-File _originFile(String folder, String name) => File(p.join(folder, kConvertedDir, '$name.origem.json'));
+File _originFile(String folder, String name) =>
+    File(p.join(folder, kConvertedDir, '${convertedName(name)}.origem.json'));
 
 Map<String, Object> _originOf(File src, Map<String, dynamic> f) => {
   'size': src.lengthSync(),
@@ -151,7 +159,7 @@ Map<String, Object> _originOf(File src, Map<String, dynamic> f) => {
 /// O convertido existe e veio deste mesmo original (data mais antiga não engana: confere tudo).
 bool _isFresh(String folder, String name, Map<String, Object> origin) {
   try {
-    if (!File(p.join(folder, kConvertedDir, name)).existsSync()) return false;
+    if (!File(p.join(folder, kConvertedDir, convertedName(name))).existsSync()) return false;
     final saved = jsonDecode(_originFile(folder, name).readAsStringSync()) as Map<String, dynamic>;
     return origin.entries.every((e) => saved[e.key] == e.value);
   } catch (_) {
@@ -159,8 +167,8 @@ bool _isFresh(String folder, String name, Map<String, Object> origin) {
   }
 }
 
-/// Converte para 48 kHz o que ainda não foi convertido (ou mudou desde a última vez) e devolve as
-/// entradas como se fossem WAVs bons, com file = `playvs-48k/nome.wav`. Só entra o convertido que
+/// Converte para WAV a 48 kHz o que ainda não foi convertido (ou mudou desde a última vez) e devolve
+/// as entradas como se fossem WAVs bons, com file = `playvs-48k/nome.wav` (ou `nome.mp3.wav`). Só entra o convertido que
 /// tem a marca do original atual: uma reconversão que falha não deixa o áudio velho passar.
 Future<List<Map<String, dynamic>>> _convert(
   Engine engine,
@@ -174,7 +182,7 @@ Future<List<Map<String, dynamic>>> _convert(
   for (final f in files) {
     final name = f['file'] as String;
     final src = File(p.join(folder, name));
-    final dst = File(p.join(folder, kConvertedDir, name));
+    final dst = File(p.join(folder, kConvertedDir, convertedName(name)));
     if (src.path.contains(RegExp(r'[\t\n\r]'))) {
       problems.add('$name: caminho com tab ou quebra de linha, não dá para converter');
       continue;
@@ -194,8 +202,8 @@ Future<List<Map<String, dynamic>>> _convert(
   if (jobs.isNotEmpty) {
     final before = {
       for (final name in pending.keys)
-        name: File(p.join(folder, kConvertedDir, name)).existsSync()
-            ? File(p.join(folder, kConvertedDir, name)).lastModifiedSync()
+        name: File(p.join(folder, kConvertedDir, convertedName(name))).existsSync()
+            ? File(p.join(folder, kConvertedDir, convertedName(name))).lastModifiedSync()
             : null,
     };
     onProgress?.call(0, jobs.length);
@@ -213,7 +221,7 @@ Future<List<Map<String, dynamic>>> _convert(
       problems.addAll(st.errors.map((e) => 'conversão para 48 kHz: $e'));
       // Convertido de agora: o arquivo existe e foi trocado (o rename muda a data).
       for (final e in pending.entries) {
-        final dst = File(p.join(folder, kConvertedDir, e.key));
+        final dst = File(p.join(folder, kConvertedDir, convertedName(e.key)));
         if (!dst.existsSync() || dst.lastModifiedSync() == before[e.key]) continue;
         try {
           _originFile(folder, e.key).writeAsStringSync(jsonEncode(e.value), flush: true);
@@ -229,7 +237,7 @@ Future<List<Map<String, dynamic>>> _convert(
     if (!_isFresh(folder, name, _originOf(File(p.join(folder, name)), f))) continue;
     final rate = (f['sampleRate'] as num).toInt();
     final frames = ((f['frames'] as num).toInt() * 48000 / rate).round();
-    out.add({...f, 'file': '$kConvertedDir/$name', 'ok': true, 'sampleRate': 48000, 'frames': frames, 'origin': name});
+    out.add({...f, 'file': '$kConvertedDir/${convertedName(name)}', 'ok': true, 'sampleRate': 48000, 'frames': frames, 'origin': name});
   }
   return out;
 }

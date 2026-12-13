@@ -65,15 +65,16 @@ PVB_EXPORT char* pvb_poll_events_json(void);
 /* Sem motor, em qualquer linha. */
 /* Manifesto: {"ok":true,"title":"...","frames":N,"stems":[{"id","file","role","bus","gainDb","channels","frames"}]}. */
 PVB_EXPORT char* pvb_song_info(const char* manifest_path);
-/* WAVs da pasta (sem subpastas): {"ok":true,"files":[{"file","ok","channels","sampleRate","frames","error",
- * "convertible"}]}. ok=false com convertible=true: WAV bom em outra taxa, que pvb_convert_start converte. */
+/* WAVs e MP3 da pasta (sem subpastas): {"ok":true,"files":[{"file","ok","channels","sampleRate","frames","error",
+ * "convertible"}]}. ok=false com convertible=true: WAV bom em outra taxa ou MP3 (R33), que pvb_convert_start
+ * converte para WAV a 48 kHz. */
 PVB_EXPORT char* pvb_scan_folder(const char* folder);
 /* Gera músicas de teste numa linha própria; acompanhar com pvb_gen_stems_status. */
 PVB_EXPORT char* pvb_gen_stems_start(const char* out_folder, int32_t songs, double minutes);
 /* {"running":bool,"song":n,"stem":n,"stems":n,"songs":n,"error":"","done":bool} */
 PVB_EXPORT char* pvb_gen_stems_status(void);
 
-/* Converte WAVs para 48 kHz (spec 0004, R18) em até 4 linhas próprias. jobs: linhas
+/* Converte WAVs e MP3 para WAV a 48 kHz (spec 0004, R18 e R33) em até 4 linhas próprias. jobs: linhas
  * "origem\tdestino" separadas por '\n'. Acompanhar com pvb_convert_status. */
 PVB_EXPORT char* pvb_convert_start(const char* jobs);
 /* {"running":bool,"total":n,"finished":n,"errors":["motivo",...]} */
