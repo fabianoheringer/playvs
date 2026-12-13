@@ -29,9 +29,9 @@ rascunho, que vai para o disco ao salvar, como qualquer outra edição.
 | --- | --- | --- |
 | R1 | A stem guia é a de papel `guide` (nome com "guia", "guide", "cue"); sem ela o botão fica desligado e diz o motivo | Obrigatório |
 | R2 | As falas são achadas pelo nível do sinal (janelas de 10 ms, limiar de 15 dB sobre o piso de ruído e no mínimo -50 dBFS; pausas de até 350 ms juntam palavras; menos de 120 ms é descartado) | Obrigatório |
-| R3 | O texto reconhecido vira o nome em português (Verse → Verso, Chorus → Refrão, Bridge → Ponte, Pre-chorus → Pré-refrão, Outro/Ending → Final...), com o número dito; contagem ("1, 2, 3, 4") é ignorada e "de novo"/"again" repete a anterior | Obrigatório |
+| R3 | O nome da seção é o que a guia falou, na grafia do idioma falado ("Verso 2", "Verse 2", "Turnaround", "Pré-refrão", "Refrão final"): o termo de seção e as palavras de seção logo depois (até 3), com o número dito em algarismos; o que vem antes ("agora o...") e a contagem depois ficam de fora. Contagem sozinha ("1, 2, 3, 4") é ignorada e "de novo"/"again" repete a anterior. Alterado em 13/12/2026 a pedido do Fabiano: antes traduzia para o português | Obrigatório |
 | R4 | A seção começa na primeira barra de compasso depois da fala (a guia fala no compasso de antes), pelo BPM, compasso e início da cifra; fala na contagem é o compasso 1 | Obrigatório |
-| R5 | Sem nome reconhecido a seção vem como "Seção N"; se a primeira fala vem depois do compasso 1, entra uma "Intro" antes | Obrigatório |
+| R5 | Fala fora da lista de termos usa as palavras ouvidas se forem até 3 (ex.: "Coral"); mais que isso, ou sem reconhecimento, vira "Seção N". Se a primeira fala vem depois do compasso 1, entra uma "Intro" antes | Obrigatório |
 | R6 | A proposta só muda o rascunho depois de "Aplicar", com cada linha revisável (incluir, nome, compasso ±1); BPM, compasso, início e tom não mudam; seções iguais seguidas viram uma com repetição | Obrigatório |
 | R7 | O reconhecimento roda no notebook, sem internet, com o Whisper (whisper.cpp) e o modelo `ggml-base-q5_1.bin`, baixado uma vez para `%LOCALAPPDATA%\playvs\modelos` quando a pessoa pede | Obrigatório |
 | R8 | Sem a biblioteca de fala ou sem o modelo, a análise ainda acha as falas e propõe as seções sem nome, dizendo o motivo | Obrigatório |
@@ -82,12 +82,15 @@ rascunho, que vai para o disco ao salvar, como qualquer outra edição.
 
 - A1 (R2): falas sintéticas são achadas com começo e fim em até 20 ms; palavras com pausa curta
   são uma fala; trecho de 50 ms e silêncio digital não contam.
-- A2 (R3): "Verse one" → "Verso 1", "Chorus" → "Refrão", "Pre-chorus" → "Pré-refrão",
-  "1, 2, 3, 4" é contagem, "Again" repete, texto qualquer é desconhecido.
+- A2 (R3, R5): "Verse one" → "Verse 1", "Verso dois" → "Verso 2", "Chorus" → "Chorus",
+  "Turn around" → "Turnaround", "Pre-chorus" → "Pre-Chorus", "Agora o refrão" → "Refrão",
+  "Refrão final" → "Refrão final", "Chorus. One, two, three, four" → "Chorus"; "1, 2, 3, 4" é
+  contagem, "Again" repete, "Coral" vira "Coral" e uma frase longa fica sem nome.
 - A3 (R4): a 120 BPM em 4/4 com início em 1 s, fala no tempo 1 ou 3 do compasso 4 (ou 40 ms
   antes) começa a seção no compasso 5; fala na contagem é o compasso 1.
-- A4 (R5): falas com Intro, contagem, Verse 1, Chorus, Again e texto desconhecido viram Intro,
-  Verso 1, Refrão, Refrão, Seção 1 nos compassos certos; sem reconhecimento, Intro + Seção N.
+- A4 (R5): falas com Intro, contagem, Verse 1, Chorus, Again e Turn around viram Intro,
+  Verse 1, Chorus, Chorus, Turnaround nos compassos certos; frase longa vira Seção N; sem
+  reconhecimento, Intro + Seção N.
 - A5 (R6): aplicar dá os tamanhos certos, junta Refrão + Refrão em ×2, traz acordes e letra da
   seção de mesmo nome e tamanho e relê igual pelo leitor da cifra.
 - A6 (R2): WAV de 48 kHz, 24 bits, estéreo vira 16 kHz mono com a fala no lugar; o passa-baixa

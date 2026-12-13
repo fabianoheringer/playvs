@@ -78,29 +78,35 @@ class CueLabel {
   const CueLabel(this.kind, [this.name]);
   final CueKind kind;
 
-  /// Nome da seção em português, com o número se a guia disse ("Verso 2").
+  /// Nome como foi falado, com o número se a guia disse ("Verso 2", "Verse 2", "Turnaround").
   final String? name;
   @override
   String toString() => 'CueLabel($kind, $name)';
 }
 
-/// Palavras da guia (português e inglês) para o nome da seção na cifra. A ordem importa:
-/// "pré-refrão" antes de "refrão".
-const List<(String, String)> _sectionWords = [
-  (r'pre ?refrao|pre ?chorus|pre ?coro', 'Pré-refrão'),
-  (r'intro|introducao|introduction', 'Intro'),
-  (r'refrao|chorus|coro|refrain', 'Refrão'),
-  (r'verso|verse|estrofe', 'Verso'),
-  (r'ponte|bridge', 'Ponte'),
-  (r'interludio|interlude', 'Interlúdio'),
-  (r'instrumental', 'Instrumental'),
-  (r'solo', 'Solo'),
-  (r'final|ending|outro|fim|finalizacao', 'Final'),
-  (r'tag', 'Tag'),
-  (r'vamp', 'Vamp'),
-  (r'break ?down|break', 'Break'),
-  (r'turnaround|virada', 'Virada'),
+/// Palavras de seção que a guia fala (português e inglês), já sem acento, para reconhecer que a
+/// fala é uma seção. O nome que vai para a cifra é o que foi falado (R3), não uma tradução.
+/// Termos de duas palavras vêm antes dos de uma ("pre chorus" antes de "chorus").
+const List<String> _sectionWords = [
+  r'pre ?refrao', r'pre ?chorus', r'pre ?coro', r'pos ?refrao', r'post ?chorus', r'turn ?around',
+  r'break ?down', r'a ?capp?ella', r'intro', r'introducao', r'introduction', r'refrao', r'chorus',
+  r'coro', r'refrain', r'verso', r'verse', r'estrofe', r'ponte', r'bridge', r'interludio',
+  r'interlude', r'instrumental', r'solo', r'final', r'ending', r'outro', r'fim', r'finalizacao',
+  r'tag', r'vamp', r'break', r'virada', r'build', r'riff', r'coda', r'drop', r'groove', r'rap',
 ];
+
+/// Grafia dos termos que a guia fala em duas palavras ou com hífen (chave sem acento e junta).
+const Map<String, String> _spelling = {
+  'prerefrao': 'Pré-refrão',
+  'prechorus': 'Pre-Chorus',
+  'precoro': 'Pré-coro',
+  'posrefrao': 'Pós-refrão',
+  'postchorus': 'Post-Chorus',
+  'turnaround': 'Turnaround',
+  'breakdown': 'Breakdown',
+  'acapella': 'A cappella',
+  'acappella': 'A cappella',
+};
 
 const Map<String, int> _numberWords = {
   'um': 1, 'uma': 1, 'one': 1, 'primeiro': 1, 'primeira': 1, 'first': 1,
@@ -121,27 +127,66 @@ String _plain(String text) {
   return b.toString().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
 }
 
-/// Dá sentido ao texto que o reconhecimento ouviu numa fala (R3).
-CueLabel classifyCue(String text) {
-  final t = _plain(text);
-  if (t.isEmpty) return const CueLabel(CueKind.unknown);
-  for (final (pattern, name) in _sectionWords) {
-    final m = RegExp('\\b(?:$pattern)\\b').firstMatch(t);
-    if (m == null) continue;
-    final after = t.substring(m.end).trim().split(' ');
-    int? n;
-    if (after.isNotEmpty && after.first.isNotEmpty) {
-      n = int.tryParse(after.first) ?? _numberWords[after.first];
+/// As palavras do texto, como foram escritas (letras e números, com acento).
+List<String> _words(String text) =>
+    [for (final m in RegExp(r'[\p{L}\p{N}]+', unicode: true).allMatches(text)) m.group(0)!];
+
+String _capitalized(String w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}';
+
+int? _number(String plainWord) => int.tryParse(plainWord) ?? _numberWords[plainWord];
+
+/// Monta o nome a partir das palavras faladas [words] (já recortadas): grafia dos termos
+/// compostos, só a primeira palavra com maiúscula e número por extenso em algarismos ("verse two" ->
+/// "Verse 2").
+String _nameFrom(List<String> words) {
+  final plain = [for (final w in words) _plain(w)];
+  final out = <String>[];
+  var i = 0;
+  while (i < words.length) {
+    if (i + 1 < words.length && _spelling.containsKey('${plain[i]}${plain[i + 1]}')) {
+      out.add(_spelling['${plain[i]}${plain[i + 1]}']!);
+      i += 2;
+      continue;
     }
-    return CueLabel(CueKind.section, n == null ? name : '$name $n');
+    final n = i > 0 ? _number(plain[i]) : null;
+    out.add(_spelling[plain[i]] ?? (n != null ? '$n' : (out.isEmpty ? _capitalized(words[i]) : words[i].toLowerCase())));
+    i++;
   }
-  if (RegExp(r'\b(again|de novo|denovo|mais uma vez|repete|repeat)\b').hasMatch(t)) {
+  return out.join(' ');
+}
+
+/// Dá sentido ao texto que o reconhecimento ouviu numa fala (R3). Numa seção, o nome é o termo
+/// falado (com outras palavras de seção logo depois e o número dito), e o que vier antes
+/// ("agora o...") ou depois (a contagem) fica de fora.
+CueLabel classifyCue(String text) {
+  final words = _words(text);
+  final plain = [for (final w in words) _plain(w)];
+  if (words.isEmpty) return const CueLabel(CueKind.unknown);
+  final joined = plain.join(' ');
+  final m = RegExp('\\b(?:${_sectionWords.join('|')})\\b').firstMatch(joined);
+  if (m != null) {
+    final first = ' '.allMatches(joined.substring(0, m.start)).length;
+    var last = first + ' '.allMatches(m.group(0)!).length;
+    // Outra palavra de seção logo depois faz parte do nome ("Refrão final"), até 3 palavras.
+    final one = RegExp('^(?:${_sectionWords.join('|')})\$');
+    while (last + 1 < words.length && last + 1 - first < 3 && one.hasMatch(plain[last + 1])) {
+      last++;
+    }
+    // O número dito depois é do nome ("Verse 2"), a não ser que seja o começo da contagem
+    // ("Chorus, one, two, three").
+    final countStarts = last + 2 < words.length &&
+        _number(plain[last + 1]) == 1 &&
+        _number(plain[last + 2]) == 2;
+    if (last + 1 < words.length && _number(plain[last + 1]) != null && !countStarts) last++;
+    return CueLabel(CueKind.section, _nameFrom(words.sublist(first, last + 1)));
+  }
+  if (RegExp(r'\b(again|de novo|denovo|mais uma vez|repete|repeat)\b').hasMatch(joined)) {
     return const CueLabel(CueKind.again);
   }
-  final words = t.split(' ');
-  if (words.every((w) => int.tryParse(w) != null || _numberWords.containsKey(w))) {
-    return const CueLabel(CueKind.count);
-  }
+  if (plain.every((w) => _number(w) != null)) return const CueLabel(CueKind.count);
+  // Palavra fora da lista: com até 3 palavras, provavelmente é o nome (ex.: "Coral"); mais que
+  // isso costuma ser o reconhecimento inventando frase.
+  if (words.length <= 3) return CueLabel(CueKind.unknown, _nameFrom(words));
   return const CueLabel(CueKind.unknown);
 }
 
@@ -186,7 +231,7 @@ int totalBars(double songSeconds, {required double bpm, required int beatsPerBar
 
 /// Monta as seções propostas a partir das falas e do texto de cada uma (nulo = sem
 /// reconhecimento) (R4, R5). Contagens são ignoradas; "de novo" repete o nome anterior; fala sem
-/// nome reconhecido vira "Seção N" para a pessoa nomear.
+/// nome reconhecido usa as palavras ouvidas (até 3) ou vira "Seção N" para a pessoa nomear.
 List<SuggestedSection> suggestSections(
   List<GuideCue> cues,
   List<String?> heard, {
@@ -195,6 +240,7 @@ List<SuggestedSection> suggestSections(
   required double startSeconds,
 }) {
   final out = <SuggestedSection>[];
+  final named = <bool>[]; // a seção de mesmo índice em out veio de uma palavra de seção
   var unnamed = 0;
   for (var i = 0; i < cues.length; i++) {
     final text = i < heard.length ? heard[i] : null;
@@ -209,17 +255,22 @@ List<SuggestedSection> suggestSections(
         name = out.isEmpty ? 'Seção ${++unnamed}' : out.last.name;
       case CueKind.count:
       case CueKind.unknown:
-        name = 'Seção ${++unnamed}';
+        name = label.name ?? 'Seção ${++unnamed}';
     }
     // Duas falas no mesmo compasso (ex.: "Refrão... de novo"): fica a primeira com nome.
     if (out.isNotEmpty && out.last.startBar == bar) {
-      if (out.last.name.startsWith('Seção ') && label.kind == CueKind.section) out.last.name = name;
+      if (!named.last && label.kind == CueKind.section) {
+        out.last.name = name;
+        named[named.length - 1] = true;
+      }
       continue;
     }
     out.add(SuggestedSection(name: name, startBar: bar, cue: cues[i], heard: text));
+    named.add(label.kind == CueKind.section);
   }
   if (out.isEmpty || out.first.startBar > 0) {
     out.insert(0, SuggestedSection(name: 'Intro', startBar: 0));
+    named.insert(0, true);
   }
   return out;
 }

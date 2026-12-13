@@ -71,14 +71,14 @@ void main() {
 
     expect(find.byKey(const Key('arrange-section-0')), findsOneWidget);
     expect(find.text('Verso'), findsWidgets);
-    expect(find.text('Refrão'), findsWidgets);
+    expect(find.text('Chorus'), findsWidgets);
     expect(find.text('alterações não salvas  '), findsOneWidget);
     // Nada foi gravado ainda: a cifra no disco segue com uma seção só.
     expect(r.c.chartFor(r.c.currentSong!)!.sections.length, 1);
     await tester.tap(find.byKey(const Key('arrange-save')));
     await tester.pumpAndSettle();
     final saved = r.c.chartFor(r.c.currentSong!)!;
-    expect([for (final s in saved.sections) s.name], ['Intro', 'Verso', 'Refrão']);
+    expect([for (final s in saved.sections) s.name], ['Intro', 'Verso', 'Chorus']);
     // 41 s, início em 1 s, compasso de 2 s: 20 compassos.
     expect([for (final s in saved.sections) s.bars.length], [4, 4, 12]);
   });
