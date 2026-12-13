@@ -32,8 +32,10 @@ class ShowController extends ChangeNotifier {
   }) {
     if (store.warning != null) alert = StatusAlert(AlertLevel.warning, store.warning!);
     if (engine.isDemo) {
-      alert = StatusAlert(AlertLevel.warning,
-          'Sem motor: demonstração${engine.demoReason.isEmpty ? '' : ' (${engine.demoReason})'}');
+      alert = StatusAlert(
+        AlertLevel.warning,
+        'Sem motor: demonstração${engine.demoReason.isEmpty ? '' : ' (${engine.demoReason})'}',
+      );
     }
     if (autoPoll) _timer = Timer.periodic(pollPeriod, (_) => poll());
   }
@@ -64,6 +66,9 @@ class ShowController extends ChangeNotifier {
   StatusAlert? alert;
   bool deviceLost = false;
   bool busy = false;
+
+  /// Progresso da importação para a tela (ex.: conversão para 48 kHz); nulo fora dela.
+  String? importStatus;
 
   int failures = 0;
   DateTime? firstFailureAt;
@@ -464,7 +469,10 @@ class ShowController extends ChangeNotifier {
   /// Mudo rápido do Palco para todos os stems de um papel (click, guide).
   void toggleRoleMute(Song song, String role) {
     if (mixLocked) return;
-    final ids = [for (final s in song.stems) if (s.role == role) s.id];
+    final ids = [
+      for (final s in song.stems)
+        if (s.role == role) s.id,
+    ];
     if (ids.isEmpty) return;
     final mute = !ids.every((id) => song.mixOf(id).mute);
     for (final id in ids) {
@@ -474,7 +482,10 @@ class ShowController extends ChangeNotifier {
   }
 
   bool roleMuted(Song song, String role) {
-    final ids = [for (final s in song.stems) if (s.role == role) s.id];
+    final ids = [
+      for (final s in song.stems)
+        if (s.role == role) s.id,
+    ];
     return ids.isNotEmpty && ids.every((id) => song.mixOf(id).mute);
   }
 
@@ -562,7 +573,22 @@ class ShowController extends ChangeNotifier {
     final s = ensureSetlist();
     for (final f in folders) {
       final existing = data.songs.values.where((x) => p.equals(x.folder, f)).toList();
-      final r = await importFolder(engine, f, id: existing.isEmpty ? null : existing.first.id);
+      importStatus = 'Lendo ${p.basename(f)}...';
+      notifyListeners();
+      ImportResult r;
+      try {
+        r = await importFolder(
+          engine,
+          f,
+          id: existing.isEmpty ? null : existing.first.id,
+          onProgress: (done, total) {
+            importStatus = 'Convertendo ${p.basename(f)} para 48 kHz: $done de $total';
+            notifyListeners();
+          },
+        );
+      } catch (e) {
+        r = ImportResult(null, ['erro na importação: $e']);
+      }
       problems.addAll(r.problems.map((x) => '${p.basename(f)}: $x'));
       final song = r.song;
       if (song == null) continue;
@@ -571,6 +597,7 @@ class ShowController extends ChangeNotifier {
       _charts.remove(song.id);
       s.entries.add(SetlistEntry(songId: song.id));
     }
+    importStatus = null;
     save();
     if (!isPlaying) {
       loaded = false;

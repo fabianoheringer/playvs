@@ -137,6 +137,16 @@ class GenStatus {
   String get error => (json['error'] ?? '') as String;
 }
 
+/// Conversão para 48 kHz na importação (spec 0004, R18).
+class ConvertStatus {
+  ConvertStatus(this.json);
+  final Map<String, dynamic> json;
+  bool get running => json['running'] == true;
+  int get total => (json['total'] as num?)?.toInt() ?? 0;
+  int get finished => (json['finished'] as num?)?.toInt() ?? 0;
+  List<String> get errors => [for (final e in (json['errors'] as List?) ?? const []) e as String];
+}
+
 abstract class Engine {
   /// Verdadeiro no motor falso (sem DLL): a faixa de estado mostra "demonstração".
   bool get isDemo;
@@ -168,6 +178,12 @@ abstract class Engine {
   Future<EngineResult> scanFolder(String folder);
   Future<EngineResult> genStemsStart(String folder, int songs, double minutes);
   GenStatus genStemsStatus();
+
+  /// Converte WAVs para 48 kHz em linhas próprias da ponte: (origem, destino).
+  Future<EngineResult> convertStart(List<(String, String)> jobs);
+
+  /// Sem esperar.
+  ConvertStatus convertStatus();
 
   Future<void> dispose();
 }

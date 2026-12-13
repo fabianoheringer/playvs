@@ -39,7 +39,10 @@ class WavReader {
   // PV_ERR_FORMAT: WAV válido fora do que o motor toca (taxa diferente de 48 kHz, mais de
   // 2 canais, PCM de 8 ou 32 bits, float de 64 bits, compressão).
   // Em erro, error() diz o motivo e o nome do arquivo.
-  pv_result open(const char* utf8_path);
+  pv_result open(const char* utf8_path) { return open(utf8_path, false); }
+  // anyRate: aceita qualquer taxa de 8 a 384 kHz. Só para o conversor da importação (spec 0004,
+  // R18), fora do show; o motor sempre abre com a taxa exigida.
+  pv_result open(const char* utf8_path, bool anyRate);
   void close();
 
   bool isOpen() const { return open_; }

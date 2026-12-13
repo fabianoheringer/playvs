@@ -144,7 +144,7 @@ class _SetlistScreenState extends State<SetlistScreen> {
                   key: const Key('setlist-add'),
                   onPressed: locked || importing ? null : _addFolders,
                   icon: const Icon(Icons.create_new_folder_outlined),
-                  label: Text(importing ? 'Importando...' : 'Adicionar músicas'),
+                  label: Text(importing ? (c.importStatus ?? 'Importando...') : 'Adicionar músicas'),
                 ),
               ]),
               const SizedBox(height: 8),

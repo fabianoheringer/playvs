@@ -2,6 +2,7 @@
 // anda por advance(); no modo de demonstração, por um relógio de parede.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'engine.dart';
 
@@ -37,6 +38,13 @@ class FakeEngine implements Engine {
   final List<String> gainCalls = [];
 
   bool failOpen = false;
+
+  /// Conversões pedidas (origem, destino). O falso copia a origem para o destino na hora.
+  final List<(String, String)> convertJobs = [];
+
+  /// Origens que falham na conversão.
+  final Set<String> badConvert = {};
+  ConvertStatus _conv = ConvertStatus(const {'running': false, 'total': 0, 'finished': 0, 'errors': []});
 
   /// Imita a ponte dizendo que a linha do motor está travada.
   bool stale = false;
@@ -268,6 +276,26 @@ class FakeEngine implements Engine {
 
   @override
   GenStatus genStemsStatus() => GenStatus(const {'running': false});
+
+  @override
+  Future<EngineResult> convertStart(List<(String, String)> jobs) async {
+    if (folders.isEmpty) return EngineResult.error('NO_ENGINE', 'sem motor: a conversão precisa da ponte');
+    convertJobs.addAll(jobs);
+    final errors = <String>[];
+    for (final (src, dst) in jobs) {
+      if (badConvert.contains(src)) {
+        errors.add('$src: arquivo corrompido');
+        continue;
+      }
+      Directory(File(dst).parent.path).createSync(recursive: true);
+      File(src).copySync(dst);
+    }
+    _conv = ConvertStatus({'running': false, 'total': jobs.length, 'finished': jobs.length, 'errors': errors});
+    return EngineResult.ok(const {});
+  }
+
+  @override
+  ConvertStatus convertStatus() => _conv;
 
   @override
   Future<void> dispose() async {

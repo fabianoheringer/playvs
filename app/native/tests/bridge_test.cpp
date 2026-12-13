@@ -220,8 +220,8 @@ TEST(Bridge, InformacoesDaMusicaEPasta) {
   const std::string folder = (dir.path() / "m").string();
   const std::string scan = take(pvb_scan_folder(folder.c_str()));
   ASSERT_TRUE(ok(scan)) << scan;
-  EXPECT_NE(scan.find("{\"file\":\"cd.wav\",\"ok\":false"), std::string::npos) << scan;
-  EXPECT_NE(scan.find("{\"file\":\"click.wav\",\"ok\":true,\"channels\":1,\"sampleRate\":48000,\"frames\":4800"),
+  EXPECT_NE(scan.find("{\"file\":\"cd.wav\",\"ok\":false,\"convertible\":true"), std::string::npos) << scan;
+  EXPECT_NE(scan.find("{\"file\":\"click.wav\",\"ok\":true,\"convertible\":false,\"channels\":1,\"sampleRate\":48000,\"frames\":4800"),
             std::string::npos)
       << scan;
   EXPECT_FALSE(ok(take(pvb_scan_folder("/nao/existe"))));
