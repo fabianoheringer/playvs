@@ -1,14 +1,14 @@
 # ADR-007 – Ler a cifra de sites pelo link colado
 
-Status: Proposto (13/12/2026). O Fabiano escolheu, num cartão, colar o texto e também o link;
-falta ele ler os termos de uso do Cifra Club e do Letras antes do código do link.
+Status: Aceito (13/12/2026). O Fabiano escolheu, num cartão, colar o texto e também o link, e
+leu o aviso legal do Cifra Club: "não menciona nada sobre isso, pode utilizar".
 
 ## Contexto
 
 A spec 0007 traz cifras de sites como o Cifra Club para a Montagem. Os sites de cifra não têm
 API pública. Ler a página pelo link exige interpretar o HTML do site, coisa que ele não oferece
 como serviço, e o conteúdo (arranjos e letras) tem direitos. O aviso legal do Cifra Club recusa
-acesso automático e não pôde ser lido da sessão do Claude. O app já usa a rede uma vez, para
+acesso automático e não pôde ser lido da sessão do Claude; o Fabiano leu. O app já usa a rede uma vez, para
 baixar o modelo do Whisper (ADR-006), mas de um repositório que distribui o arquivo para isso.
 
 ## Decisão
@@ -19,7 +19,8 @@ baixar o modelo do Whisper (ADR-006), mas de um repositório que distribui o arq
   É o mesmo acesso que o navegador da pessoa faria, para uso dela.
 - **Sem busca** dentro do app e sem acesso em massa.
 - A cifra e a letra ficam só no `.cifra.txt` da pessoa; nada disso entra no repositório.
-- Se os termos de uso proibirem acesso por programa, o link sai e fica só o colar.
+- Só o Cifra Club por enquanto (o Letras tem só a letra). Se os termos de uso passarem a proibir
+  acesso por programa, o link sai e fica só o colar.
 
 ## Alternativas descartadas
 
