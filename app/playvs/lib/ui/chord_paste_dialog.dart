@@ -71,7 +71,8 @@ class _PasteDialogState extends State<_PasteDialog> {
     try {
       PastedChart p;
       if (looksLikeLink(t)) {
-        final url = Uri.parse(t);
+        final url = Uri.tryParse(t);
+        if (url == null || url.host.isEmpty) throw ChordLinkError('Link inválido');
         final problem = chordLinkProblem(url);
         if (problem != null) throw ChordLinkError(problem);
         setState(() => loading = true);

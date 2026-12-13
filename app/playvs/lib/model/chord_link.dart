@@ -99,7 +99,9 @@ Future<String> fetchChordPage(Uri url, {ChordLinkPolicy policy = ChordLinkPolicy
         final location = res.headers.value(HttpHeaders.locationHeader);
         await res.drain<void>().catchError((_) {});
         if (location == null) throw ChordLinkError('O site redirecionou sem dizer para onde; $_paste');
-        u = u.resolve(location);
+        final next = Uri.tryParse(location);
+        if (next == null) throw ChordLinkError('O site redirecionou para um endereço inválido; $_paste');
+        u = u.resolve(next.toString());
         continue;
       }
       if (res.statusCode != 200) {
@@ -114,6 +116,8 @@ Future<String> fetchChordPage(Uri url, {ChordLinkPolicy policy = ChordLinkPolicy
     throw ChordLinkError('Não consegui abrir o link (tempo esgotado em ${policy.timeout.inSeconds} s); $_paste');
   } on ChordLinkError {
     rethrow;
+  } on FormatException {
+    throw ChordLinkError('O site respondeu com um endereço inválido; $_paste');
   } on HandshakeException {
     throw ChordLinkError('Não consegui abrir o link (conexão segura recusada); $_paste');
   } on IOException {

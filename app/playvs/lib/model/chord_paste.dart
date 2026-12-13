@@ -30,6 +30,9 @@ class PastedSection {
 
   /// Como estava no site.
   final String? heading;
+
+  /// Cabeçalho "Tab - Nome": parte de tablatura, que nunca vira repetição de outra seção.
+  bool get isTab => heading != null && RegExp(r'^\s*tab\s*[-–:]', caseSensitive: false).hasMatch(heading!);
   int repeat = 1;
   final List<PastedLine> lines = [];
 
@@ -58,6 +61,7 @@ class PastedChart {
   /// O `tom` da cifra do playvs (R7).
   String? chartKey({bool alreadySounding = false}) {
     final k = key;
+    if (alreadySounding && shapeKey != null) return shapeKey;
     if (k == null) return null;
     if (alreadySounding || shapeKey != null || capo == 0) return k;
     return transposeKey(k, capo);
@@ -82,7 +86,7 @@ class PastedChart {
           : 'Capo $capo: os acordes sobem $n semitons para soar como a gravação');
     }
     for (final s in sections) {
-      if (s.lines.isEmpty && !_hasEarlierDefinition(s)) {
+      if (s.lines.isEmpty && (s.isTab || !_hasEarlierDefinition(s))) {
         out.add(s.leadLyrics.isEmpty
             ? '"${s.name}" ficou vazia (só tablatura) e fica de fora'
             : '"${s.name}" não tem acordes: só a letra entra');
@@ -94,7 +98,7 @@ class PastedChart {
   /// A seção [i] fica de fora da cifra: sem acordes, sem letra e sem repetir outra (só tablatura).
   bool dropped(int i, {Map<int, String> names = const {}}) {
     final s = sections[i];
-    return s.lines.isEmpty && s.leadLyrics.isEmpty && !_hasEarlierDefinition(s, names);
+    return s.lines.isEmpty && s.leadLyrics.isEmpty && (s.isTab || !_hasEarlierDefinition(s, names));
   }
 
   bool _hasEarlierDefinition(PastedSection s, [Map<int, String> names = const {}]) {
@@ -126,9 +130,10 @@ class PastedChart {
 
     final out = <Section>[];
     for (var i = 0; i < sections.length; i++) {
+      if (dropped(i, names: names)) continue; // só tablatura: fica de fora
       final ps = sections[i];
       final name = names[i] ?? ps.name ?? 'Seção ${i + 1}';
-      final perBar = chordsPerBar[i] ?? 1;
+      var perBar = chordsPerBar[i] ?? 1;
       List<PastedLine> lines = ps.lines;
       var lyrics = <String>[];
       if (ps.lines.isEmpty) {
@@ -137,6 +142,7 @@ class PastedChart {
         for (var k = 0; k < i; k++) {
           if ((names[k] ?? sections[k].name) == name && sections[k].lines.isNotEmpty) {
             def = sections[k];
+            perBar = chordsPerBar[k] ?? 1;
             break;
           }
         }
@@ -144,7 +150,6 @@ class PastedChart {
           out.add(Section(name, repeat: ps.repeat));
           continue;
         }
-        if (def == null && ps.leadLyrics.isEmpty) continue; // só tablatura: fica de fora
         if (def == null) {
           out.add(Section(name, repeat: ps.repeat, leadLyric: ps.leadLyrics.isEmpty ? null : ps.leadLyrics.join('\n')));
           continue;
@@ -199,6 +204,7 @@ class PastedChart {
   }
 
   static List<Bar> _bars(List<String> chords, int perBar, int beatsPerBar) {
+    if (perBar > beatsPerBar) perBar = beatsPerBar < 1 ? 1 : beatsPerBar;
     final bars = <Bar>[];
     for (var k = 0; k < chords.length; k += perBar) {
       final group = chords.sublist(k, k + perBar > chords.length ? chords.length : k + perBar);
@@ -219,7 +225,8 @@ class PastedChart {
 }
 
 /// Acordes por compasso que a prévia oferece (R4).
-List<int> chordsPerBarChoices(int beatsPerBar) => beatsPerBar == 4 ? const [1, 2, 4] : const [1, 2];
+List<int> chordsPerBarChoices(int beatsPerBar) =>
+    beatsPerBar < 2 ? const [1] : (beatsPerBar == 4 ? const [1, 2, 4] : const [1, 2]);
 
 // ---------------------------------------------------------------- acordes (R2)
 
@@ -235,7 +242,7 @@ final RegExp _chordToken = RegExp(
 final RegExp _repeatAtEnd =
     RegExp(r'\s*(?:\(\s*(\d{1,2})\s*[xX]\s*\)|\(\s*[xX]\s*(\d{1,2})\s*\)|\b(\d{1,2})\s*[xX]|\b[xX]\s*(\d{1,2}))\s*$');
 
-const _separators = {'-', '–', '—', '/', '|', '||'};
+const _separators = {'-', '–', '—', '/', '|', '||', '(', ')'};
 
 String _normalize(String line) => line.replaceAll('\t', ' ').replaceAll(' ', ' ').trimRight();
 
@@ -250,9 +257,9 @@ String _normalize(String line) => line.replaceAll('\t', ' ').replaceAll(' ', ' 
 String? _asChord(String token) {
   var t = token;
   if (_chordToken.hasMatch(t)) return t;
-  // "(G" e "D)" no começo e no fim de uma introdução entre parênteses.
-  if (t.startsWith('(') && !t.endsWith(')')) t = t.substring(1);
-  if (t.endsWith(')') && !t.contains('(')) t = t.substring(0, t.length - 1);
+  // "(G", "(A7(9)" e "D)" no começo e no fim de uma introdução entre parênteses.
+  if (t.startsWith('(')) t = t.substring(1);
+  if (t.endsWith(')') && ')'.allMatches(t).length > '('.allMatches(t).length) t = t.substring(0, t.length - 1);
   return t != token && _chordToken.hasMatch(t) ? t : null;
 }
 
@@ -340,6 +347,12 @@ class _Builder {
   }
 
   void header(String heading, {int repeat = 1}) {
+    // "[Refrão 2x]", "[Refrão (x2)]": a repetição sai do nome.
+    final (name, times) = _splitRepeat(heading);
+    if (times > 1 && name.trim().isNotEmpty) {
+      heading = name.trim();
+      repeat = times;
+    }
     current = PastedSection(pastedSectionName(heading), heading: heading)..repeat = repeat;
     sections.add(current!);
     waiting = null;
@@ -374,6 +387,12 @@ class _Builder {
 
   void blank() => waiting = null;
 
+  /// Fim de um bloco do ChordPro: o que vier depois sem nome abre uma seção nova.
+  void close() {
+    current = null;
+    waiting = null;
+  }
+
   void repeatSection(int n) {
     final s = current;
     if (s != null) s.repeat = n;
@@ -390,8 +409,9 @@ class _Builder {
   }
 }
 
-final RegExp _keyLine = RegExp(r'^tom\s*:\s*([A-G](?:#|b)?m?)\b', caseSensitive: false);
-final RegExp _shape = RegExp(r'forma dos acordes no tom de\s+([A-G](?:#|b)?m?)', caseSensitive: false);
+// A raiz é sempre maiúscula (o leitor da spec 0004 recusa "g") e o # ou o b não pode sobrar.
+final RegExp _keyLine = RegExp(r'^[Tt][Oo][Mm]\s*:\s*([A-G](?:#|b)?m?)(?![#b])');
+final RegExp _shape = RegExp(r'[Ff]orma dos acordes no tom de\s+([A-G](?:#|b)?m?)(?![#b])');
 final RegExp _capoLine = RegExp(r'^(?:capotraste|capo)\b\D{0,12}?(\d{1,2})', caseSensitive: false);
 final RegExp _tabLine = RegExp(r'^[A-Ga-g]?[#b]?\|.*-|-\s*\||\|-|---');
 final RegExp _bracketHeader = RegExp(r'^\[([^\]]+)\]\s*(.*)$');
@@ -452,7 +472,7 @@ PastedChart parsePastedChart(String text) {
       continue;
     }
     final colon = RegExp(r'^([^:]{2,30}):\s*(.*)$').firstMatch(t);
-    if (colon != null && knownSectionName(colon.group(1)!) != null) {
+    if (colon != null && knownSectionName(_splitRepeat(colon.group(1)!).$1) != null) {
       final rest = colon.group(2)!.trim();
       final restRepeat = _repeatOnly.firstMatch(rest);
       final chords = rest.isEmpty || restRepeat != null ? null : _chordsOf(_splitRepeat(rest).$1);
@@ -527,7 +547,11 @@ PastedChart _parseChordPro(List<String> lines) {
             b.ignored.add(t);
           }
         default:
-          if (!name.startsWith('end_of_') && name != 'eoc' && name != 'eov' && name != 'eob') b.ignored.add(t);
+          if (name.startsWith('end_of_') || name == 'eoc' || name == 'eov' || name == 'eob') {
+            b.close();
+          } else {
+            b.ignored.add(t);
+          }
       }
       continue;
     }
