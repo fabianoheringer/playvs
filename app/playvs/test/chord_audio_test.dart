@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:playvs/model/app_data.dart';
 import 'package:playvs/model/chord_audio.dart';
 import 'package:playvs/model/chord_chart.dart';
+import 'package:playvs/model/chord_compare.dart';
 import 'package:playvs/model/chord_model.dart';
 import 'package:playvs/model/chord_suggest.dart';
 
@@ -164,5 +165,17 @@ bpm: 90
     final s2 = synthSong([for (var r = 0; r < 2; r++) ...[for (final c in ['E', 'F#m', 'A', 'B']) [ch(c, 4)]]], bpm: 72);
     final pr2 = run(songWith(s2), ChordGrid(bpm: 72, beatsPerBar: 4, startSeconds: 1.0), key: 'E');
     expect(barsOf(pr2).take(4), ['E', 'F#m', 'A', 'B']);
+  });
+
+  test('A10 (ferramenta): comparar a pasta com a cifra conferida grava o relatório', () {
+    final bars = [for (var r = 0; r < 2; r++) ...[for (final c in ['G', 'D', 'Em', 'C']) [ch(c, 4)]]];
+    final s = synthSong(bars, bpm: 72);
+    final song = songWith(s);
+    File(p.join(song.folder, 'playvs.cifra.txt'))
+        .writeAsStringSync('bpm: 72\ninicio: 1\ntom: G\n[Verso x2]\n| G | D | Em | C |\n');
+    final text = compareSongFolder(song.folder, weights: Platform.environment['PLAYVS_BTC_WEIGHTS']);
+    expect(text, contains('Tempos certos (fundamental e maior/menor): 32 de 32 (100.0%)'));
+    expect(text, contains('Resultado: passa'));
+    expect(File(p.join(song.folder, 'playvs-acordes-comparacao.txt')).existsSync(), isTrue);
   });
 }

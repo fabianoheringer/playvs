@@ -1,6 +1,7 @@
 // Aplicar a proposta de acordes (spec 0008, R10, R11; A8) e grafias novas (A4), sem áudio.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:playvs/model/chord_chart.dart';
+import 'package:playvs/model/chord_compare.dart';
 import 'package:playvs/model/chord_suggest.dart';
 
 ProposedSection sec(String name, int entry, int startBar, List<String> bars, {bool isNew = false}) => ProposedSection(
@@ -101,5 +102,28 @@ inicio: 0.5
     final g = ChordGrid(bpm: 60, beatsPerBar: 4, startSeconds: 1);
     expect(g.barsUntil(1 + 4 * 10 + 0.9), 10);
     expect(g.barsUntil(1 + 4 * 10 + 1.0), 11);
+  });
+
+  test('A10: comparação tempo a tempo pela fundamental e maior/menor', () {
+    expect(chordClass('D/F#'), chordClass('D'));
+    expect(chordClass('Am7'), chordClass('Am'));
+    expect(chordClass('C7M'), chordClass('C'));
+    expect(chordClass('Bb'), chordClass('A#'));
+    expect(chordClass(null), '-');
+    expect(chordClass('Cm'), isNot(chordClass('C')));
+    final ref = ChordChart.parse('bpm: 60\n[A]\n| G | D | Em | C |\n');
+    ProposedBar bar(String c, double conf) => ProposedBar([for (final x in c.split(' ')) ChordSlot(x)], conf);
+    final pr = ChordProposal(grid: ChordGrid(bpm: 60, beatsPerBar: 4, startSeconds: 0), sections: [
+      ProposedSection(name: 'A', entryIndex: 0, pass: 0, startBar: 0, bars: [
+        bar('G7', 0.9), bar('D/F#', 0.9), bar('E', 0.3), bar('C Am', 0.9),
+      ]),
+    ]);
+    final cmp = compareChords(ref, pr);
+    expect(cmp.beats, 16);
+    expect(cmp.correctBeats, 10); // Em errado (4) e metade do último (2)
+    expect(cmp.wrongBars, 2);
+    expect(cmp.wrongFlagged, 1);
+    expect(cmp.rightFlagged, 0);
+    expect(cmp.passes, isFalse);
   });
 }

@@ -11,6 +11,7 @@ import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/guide_sections.dart';
+import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
 import 'theme.dart';
@@ -109,6 +110,30 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       section = 0;
     });
     _say('${next.sections.length} seções aplicadas pela guia. Confira e salve.');
+  }
+
+  /// Acordes sugeridos pelo áudio das stems (spec 0008): a pessoa revisa no diálogo e o resultado
+  /// entra no rascunho, que só vai para o disco ao salvar.
+  Future<void> _suggestChords(Song song) async {
+    final playing = ValueNotifier<bool>(c.isPlaying);
+    void listen() => playing.value = c.isPlaying;
+    c.addListener(listen);
+    try {
+      final next = await showChordAudioDialog(context, song, draft, playing: playing, onListen: (s) async {
+        await c.seekCurrent(s);
+        if (!c.isPlaying) await c.play();
+      });
+      if (next == null || !mounted) return;
+      final created = draft == null;
+      _edit(() {
+        draft = next;
+        section = 0;
+      });
+      _say(created ? 'Cifra criada com os acordes do áudio. Confira e salve.' : 'Acordes do áudio aplicados. Confira e salve.');
+    } finally {
+      c.removeListener(listen);
+      playing.dispose();
+    }
   }
 
   /// Cifra colada de um site ou pelo link (spec 0007): BPM, compasso e início ficam os da cifra
@@ -248,11 +273,16 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           ),
           if (dirty) const Text('alterações não salvas  ', style: TextStyle(color: PvColors.warning)),
-          OutlinedButton.icon(
-            key: const Key('arrange-upload'),
-            onPressed: () => _upload(song),
-            icon: const Icon(Icons.upload_file),
-            label: const Text('Abrir arquivo'),
+          // Rótulos curtos (o tooltip explica) para os quatro jeitos de montar a cifra caberem em
+          // 1180 px ao lado do título.
+          Tooltip(
+            message: 'Abrir um arquivo de cifra',
+            child: OutlinedButton.icon(
+              key: const Key('arrange-upload'),
+              onPressed: () => _upload(song),
+              icon: const Icon(Icons.upload_file),
+              label: const Text('Abrir'),
+            ),
           ),
           const SizedBox(width: 8),
           Tooltip(
@@ -261,7 +291,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               key: const Key('arrange-paste'),
               onPressed: c.isPlaying ? null : () => _paste(song),
               icon: const Icon(Icons.content_paste),
-              label: const Text('Colar de site'),
+              label: const Text('Colar'),
             ),
           ),
           const SizedBox(width: 8),
@@ -272,14 +302,27 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                     ? 'Comece a cifra (com o BPM) antes'
                     : c.isPlaying
                         ? 'Pare a música para analisar'
-                        : 'Acha as falas da guia (Intro, Verso, Refrão...) e propõe as seções',
+                        : 'Seções pela guia: acha as falas (Intro, Verso, Refrão...) e propõe as seções',
             child: OutlinedButton.icon(
               key: const Key('arrange-guide-sections'),
               onPressed: guideStemOf(song) == null || d == null || c.isPlaying ? null : () => _suggestFromGuide(song, d),
               icon: const Icon(Icons.record_voice_over),
-              label: const Text('Seções pela guia'),
+              label: const Text('Seções'),
             ),
           ),
+          const SizedBox(width: 8),
+          Builder(builder: (_) {
+            final why = chordAudioProblem(song, d, playing: c.isPlaying);
+            return Tooltip(
+              message: why ?? 'Acordes pelo áudio: ouve as stems e sugere os acordes da música toda, para você corrigir',
+              child: OutlinedButton.icon(
+                key: const Key('arrange-chords-audio'),
+                onPressed: why == null ? () => _suggestChords(song) : null,
+                icon: const Icon(Icons.graphic_eq),
+                label: const Text('Acordes'),
+              ),
+            );
+          }),
           const SizedBox(width: 8),
           FilledButton.icon(
             key: const Key('arrange-save'),
