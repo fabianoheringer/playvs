@@ -3,6 +3,7 @@
 // registra com registerDeviceFactory. O dispositivo nulo não passa por aqui: renderiza offline.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -61,5 +62,14 @@ using DeviceFactory = std::unique_ptr<Device> (*)(int32_t type);
 // Chamar antes de pv_engine_create, na linha do cliente.
 void registerDeviceFactory(DeviceFactory factory);
 DeviceFactory deviceFactory();
+
+// Linha dona dos aparelhos. Na JUCE é a linha de mensagens: o ASIO da JUCE fecha e reabre o
+// driver nela quando o driver pede reset, e fechar o mesmo aparelho por outra linha ao mesmo
+// tempo derruba o processo. Com a linha registrada, o fechamento do aparelho perdido roda nela,
+// e não numa linha solta; o motor continua esperando no máximo 2 s. O posto devolve false se a
+// linha não roda mais (aí o fechamento volta para a linha solta).
+using DeviceThreadPoster = bool (*)(std::function<void()> task);
+void registerDeviceThreadPoster(DeviceThreadPoster poster);
+DeviceThreadPoster deviceThreadPoster();
 
 }  // namespace playvs
