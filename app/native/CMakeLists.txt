@@ -4,6 +4,7 @@
 #   (só com -DPLAYVS_WITH_JUCE=ON; a JUCE entra só pela engine/device-juce).
 add_library(playvs_bridge_core OBJECT
   src/bridge.cpp
+  src/resampler.cpp
   src/thread_executor.cpp)
 target_include_directories(playvs_bridge_core
   PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -13,7 +14,7 @@ target_link_libraries(playvs_bridge_core PUBLIC playvs_engine playvs_stemgen)
 playvs_set_compile_options(playvs_bridge_core)
 
 if(PLAYVS_BUILD_TESTS)
-  add_executable(playvs_bridge_tests tests/bridge_test.cpp $<TARGET_OBJECTS:playvs_bridge_core>)
+  add_executable(playvs_bridge_tests tests/bridge_test.cpp tests/resampler_test.cpp $<TARGET_OBJECTS:playvs_bridge_core>)
   target_include_directories(playvs_bridge_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/engine/src)
   target_link_libraries(playvs_bridge_tests PRIVATE playvs_bridge_core GTest::gtest_main)

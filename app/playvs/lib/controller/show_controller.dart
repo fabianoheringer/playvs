@@ -65,6 +65,9 @@ class ShowController extends ChangeNotifier {
   bool deviceLost = false;
   bool busy = false;
 
+  /// Progresso da importação para a tela (ex.: conversão para 48 kHz); nulo fora dela.
+  String? importStatus;
+
   int failures = 0;
   DateTime? firstFailureAt;
   String? lastFailure;
@@ -562,7 +565,17 @@ class ShowController extends ChangeNotifier {
     final s = ensureSetlist();
     for (final f in folders) {
       final existing = data.songs.values.where((x) => p.equals(x.folder, f)).toList();
-      final r = await importFolder(engine, f, id: existing.isEmpty ? null : existing.first.id);
+      importStatus = 'Lendo ${p.basename(f)}...';
+      notifyListeners();
+      final r = await importFolder(
+        engine,
+        f,
+        id: existing.isEmpty ? null : existing.first.id,
+        onProgress: (done, total) {
+          importStatus = 'Convertendo ${p.basename(f)} para 48 kHz: $done de $total';
+          notifyListeners();
+        },
+      );
       problems.addAll(r.problems.map((x) => '${p.basename(f)}: $x'));
       final song = r.song;
       if (song == null) continue;
@@ -571,6 +584,7 @@ class ShowController extends ChangeNotifier {
       _charts.remove(song.id);
       s.entries.add(SetlistEntry(songId: song.id));
     }
+    importStatus = null;
     save();
     if (!isPlaying) {
       loaded = false;

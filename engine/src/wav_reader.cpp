@@ -85,7 +85,7 @@ void WavReader::close() {
   position_ = 0;
 }
 
-pv_result WavReader::open(const char* utf8_path) {
+pv_result WavReader::open(const char* utf8_path, bool anyRate) {
   close();
   error_.clear();
   if (utf8_path == nullptr) {
@@ -167,7 +167,7 @@ pv_result WavReader::open(const char* utf8_path) {
   if (channels < 1 || channels > kMaxChannels)
     return fail(PV_ERR_FORMAT, std::to_string(channels) + " canais (aceita mono ou estéreo)");
   if (blockAlign != channels * (bits / 8)) return fail(PV_ERR_IO, "tamanho do quadro incoerente no cabeçalho");
-  if (rate != kRequiredSampleRate)
+  if (anyRate ? (rate < 8000 || rate > 384000) : rate != kRequiredSampleRate)
     return fail(PV_ERR_FORMAT, "taxa de " + std::to_string(rate) + " Hz (o motor toca só 48000 Hz)");
   if (dataOffset + dataBytes > fileSize)
     return fail(PV_ERR_IO, "truncado: o cabeçalho declara " + std::to_string(dataBytes) +

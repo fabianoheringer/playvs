@@ -31,6 +31,7 @@
 #include "manifest.h"
 #include "playvs/engine.h"
 #include "playvs/stem_gen.h"
+#include "resampler.h"
 #include "wav_reader.h"
 
 namespace playvs::bridge {
@@ -53,6 +54,9 @@ struct State {
     // em vez de abortar no destrutor de std::thread.
     polling.store(false);
     if (poller.joinable()) poller.detach();
+    convCancel.store(true);
+    for (auto& t : convThreads)
+      if (t.joinable()) t.join();  // a conversão confere o cancelamento a cada 4096 quadros
     if (genThread.joinable()) genThread.detach();
   }
   std::mutex lifeMu;  // start/stop
@@ -82,6 +86,15 @@ struct State {
   std::atomic<bool> pollPending{false};
   std::mutex pollMu;
   std::condition_variable pollCv;
+
+  // Conversão de taxa da importação.
+  std::mutex convMu;
+  bool convRunning = false;
+  int convTotal = 0;
+  std::atomic<int> convFinished{0};
+  std::vector<std::string> convErrors;
+  std::vector<std::thread> convThreads;
+  std::atomic<bool> convCancel{false};
 
   // Gerador de músicas de teste.
   std::mutex genMu;
@@ -638,11 +651,26 @@ char* pvb_scan_folder(const char* folder) {
     const pv_result r = reader.open(path.c_str());
     files += (i ? "," : "") + std::string("{\"file\":") + jsonString(toUtf8(wavs[i].filename()));
     if (r == PV_OK) {
-      files += ",\"ok\":true,\"channels\":" + std::to_string(reader.info().channels) +
+      files += ",\"ok\":true,\"convertible\":false,\"channels\":" + std::to_string(reader.info().channels) +
                ",\"sampleRate\":" + std::to_string(reader.info().sample_rate) +
                ",\"frames\":" + std::to_string(reader.info().frames) + ",\"error\":\"\"}";
+      continue;
+    }
+    // Fora de 48 kHz: confere se o conversor da importação aceita (spec 0004, R18).
+    const std::string why = reader.error();
+    playvs::WavReader any;
+    bool convertible = false;
+    if (r == PV_ERR_FORMAT && any.open(path.c_str(), true) == PV_OK) {
+      const playvs::convert::Resampler rs(any.info().sample_rate, playvs::convert::kTargetRate);
+      convertible = rs.ok();
+      files += ",\"ok\":false,\"convertible\":" + std::string(convertible ? "true" : "false") +
+               ",\"channels\":" + std::to_string(any.info().channels) +
+               ",\"sampleRate\":" + std::to_string(any.info().sample_rate) +
+               ",\"frames\":" + std::to_string(any.info().frames) +
+               ",\"error\":" + jsonString(convertible ? why : path + ": " + rs.error()) + "}";
     } else {
-      files += ",\"ok\":false,\"channels\":0,\"sampleRate\":0,\"frames\":0,\"error\":" + jsonString(reader.error()) + "}";
+      files += ",\"ok\":false,\"convertible\":false,\"channels\":0,\"sampleRate\":0,\"frames\":0,\"error\":" +
+               jsonString(why) + "}";
     }
   }
   files += "]";
@@ -688,6 +716,72 @@ char* pvb_gen_stems_status(void) {
              ",\"song\":" + std::to_string(g.song) + ",\"stem\":" + std::to_string(g.stem) +
              ",\"stems\":" + std::to_string(g.stems) + ",\"songs\":" + std::to_string(g.songs) +
              ",\"error\":" + jsonString(g.error) + "}");
+}
+
+char* pvb_convert_start(const char* jobs) {
+  State& s = st();
+  if (jobs == nullptr) return dup(errJson(PV_ERR_INVALID_ARG, "lista vazia"));
+  std::vector<std::pair<std::string, std::string>> list;
+  const std::string text = jobs;
+  std::size_t at = 0;
+  while (at < text.size()) {
+    const std::size_t end = std::min(text.find('\n', at), text.size());
+    const std::string line = text.substr(at, end - at);
+    at = end + 1;
+    if (line.empty()) continue;
+    const std::size_t tab = line.find('\t');
+    if (tab == std::string::npos) return dup(errJson(PV_ERR_INVALID_ARG, "linha sem tab: " + line));
+    list.emplace_back(line.substr(0, tab), line.substr(tab + 1));
+  }
+  if (list.empty()) return dup(errJson(PV_ERR_INVALID_ARG, "lista vazia"));
+  std::lock_guard<std::mutex> lock(s.convMu);
+  if (s.convRunning) return dup(errJson(PV_ERR_STATE, "a conversão já está rodando"));
+  for (auto& t : s.convThreads)
+    if (t.joinable()) t.join();
+  s.convThreads.clear();
+  s.convRunning = true;
+  s.convTotal = static_cast<int>(list.size());
+  s.convFinished.store(0);
+  s.convErrors.clear();
+  s.convCancel.store(false);
+  auto shared = std::make_shared<std::vector<std::pair<std::string, std::string>>>(std::move(list));
+  auto next = std::make_shared<std::atomic<std::size_t>>(0);
+  auto alive = std::make_shared<std::atomic<int>>(0);
+  const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+  const int workers = static_cast<int>(std::min<std::size_t>({4u, hw, shared->size()}));
+  alive->store(workers);
+  for (int w = 0; w < workers; ++w) {
+    s.convThreads.emplace_back([shared, next, alive] {
+      State& st2 = st();
+      for (;;) {
+        const std::size_t i = next->fetch_add(1);
+        if (i >= shared->size()) break;
+        std::string why;
+        const auto& job = (*shared)[i];
+        if (playvs::convert::convertFile(job.first, job.second, &why, &st2.convCancel) != PV_OK) {
+          std::lock_guard<std::mutex> l(st2.convMu);
+          st2.convErrors.push_back(why);
+        }
+        st2.convFinished.fetch_add(1);
+      }
+      if (alive->fetch_sub(1) == 1) {
+        std::lock_guard<std::mutex> l(st2.convMu);
+        st2.convRunning = false;
+      }
+    });
+  }
+  return dup(okJson(",\"workers\":" + std::to_string(workers)));
+}
+
+char* pvb_convert_status(void) {
+  State& s = st();
+  std::lock_guard<std::mutex> lock(s.convMu);
+  std::string errors = "[";
+  for (std::size_t i = 0; i < s.convErrors.size(); ++i) errors += (i ? "," : "") + jsonString(s.convErrors[i]);
+  errors += "]";
+  return dup(std::string("{\"running\":") + (s.convRunning ? "true" : "false") +
+             ",\"total\":" + std::to_string(s.convTotal) + ",\"finished\":" + std::to_string(s.convFinished.load()) +
+             ",\"errors\":" + errors + "}");
 }
 
 }  // extern "C"

@@ -20,8 +20,8 @@ como "depois" na tela, sem botão morto que pareça funcionar.
 - Salto de seção, loop, contagem e pausa com retomada no meio de um bloco: o motor ainda não
   muda de posição dentro da música. Parar guarda a posição e tocar retoma dela (spec 0002).
 - Vídeo (issue #13): o painel fica reservado e mostra a próxima música.
-- Conversão de taxa: só WAV a 48 kHz (16, 24 ou 32 float). Arquivo em outra taxa aparece como
-  erro na importação, com o nome do arquivo. Conversão na importação vira issue `depois`.
+- Conversão de taxa durante o show: o motor continua tocando só 48 kHz. WAV em outra taxa é
+  convertido uma vez, na importação (R18), nunca durante a execução.
 - Formato `.playvs`, FLAC, LUFS, cache e biblioteca: fase 2.
 - Instalador assinado. O CI entrega um .zip com o .exe e as DLLs.
 - Detecção de acordes por IA (issue #15).
@@ -112,6 +112,7 @@ inicio: 2.5
 | R15 | Travar mix desliga faders, mudos e solos do Mixer e os mudos rápidos do Palco | Obrigatório |
 | R16 | "Gerar músicas de teste" cria N músicas sintéticas de M minutos numa pasta e as põe numa setlist nova, sem travar a tela | Desejável |
 | R17 | Fim da música: com transição "parar" o transporte para e a próxima fica escolhida, na posição 0; com "seguir" a próxima entra com corte seco (spec 0002, R2) | Obrigatório |
+| R18 | WAV em 44,1 kHz (ou outra taxa de 22,05 a 192 kHz) é convertido para 48 kHz na importação, com qualidade de estúdio, sem mudar o arquivo original | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -150,6 +151,15 @@ inicio: 2.5
   spec 0002 em `<pasta da música>/playvs-manifest.json` (nome próprio para não sobrescrever o
   `poc-manifest.json` do gerador): papel pelo nome do arquivo (click, guia/guide, demais pelo
   nome), click e guia no bus de click. Limites do motor: até 64 stems por música, 48 kHz.
+- **Conversão de taxa (R18):** na importação, cada WAV fora de 48 kHz vira um WAV float de 32
+  bits a 48 kHz em `<pasta da música>/playvs-48k/`, e o manifesto aponta para ele. O original não
+  muda. Conversor próprio na ponte, sem JUCE: razão racional L/M (44,1 → 48 kHz é 160/147),
+  filtro sinc com janela de Kaiser (atenuação de 100 dB, corte em 95,2% da menor das duas
+  metades de taxa, ou seja 21 kHz para 44,1 kHz), sem atraso (o quadro 0 da saída é o instante 0
+  da entrada) e comprimento `round(quadros × 48000 / taxa)`. Assim todos os stems da música
+  continuam alinhados entre si. A conversão roda em até 4 linhas próprias, fora da linha do
+  cliente, com progresso na Setlist. Arquivo já convertido e mais novo que o original é
+  reaproveitado. Float de 32 bits evita corte em picos entre amostras.
 - **Tela acesa:** `SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED |
   ES_SYSTEM_REQUIRED)` enquanto toca, pela ponte.
 - **Distribuição:** o CI compila a ponte (a JUCE entra só pela `engine/device-juce`, ligada à
@@ -169,6 +179,7 @@ inicio: 2.5
 | Disco ou pasta da música sumiu depois da importação | `set_playlist` falha com ERROR e o nome do arquivo; a música fica marcada no Setlist e o transporte não toca |
 | `app.json` corrompido | Lê o `app.json.bak`; se também falhar, abre vazio e guarda o corrompido como `app.json.corrompido` |
 | Interface volta depois de solta | Faixa diz "Interface desconectada: reabra em Saídas"; reabrir mantém a música escolhida, na posição 0 |
+| Disco cheio ou pasta sem permissão na conversão | A música não entra; a Setlist mostra o arquivo e o motivo; o original fica intacto e o convertido pela metade é apagado |
 | Disco lento | Contador de falhas sobe, faixa mostra DISK_UNDERRUN com o stem; a música segue |
 
 ## Critérios de aceite
@@ -203,6 +214,12 @@ inicio: 2.5
   sistema (conferido por teste que lê o `pubspec.yaml`).
 - A13 (R16): teste C++ da ponte: gerar 1 música de 2 s numa pasta temporária, com progresso, e a
   música abre no motor.
+- A14 (R18): testes C++ do conversor: 44,1 → 48 kHz com seno de 1 kHz e de 10 kHz, erro contra o
+  seno ideal a 48 kHz abaixo de -90 dBFS fora das bordas; seno de 19 kHz com ganho entre -0,1 e
+  +0,1 dB; comprimento igual a `round(n × 48000 / 44100)`; DC continua DC; estéreo sem mistura
+  entre canais; 96 → 48 kHz atenua um seno de 30 kHz em mais de 90 dB; taxa sem razão simples
+  (ex.: 47999 Hz) é recusada com o motivo. Teste do app: a importação de uma pasta com WAV de
+  44,1 kHz grava o manifesto apontando para `playvs-48k/`.
 - A11: o CI compila o app para Windows e publica o .zip.
 
 ## Plano de teste

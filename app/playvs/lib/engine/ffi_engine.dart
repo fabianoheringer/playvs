@@ -21,7 +21,7 @@ typedef _VoidD = void Function();
 typedef _VerC = Uint32 Function();
 typedef _VerD = int Function();
 
-const int kBridgeApiVersion = 1;
+const int kBridgeApiVersion = 2;
 
 /// Nome da biblioteca no sistema; PLAYVS_BRIDGE no ambiente troca o caminho.
 String bridgeLibraryPath() {
@@ -106,6 +106,7 @@ void _worker(List<Object> init) {
                   Pointer<Utf8> Function(Pointer<Utf8>, double)>('pvb_set_stem_gain')(s(0), a[1] as double));
         case 'song_info':
         case 'scan_folder':
+        case 'convert_start':
           return _take(
               lib,
               lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>), Pointer<Utf8> Function(Pointer<Utf8>)>(
@@ -221,6 +222,7 @@ class FfiEngine implements Engine {
   late final _stats = _lib.lookupFunction<_StrFn, _StrFn>('pvb_stats_json');
   late final _events = _lib.lookupFunction<_StrFn, _StrFn>('pvb_poll_events_json');
   late final _gen = _lib.lookupFunction<_StrFn, _StrFn>('pvb_gen_stems_status');
+  late final _conv = _lib.lookupFunction<_StrFn, _StrFn>('pvb_convert_status');
 
   Future<void> _startWorker() async {
     await _engineWorker.start();
@@ -228,7 +230,7 @@ class FfiEngine implements Engine {
   }
 
   Future<EngineResult> _call(String op, [List<Object> args = const []]) async {
-    const fileOps = {'song_info', 'scan_folder', 'gen_stems_start'};
+    const fileOps = {'song_info', 'scan_folder', 'gen_stems_start', 'convert_start'};
     final w = fileOps.contains(op) ? _filesWorker : _engineWorker;
     return EngineResult.parse(await w.call(op, args));
   }
@@ -285,6 +287,11 @@ class FfiEngine implements Engine {
       _call('gen_stems_start', [folder, songs, minutes]);
   @override
   GenStatus genStemsStatus() => GenStatus(EngineResult.parse(_take(_lib, _gen())).json);
+  @override
+  Future<EngineResult> convertStart(List<(String, String)> jobs) =>
+      _call('convert_start', [jobs.map((j) => '${j.$1}\t${j.$2}').join('\n')]);
+  @override
+  ConvertStatus convertStatus() => ConvertStatus(EngineResult.parse(_take(_lib, _conv())).json);
 
   @override
   Future<void> dispose() async {
