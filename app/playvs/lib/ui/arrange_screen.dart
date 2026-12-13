@@ -16,6 +16,7 @@ import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
+import 'lyrics_panel.dart';
 import 'theme.dart';
 import 'widgets/arrange_player.dart';
 
@@ -100,6 +101,9 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Último compasso que a Estrutura acompanhou tocando (R32).
   int? _followBar;
 
+  /// O painel de letras (spec 0009) está no lugar da área de compassos.
+  bool lyricsMode = false;
+
   @override
   void initState() {
     super.initState();
@@ -121,7 +125,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       _followBar = null;
       return;
     }
-    final focus = FocusManager.instance.primaryFocus?.context;
+    // No painel de letras nada troca sob o cursor: acompanha mesmo digitando (spec 0009, R10).
+    final focus = lyricsMode ? null : FocusManager.instance.primaryFocus?.context;
     if (focus != null && focus.mounted && (focus.widget is EditableText || focus.findAncestorStateOfType<EditableTextState>() != null)) {
       return;
     }
@@ -136,6 +141,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     if (songId == song.id) return;
     songId = song.id;
     section = 0;
+    lyricsMode = false;
     selectedBar = null;
     // Rascunho com alterações não salvas continua de onde parou (R26).
     final kept = c.arrangeDrafts[song.id];
@@ -468,8 +474,22 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             child: Text('Montagem: ${song.title}',
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           ),
-          if (dirty) const Text('alterações não salvas  ', style: TextStyle(color: PvColors.warning)),
+          if (dirty)
+            const Flexible(
+              child: Text('alterações não salvas  ',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: PvColors.warning)),
+            ),
           _generateMenu(song, d),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: d == null ? 'Comece a cifra (com o BPM) antes' : 'Letra da música inteira, por seção',
+            child: OutlinedButton.icon(
+              key: const Key('arrange-lyrics'),
+              onPressed: d == null ? null : () => setState(() => lyricsMode = !lyricsMode),
+              icon: Icon(lyricsMode ? Icons.grid_view : Icons.lyrics),
+              label: Text(lyricsMode ? 'Compassos' : 'Letras'),
+            ),
+          ),
           const SizedBox(width: 8),
           Tooltip(
             message: guideStemOf(song) == null
@@ -565,9 +585,24 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   SizedBox(width: 250, child: _sections(d)),
                   const SizedBox(width: 10),
-                  Expanded(child: _grid(d, idx)),
-                  const SizedBox(width: 10),
-                  SizedBox(width: 230, child: _header(d, song)),
+                  if (lyricsMode)
+                    Expanded(
+                      child: LyricsPanel(
+                        key: ValueKey('lyrics-${song.id}'),
+                        chart: d,
+                        songSeconds: song.seconds,
+                        onApply: (next, n) {
+                          _edit(() => draft = next);
+                          _say(n == 1 ? 'Letra aplicada em 1 seção. Confira e salve.' : 'Letra aplicada em $n seções. Confira e salve.');
+                        },
+                        onClose: () => setState(() => lyricsMode = false),
+                      ),
+                    )
+                  else ...[
+                    Expanded(child: _grid(d, idx)),
+                    const SizedBox(width: 10),
+                    SizedBox(width: 230, child: _header(d, song)),
+                  ],
                 ]),
         ),
       ]),

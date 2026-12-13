@@ -256,6 +256,11 @@ String _normalize(String line) => line
     .replaceAll('\u266d', 'b')
     .trimRight();
 
+/// Linhas do texto copiado do navegador, limpas como na R12 da spec 0007: quebras de linha de
+/// todos os sistemas, espaços especiais e caracteres invisíveis (também para a letra, spec 0009).
+List<String> cleanPastedLines(String text) =>
+    text.split(RegExp('\r\n|[\r\n\u0085\u2028\u2029]')).map(_normalize).toList();
+
 /// Tira o `(2x)` do fim da linha: (texto sem ele, vezes).
 (String, int) _splitRepeat(String line) {
   final m = _repeatAtEnd.firstMatch(line);
