@@ -31,8 +31,7 @@ tocar no áudio do motor, e de preferência também no iPad (ADR-003).
 - **ggml (como o Whisper, ADR-006) ou ONNX Runtime numa DLL:** mais rápido, mas é mais uma
   biblioteca nativa para compilar e empacotar em Windows e iPad, para um modelo que o Dart roda
   sozinho a tempo.
-- **crema (BSD-2, Keras):** também permissivo, mas com arquitetura mais difícil de portar e
-  resultados publicados parecidos.
+- **crema (BSD-2, Keras):** também permissivo, mas com arquitetura mais difícil de portar para Dart.
 - **Chordino / NNLS Chroma:** GPL, não cabe num app fechado.
 - **Serviço na nuvem:** manda o áudio para fora e depende de internet.
 - **Pesos dentro do .zip:** simples, mas cada atualização carregaria mais 12 MB.
