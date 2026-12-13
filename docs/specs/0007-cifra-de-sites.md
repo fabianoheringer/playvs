@@ -4,7 +4,8 @@ Status: Rascunho (pedido do Fabiano em 13/12/2026: "buscar cifra nos sites (tipo
 então mandar o link da cifra e ele já carregar"). Ele escolheu, num cartão, colar o texto e também
 o link; a busca dentro do app ficou de fora.
 Fase: exceção do ADR-004 (antes do Portão 1), sobre a tela Montagem da spec 0004
-Relacionadas: spec 0004 (Montagem, arquivo de cifra), spec 0006 (seções pela guia)
+Relacionadas: spec 0004 (Montagem, arquivo de cifra), spec 0006 (seções pela guia), ADR-007
+(o app ler páginas de sites de cifra)
 
 ## Objetivo
 
@@ -23,6 +24,16 @@ e cola no app, ou cola o link da página da cifra. O app reconhece seções, aco
 - O trabalho difícil é o mesmo nos dois caminhos: a cifra do site é acorde em cima da letra, sem
   compassos. O link só troca a origem do texto.
 
+## Onde roda e internet
+
+- Tudo é Dart na tela Montagem, fora do áudio: nada toca o motor nem o callback.
+- A exceção ao "tudo funciona sem internet" (spec 0004, R14) é só o link, que é opcional, só na
+  Montagem e nunca com a música tocando nem no Palco. Depois de aplicada e salva, a cifra está no
+  disco como qualquer outra; colar o texto funciona sem rede.
+- O formato da cifra continua `formato: 1`; nada muda no `.playvs`.
+- Erros do palco (cabo solto, disco lento, aparelho sem energia) não se aplicam: só a Montagem,
+  sem música tocando. Sem energia antes de salvar, o rascunho se perde, como hoje.
+
 ## Fora do escopo
 
 - Buscar músicas nos sites (ver acima).
@@ -38,25 +49,42 @@ e cola no app, ou cola o link da página da cifra. O app reconhece seções, aco
 | ID | Requisito | Peso |
 | --- | --- | --- |
 | R1 | Botão "Colar cifra de site" na Montagem abre um campo de texto; desligado com a música tocando | Obrigatório |
-| R2 | Linha de acordes é a que só tem acordes reconhecidos (C, Dm7, F#m7(b5), G/B, A4, E7(9), Bb°...), além de `|`, `(2x)`, `-` e espaços; qualquer outra é letra ou cabeçalho | Obrigatório |
-| R3 | Seção abre com `[Nome]` ou `Nome:` sozinho na linha; os nomes viram os do playvs (Intro, Verso, Pré-refrão, Refrão, Ponte, Solo, Final; "Primeira Parte" → "Parte 1"), e o texto original fica editável na prévia | Obrigatório |
-| R4 | Cada acorde vira 1 compasso; a prévia deixa escolher, por seção, 1, 2 ou 4 acordes por compasso (2 dividem os tempos ao meio) | Obrigatório |
+| R2 | Linha de acordes é a que só tem acordes de uma gramática fechada (raiz A–G com # ou b; qualidade m, M, 7M, maj7, dim, °, º, aug, +, sus; números 2 a 13; extensões entre parênteses como (9), (b5), (9/13); baixo /X), além de `|`, `(2x)`, `-` de separação, espaços, tabulação e espaço não separável; qualquer outra é letra ou cabeçalho. Linha com uma palavra só que também é palavra comum ("A", "E") só é acorde se a linha seguinte for letra ou outra linha de acordes com mais de um acorde | Obrigatório |
+| R3 | Seção abre com `[Nome]` ou `Nome:` sozinho na linha; os nomes viram os do playvs pela tabela de nomes abaixo, e o nome fica editável na prévia | Obrigatório |
+| R4 | Cada acorde vira 1 compasso; a prévia deixa escolher, por seção, 1, 2 ou 4 acordes por compasso (dividem os tempos igualmente); em 3/4 e 6/8 as escolhas são 1 ou 2 (em 3/4, 2 acordes ficam 2+1 tempos) | Obrigatório |
 | R5 | A letra logo abaixo de uma linha de acordes vira o `> texto` da linha; acordes sem letra (Intro, Solo) viram linhas de 4 compassos | Obrigatório |
-| R6 | `(2x)`/`2x` no fim de uma linha repete a linha; sozinho depois do nome da seção vira `[Nome x2]` | Obrigatório |
-| R7 | `Tom: X` vira o `tom`; "Capotraste na Nª casa" (ou "Capo N") sobe os acordes N semitons para a cifra soar como a gravação, e a prévia avisa | Obrigatório |
+| R6 | `(2x)`/`2x` no fim de uma linha repete a linha de acordes e a letra dela; sozinho depois do nome da seção vira `[Nome x2]`. Seção que repete uma anterior pelo nome, sem acordes, repete os acordes da primeira e fica com a letra dela, se tiver | Obrigatório |
+| R7 | Com "Capotraste na Nª casa" (ou "Capo N"), os acordes sobem N semitons para soar como a gravação. O `tom` é o `Tom: X` do texto quando há a frase "forma dos acordes no tom de Y" (o site já mostra o tom que soa); sem ela, é X + N. A prévia mostra o tom final e uma chave "Os acordes já estão no tom que soa" que desfaz a subida | Obrigatório |
 | R8 | BPM, compasso e início vêm da cifra atual ou, sem ela, do que foi detectado (spec 0004, R19); sem BPM nenhum, a prévia pede o BPM antes de aplicar | Obrigatório |
-| R9 | Nada muda até "Aplicar"; aplicar troca seções, acordes e letra do rascunho, que vai ao disco ao salvar, como qualquer edição | Obrigatório |
+| R9 | Nada muda até "Aplicar"; se a música já tem seções, "Aplicar" pede confirmação ("Trocar as N seções atuais?"). Aplicar troca seções, acordes e letra do rascunho, que vai ao disco ao salvar, como qualquer edição; fechar sem salvar desfaz | Obrigatório |
 | R10 | Texto sem nenhuma linha de acordes é recusado com o motivo; linhas não entendidas aparecem na prévia como "ignoradas" | Obrigatório |
-| R11 | Colar um link `https://` de host conhecido (cifraclub.com.br, cifraclub.com, letras.mus.br, e-chords.com) baixa aquela página uma vez, extrai o texto da cifra e segue o mesmo caminho da cifra colada, com a prévia | Obrigatório |
-| R12 | O download tem tempo máximo de 15 s e até 2 MB, só HTTPS, redirecionamentos só para os mesmos hosts, sem cookies nem login; falha (sem internet, página mudou, bloqueio) diz o motivo e sugere copiar e colar o texto | Obrigatório |
+| R11 | Colar um link `https://` de host conhecido (cifraclub.com.br e cifraclub.com, com ou sem `www.` e `m.`; letras.mus.br) baixa aquela página uma vez, extrai o texto da cifra e segue o mesmo caminho da cifra colada, com a prévia | Obrigatório |
+| R12 | O download tem tempo máximo de 15 s no total (redirecionamentos incluídos) e para em 2 MB contados nos bytes recebidos, só HTTPS, redirecionamentos só para os mesmos hosts, sem cookies nem login; falha (sem internet, página mudou, bloqueio) diz o motivo e sugere copiar e colar o texto | Obrigatório |
 | R13 | Também aceita ChordPro (`[C]letra`, `{title}`, `{key}`, `{start_of_chorus}`) | Desejável |
+
+### Tabela de nomes
+
+| No site | No playvs |
+| --- | --- |
+| Intro, Introdução | Intro |
+| Primeira Parte, Parte 1, Verso, Estrofe, Verse | Verso 1 (Segunda Parte → Verso 2, e assim por diante) |
+| Pré-Refrão, Pré-refrão, Pre-Chorus | Pré-refrão |
+| Refrão, Coro, Chorus | Refrão |
+| Ponte, Bridge | Ponte |
+| Solo | Solo |
+| Instrumental, Interlúdio, Interlude | Instrumental |
+| Final, Outro, Ending, Coda | Final |
+| Outro nome | O próprio nome, como está |
 
 ## Design
 
 - **Leitura (`lib/model/chord_paste.dart`):** função pura `parsePastedChart(String) →
-  PastedChart` (seções, linhas com acordes e letra, tom, capo, linhas ignoradas). Acorde pelo
-  mesmo leitor de `chord_chart.dart`, ampliado para as grafias dos sites (`7M`, `4`, `9`, `(9)`,
-  `°`, `º`, `m7(b5)`); o que o leitor do playvs não aceitar é reescrito na grafia dele.
+  PastedChart` (seções, linhas com acordes e letra, tom, capo, linhas ignoradas). A detecção usa a
+  gramática fechada do R2, não o leitor de `chord_chart.dart` (que aceita qualquer palavra que
+  começa com A–G, como "Aleluia"). Tabulação vira espaço e espaço não separável vira espaço. O
+  acorde vai para o arquivo com o nome como está, exceto o que o leitor da spec 0004 recusa:
+  barra dentro de parênteses vira vírgula (`A7(9/13)` → `A7(9,13)`), e `-` de separação some
+  (no arquivo `-` é "sem acorde").
 - **Link (`lib/model/chord_link.dart`):** `isChordLink(texto)` reconhece o link colado no mesmo
   campo. `fetchChordPage(url)` faz um GET com `HttpClient` do Dart (User-Agent "playvs"), com os
   limites de R12, num isolate. `extractChordText(html, host)` é pura: no Cifra Club e no Letras
@@ -89,37 +117,55 @@ e cola no app, ou cola o link da página da cifra. O app reconhece seções, aco
 
 ## Critérios de aceite
 
-- A1 (R2): `G  D/F#  Em7  C7M(9)`, `| A4 | A |` e `Bb°  F#m7(b5)` são linhas de acordes;
-  "Eu vou te amar" e "Capotraste na 2ª casa" não são.
+- A1 (R2): `G  D/F#  Em7  C7M(9)`, `| A4 | A |`, `Bb°  F#m7(b5)`, `A7(9/13)` e uma linha com
+  tabulação e espaço não separável são linhas de acordes; "Eu vou te amar", "Aleluia", "E agora",
+  "A" sozinho seguido de outra linha de letra, e "Capotraste na 2ª casa" não são.
 - A2 (R3, R5, R6): uma cifra de teste no estilo do Cifra Club (escrita para o teste, sem música
-  com direitos) com `[Intro]`, `[Primeira Parte]`, `[Refrão]`, linha `(2x)` e `[Refrão]` repetido
-  sem acordes vira Intro, Parte 1, Refrão e Refrão repetido, com letra nas linhas certas.
+  com direitos) com `[Intro]`, `[Primeira Parte]`, `Pré-Refrão:`, `[Refrão]`, `[Interlúdio]`,
+  linha `(2x)` e `[Refrão]` repetido sem acordes vira Intro, Verso 1, Pré-refrão, Refrão,
+  Instrumental e Refrão repetido com acordes e letra, e a linha `(2x)` aparece duas vezes com a
+  letra. Cada linha da tabela de nomes tem um caso.
 - A3 (R4): Intro com `G D Em C` dá 4 compassos com 1 acorde; com 2 por compasso, 2 compassos
-  `G D | Em C`.
-- A4 (R7): `Tom: G` e capo 2 dão `tom: A` e os acordes 2 semitons acima, com o aviso.
+  `G D | Em C`; em 3/4, 2 por compasso dá `G:2 D:1`; 4 por compasso não é oferecido em 3/4.
+- A4 (R7): `Tom: G` e capo 2 dão `tom: A` e os acordes 2 semitons acima; `Tom: A`, capo 2 e
+  "forma dos acordes no tom de G" dão `tom: A` e os acordes 2 semitons acima; com a chave
+  "já estão no tom que soa", os acordes não sobem.
 - A5 (R8, R9): com cifra aberta a 72 BPM, aplicar mantém BPM, compasso e início, troca as seções
-  e o resultado relê igual pelo leitor da spec 0004; sem BPM, "Aplicar" fica desligado.
+  e o resultado relê igual pelo leitor da spec 0004; sem BPM, "Aplicar" fica desligado; com
+  seções existentes, pede confirmação.
 - A6 (R10): texto sem acordes é recusado; acorde desconhecido aparece em "ignoradas".
 - A7 (R1, R9): na Montagem, colar, revisar e aplicar muda só o rascunho até salvar; tocando, o
   botão fica desligado.
 - A8 (R11, R12): páginas HTML de teste no formato do Cifra Club e do Letras (escritas para o teste)
-  dão o mesmo texto que a cifra colada; host desconhecido, `http://`, redirecionamento para outro
-  host, página de 3 MB e tempo esgotado (servidor local) são recusados com o motivo.
-- A9: à mão, no notebook, 5 cifras reais copiadas do Cifra Club pelo Fabiano viram rascunhos que
-  precisam só de ajuste de compassos (sem acorde ou letra perdidos), pelo texto e pelo link.
+  dão o mesmo texto que a cifra colada; `m.cifraclub.com.br` é aceito; host desconhecido,
+  `http://`, redirecionamento para outro host, página de 3 MB sem Content-Length e tempo esgotado
+  entre redirecionamentos (servidor local) são recusados com o motivo.
+- A10 (Onde roda e internet): colar o texto funciona com o `HttpClient` falso recusando qualquer
+  conexão; com a música tocando, o campo e o link ficam desligados.
+- A11 (R13): `[G]Eu vou [D]te amar` com `{key: G}` e `{start_of_chorus}` vira uma linha `G D` com a
+  letra, `tom: G` e uma seção Refrão.
+- A9: à mão, no notebook, 5 cifras reais do Cifra Club, pelo texto e pelo link, perdem 0 acordes
+  e 0 linhas de letra, com os nomes de seção da tabela.
 
 ## Plano de teste
 
 - A1 a A6: `app/playvs/test/chord_paste_test.dart`, com textos de teste escritos para o teste.
 - A8: `app/playvs/test/chord_link_test.dart`, com HTML de teste e um `HttpServer` local.
+- A10 e A11: `chord_paste_test.dart` e `arrange_test.dart`.
 - A7: `app/playvs/test/arrange_test.dart` (widget).
 - A9: à mão; as cifras reais não entram no repositório.
 
 ## Riscos
 
 - O link quebra quando o site muda o HTML ou bloqueia o acesso; a mensagem sempre aponta para
-  copiar e colar, que não depende disso. Os termos de uso do Cifra Club não puderam ser lidos de
-  forma automática; o app baixa só a página que a pessoa colou, para uso dela.
+  copiar e colar, que não depende disso.
+- Termos de uso: o aviso legal do Cifra Club e os termos do Letras não puderam ser lidos de forma
+  automática. Antes do código do link, o Fabiano lê os dois e decide no ADR-007; se proibirem, o
+  R11 e o R12 saem e fica só o colar.
+- A letra colada tem direitos: fica só no `.cifra.txt` da pessoa e nunca entra no repositório
+  nem nos testes. Compartilhar `.playvs` com letra no futuro precisa de outra decisão.
+- Seções que vêm como repetição de outra (`[Refrão]` de novo) não podem ser cortadas pelo
+  "Marcar seção aqui" da Montagem; a pessoa escreve os compassos da repetição para cortar.
 
 - Os sites mudam a grafia; acorde não reconhecido aparece na prévia em vez de sumir.
 - "1 acorde = 1 compasso" erra em músicas com acordes de 2 tempos; a escolha por seção e a edição
