@@ -1,6 +1,7 @@
-# CI do motor (planejamento: checagens obrigatórias em todo pull request).
-# Compila e testa o núcleo sem JUCE nos três executores, mais o RealtimeSanitizer
-# e o ThreadSanitizer em tarefas próprias. Os stems de teste não vêm do LFS aqui.
+# CI do motor e do app (checagens obrigatórias em todo pull request, CLAUDE.md regra 4).
+# Windows (núcleo, ponte e app), mais o RealtimeSanitizer e o ThreadSanitizer no Linux. Sem macOS
+# desde 13/12/2026: um minuto de macOS conta como 10 nos minutos grátis de repositório privado.
+# Os stems de teste não vêm do LFS aqui.
 name: ci
 
 on:
@@ -33,6 +34,8 @@ jobs:
 
   windows-poc:
     name: Windows (playvs-poc com JUCE e ASIO)
+    # Só no main e à mão: a ponte do app já compila a JUCE com ASIO em todo PR.
+    if: github.event_name != 'pull_request'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
@@ -43,34 +46,19 @@ jobs:
       - name: Compilar
         run: cmake --build build --config Release --parallel
 
-  macos:
-    name: macOS (Apple Clang)
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          lfs: false
-      - name: Configurar
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Compilar
-        run: cmake --build build --parallel
-      - name: Testar
-        run: ctest --test-dir build --output-on-failure
-
   rtsan:
     name: RealtimeSanitizer (LLVM 20)
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
           lfs: false
-      - name: Instalar LLVM 20
-        run: brew install llvm@20
+      - name: Instalar Clang 20
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang-20 libclang-rt-20-dev
       - name: Configurar
         run: |
-          LLVM="$(brew --prefix llvm@20)"
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DPLAYVS_RTSAN=ON \
-            -DCMAKE_C_COMPILER="$LLVM/bin/clang" -DCMAKE_CXX_COMPILER="$LLVM/bin/clang++"
+            -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20
       - name: Compilar
         run: cmake --build build --parallel
       - name: Testar

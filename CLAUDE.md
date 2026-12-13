@@ -8,7 +8,9 @@ num pull request; não a ignore.
 1. Nada começa sem spec aprovada em `docs/specs/`. Se a tarefa não tem spec, pare e diga isso.
 2. Os critérios de aceite viram testes que falham **antes** do código.
 3. Um ramo curto por item; pull request pequeno, com "Antes" e "Depois" na descrição.
-4. CI verde em Windows e macOS, mais RealtimeSanitizer e ThreadSanitizer, antes do merge.
+4. CI verde em Windows, mais RealtimeSanitizer e ThreadSanitizer (no Linux), antes do merge. O macOS
+   saiu do CI em 13/12/2026 para caber nos minutos grátis do GitHub; volta quando o Fabiano pedir o
+   build do Mac.
 5. Nada é mergeado sem a aprovação do Fabiano. Depois que ele aprova o pull request, o Claude
    faz o merge (squash), com o CI verde e sem mudança desde a revisão. Nunca force push no `main`.
 6. Todo defeito corrigido ganha um teste que o reproduz.
