@@ -8,8 +8,6 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 - O app encaixa a letra nos compassos sem mudar nenhum acorde: se a seção tem 8 compassos e a letra tem 4 linhas, ficam 2 compassos por linha. A prévia mostra o que vai mudar em cada seção antes de "Aplicar" e avisa quando alguma seção vai ganhar compassos.
 - Escreva o Refrão uma vez e a letra vai para todos os Refrões. `-` sozinho na linha é uma linha de compassos sem letra, e " / " junta duas linhas cantadas na mesma linha de compassos.
 - Com o painel de letras aberto, a Estrutura continua acompanhando a música enquanto você digita. A letra aparece na aba Lyrics do Palco depois de salvar.
-
-## 0.5.1 – 13/12/2026
 - Montagem: clicar numa seção da Estrutura leva o cursor da linha do tempo ao começo dela (tocando, a música continua dali).
 - Montagem: com a música tocando, a Estrutura acompanha a seção e o compasso que você está ouvindo. Enquanto você digita (letra, acorde ou nome), ela não troca de seção.
 
