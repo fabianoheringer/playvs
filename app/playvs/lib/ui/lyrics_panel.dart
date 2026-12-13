@@ -32,14 +32,33 @@ class LyricsPanel extends StatefulWidget {
 }
 
 class _LyricsPanelState extends State<LyricsPanel> {
-  late final TextEditingController _text = TextEditingController(text: writeLyrics(widget.chart));
+  /// A letra da cifra como estava quando o campo foi preenchido.
+  late String _base = writeLyrics(widget.chart);
+  late final TextEditingController _text = TextEditingController(text: _base);
   bool _createMissing = false;
 
+  /// A cifra mudou por fora (colar, guia, IA, mover seções) depois que a pessoa editou o campo.
+  bool _stale = false;
+
   @override
-  void initState() {
-    super.initState();
-    _text.addListener(() => setState(() {}));
+  void didUpdateWidget(LyricsPanel old) {
+    super.didUpdateWidget(old);
+    final now = writeLyrics(widget.chart);
+    if (now == _base) return;
+    // Campo sem edição acompanha a cifra; editado, fica e a prévia avisa (a letra velha cairia
+    // nas seções erradas).
+    if (_text.text == _base) {
+      _text.text = now;
+    } else {
+      _stale = true;
+    }
+    _base = now;
   }
+
+  void _reload() => setState(() {
+        _text.text = _base;
+        _stale = false;
+      });
 
   @override
   void dispose() {
@@ -55,8 +74,12 @@ class _LyricsPanelState extends State<LyricsPanel> {
     if (!plan.applies) return;
     final next = applyLyrics(widget.chart, plan);
     final changed = plan.changes.where((c) => c.kind != FitKind.unchanged).length + plan.create.length;
+    setState(() {
+      _base = writeLyrics(next);
+      _text.text = _base;
+      _stale = false;
+    });
     widget.onApply(next, changed);
-    _text.text = writeLyrics(next);
   }
 
   @override
@@ -82,6 +105,7 @@ class _LyricsPanelState extends State<LyricsPanel> {
                 child: TextField(
                   key: const Key('lyrics-field'),
                   controller: _text,
+                  onChanged: (_) => setState(() {}),
                   expands: true,
                   maxLines: null,
                   minLines: null,
@@ -109,6 +133,22 @@ class _LyricsPanelState extends State<LyricsPanel> {
               const SizedBox(height: 4),
               Expanded(
                 child: ListView(key: const Key('lyrics-preview'), children: [
+                  if (_stale)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text(
+                          'A cifra mudou depois que você começou a editar: a letra pode cair na seção errada.',
+                          key: Key('lyrics-stale'),
+                          style: TextStyle(color: PvColors.warning),
+                        ),
+                        TextButton(
+                          key: const Key('lyrics-reload'),
+                          onPressed: _reload,
+                          child: const Text('Recarregar a letra da cifra'),
+                        ),
+                      ]),
+                    ),
                   if (!plan.hasBlocks)
                     const Text('Use [Nome da seção] antes da letra.', style: TextStyle(color: PvColors.warning)),
                   if (plan.hasBlocks && changes.isEmpty && plan.create.isEmpty)

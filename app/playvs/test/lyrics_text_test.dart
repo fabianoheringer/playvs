@@ -247,4 +247,60 @@ void main() {
     expect([for (final l in lyrics) l.text], ['a', 'b', 'c', 'd']);
     expect([for (final l in lyrics) l.barIndex], [4, 6, 8, 10]);
   });
+
+  group('defeitos da revisão de código', () {
+    test('Refrão A, Refrão que repete, Refrão separado B: editar o 2º bloco vai para o 3º', () {
+      final c = parse('[Refrão]\n| C | D |\n> A\n${bars('Verso', 2)}[Refrão]\n${bars('Ponte', 2)}[Refrão]\n| E | F |\n> B\n');
+      expect(c.sections[2].isReference, isTrue);
+      final text = writeLyrics(c);
+      final p0 = planLyrics(c, parseLyrics(text));
+      expect(p0.warnings, isEmpty);
+      expect(p0.changes.where((ch) => ch.kind != FitKind.unchanged), isEmpty);
+      final next = applyLyrics(c, planLyrics(c, parseLyrics(text.replaceFirst('\nB\n', '\nB nova\n'))));
+      expect(next.sections[4].lines.first.lyric, 'B nova');
+      expect(next.sections[0].lines.first.lyric, 'A');
+    });
+
+    test('caso d com % na última linha não muda acorde depois de salvar', () {
+      final c = parse('[Verso]\n| C | D |\n| % | G |\n');
+      final next = applyLyrics(c, planLyrics(c, parseLyrics('[Verso]\na\nb\nc\n')));
+      final reread = ChordChart.parse(next.write());
+      expect(chordsOf(reread.sections.first), ['C', 'D', 'D', 'G', 'D', 'G']);
+    });
+
+    test('letra com quebra sobrando volta igual', () {
+      final c = parse('[Verso]\n| C | D |\n');
+      c.sections.first.lines.first.lyric = 'a\n';
+      final p = planLyrics(c, parseLyrics(writeLyrics(c)));
+      expect(p.changes.single.kind, FitKind.unchanged);
+    });
+
+    test('[] e [x2] sem nome ficam de fora com aviso, nem com Criar no fim', () {
+      final c = parse(bars('Verso', 4));
+      final p = planLyrics(c, parseLyrics('[]\nx\n[ x2]\ny\n'), createMissing: true);
+      expect(p.create, isEmpty);
+      expect(p.warnings.any((w) => w.contains('sem nome')), isTrue);
+      expect(() => ChordChart.parse(applyLyrics(c, p).write()), returnsNormally);
+    });
+
+    test('seção só com letra antes dos compassos não vira repetição', () {
+      final c = parse('[Fala]\n> oi\n${bars('Verso', 4)}');
+      expect(c.sections.first.isReference, isFalse);
+      final next = applyLyrics(c, planLyrics(c, parseLyrics('[Fala]\n[Verso]\n')));
+      expect(next.sections.first.isReference, isFalse);
+      expect(() => ChordChart.parse(next.write()), returnsNormally);
+    });
+
+    test('[Verso]- é linha sem letra; [Ponte] duas vezes sem seção avisa', () {
+      expect(parseLyrics('[Verso]-\n').blocks.single.lines, [null]);
+      final c = parse(bars('Verso', 4));
+      final p = planLyrics(c, parseLyrics('[Ponte]\na\n[Ponte]\nb\n'), createMissing: true);
+      expect(p.create.length, 1);
+      expect(p.warnings.any((w) => w.contains('2 vezes')), isTrue);
+    });
+
+    test('travessão conta como hífen no nome', () {
+      expect(ChordChart.sameNameKey('Pré–Refrão'), ChordChart.sameNameKey('pre refrao'));
+    });
+  });
 }

@@ -56,4 +56,35 @@ void main() {
     expect(b, findsOneWidget);
     expect(tester.widget<OutlinedButton>(b).onPressed, isNull);
   });
+
+  testWidgets('cifra mudada por fora: campo sem edição acompanha; editado avisa e recarrega', (tester) async {
+    final r = makeRig(seconds: 90);
+    addTearDown(r.dispose);
+    await tester.runAsync(() => r.c.openDevice());
+    r.c.saveChart(r.c.currentSong!, chart());
+    await pumpArrange(tester, r);
+    await tester.tap(find.byKey(const Key('arrange-lyrics')));
+    await tester.pump();
+    String text() => tester.widget<TextField>(find.byKey(const Key('lyrics-field'))).controller!.text;
+    expect(text().indexOf('[Verso]'), lessThan(text().indexOf('[Refrão]')));
+
+    // Sobe o Refrão na Estrutura: o campo, sem edição, acompanha a nova ordem.
+    await tester.ensureVisible(find.byKey(const Key('arrange-up-2')));
+    await tester.tap(find.byKey(const Key('arrange-up-2')));
+    await tester.pump();
+    expect(text().indexOf('[Refrão]'), lessThan(text().indexOf('[Verso]')));
+    expect(find.byKey(const Key('lyrics-stale')), findsNothing);
+
+    // Editado, a cifra muda de novo: aviso e "Recarregar".
+    await tester.enterText(find.byKey(const Key('lyrics-field')), '${text()}\n[Intro]\nfala\n');
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('arrange-up-1')));
+    await tester.tap(find.byKey(const Key('arrange-up-1')));
+    await tester.pump();
+    expect(find.byKey(const Key('lyrics-stale')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('lyrics-reload')));
+    await tester.pump();
+    expect(find.byKey(const Key('lyrics-stale')), findsNothing);
+    expect(text(), isNot(contains('fala')));
+  });
 }

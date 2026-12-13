@@ -125,10 +125,10 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       _followBar = null;
       return;
     }
-    // No painel de letras nada troca sob o cursor: acompanha mesmo digitando (spec 0009, R10).
-    final focus = lyricsMode ? null : FocusManager.instance.primaryFocus?.context;
+    final focus = FocusManager.instance.primaryFocus?.context;
     if (focus != null && focus.mounted && (focus.widget is EditableText || focus.findAncestorStateOfType<EditableTextState>() != null)) {
-      return;
+      // No campo do painel de letras nada troca sob o cursor: acompanha mesmo digitando (spec 0009, R10).
+      if (focus.findAncestorWidgetOfExactType<LyricsPanel>() == null) return;
     }
     final seconds = c.heardSeconds();
     final bar = (d.secondsToBeat(seconds) / d.beatsPerBar + 1e-9).floor();

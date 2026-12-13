@@ -17,6 +17,9 @@ class LyricsText {
 
   /// Texto antes do primeiro `[Nome]`.
   final List<String> ignored = [];
+
+  /// `[]` sem nome, ignorados com as linhas deles.
+  int unnamed = 0;
 }
 
 final RegExp _repeatSuffix = RegExp(r'\s+x\s*\d+$', caseSensitive: false);
@@ -32,9 +35,14 @@ LyricsText parseLyrics(String text) {
       final close = t.indexOf(']');
       final name = t.substring(1, close).trim().replaceFirst(_repeatSuffix, '').trim();
       block = LyricsBlock(name);
-      out.blocks.add(block);
+      if (name.isEmpty || RegExp(r'^x\s*\d+$', caseSensitive: false).hasMatch(name)) {
+        // `[]` ou `[x2]`: sem nome, o bloco e as linhas dele ficam de fora.
+        out.unnamed++;
+      } else {
+        out.blocks.add(block);
+      }
       final rest = t.substring(close + 1).trim();
-      if (rest.isNotEmpty) block.lines.add(_lyricOf(rest));
+      if (rest.isNotEmpty) block.lines.add(rest == '-' ? null : _lyricOf(rest));
       continue;
     }
     if (block == null) {
@@ -46,9 +54,17 @@ LyricsText parseLyrics(String text) {
   return out;
 }
 
-String _lyricOf(String t) {
+String? _lyricOf(String t) {
   final unescaped = (t.startsWith(r'\[') || t == r'\-') ? t.substring(1) : t;
-  return unescaped.split(' / ').map((s) => s.trim()).join('\n');
+  return _canon(unescaped.split(' / ').join('\n'));
+}
+
+/// A letra sem pedaços vazios nas quebras ("a\n" = "a"); vazia é nula. Assim a ida e volta pelo
+/// texto não muda uma letra que só tinha uma quebra sobrando.
+String? _canon(String? lyric) {
+  if (lyric == null) return null;
+  final parts = [for (final p in lyric.split('\n')) p.trim()]..removeWhere((p) => p.isEmpty);
+  return parts.isEmpty ? null : parts.join('\n');
 }
 
 String _textOf(String? lyric) {
@@ -59,8 +75,8 @@ String _textOf(String? lyric) {
 
 /// A letra de cada linha de compassos da seção, com o `leadLyric` na frente da 1ª (mesmo instante).
 List<String?> currentLyrics(Section s) {
-  final out = <String?>[for (final l in s.lines) l.lyric];
-  final lead = s.leadLyric;
+  final out = <String?>[for (final l in s.lines) _canon(l.lyric)];
+  final lead = _canon(s.leadLyric);
   if (lead != null) {
     if (out.isEmpty) {
       out.add(lead);
@@ -207,6 +223,7 @@ LyricsPlan planLyrics(ChordChart chart, LyricsText text, {bool createMissing = f
         ? '1 linha antes da 1ª seção foi ignorada'
         : '${text.ignored.length} linhas antes da 1ª seção foram ignoradas');
   }
+  if (text.unnamed > 0) plan.warnings.add('[ ] sem nome da seção: ignorado, com a letra dele');
   final sections = chart.sections;
   List<int> entriesOf(String key) => [
         for (var i = 0; i < sections.length; i++)
@@ -230,9 +247,15 @@ LyricsPlan planLyrics(ChordChart chart, LyricsText text, {bool createMissing = f
           byPosition[e] = blocks.first;
         }
       } else {
+        // Vários blocos: um por seção com compassos próprios, na ordem (as que repetem a primeira
+        // não aparecem no texto da R2).
+        final own = [for (final e in exact) if (!sections[e].isReference) e];
+        final refs = exact.length - own.length;
         for (var k = 0; k < blocks.length; k++) {
-          if (k < exact.length) {
-            byPosition[exact[k]] = blocks[k];
+          if (k < own.length) {
+            byPosition[own[k]] = blocks[k];
+          } else if (refs > 0) {
+            plan.warnings.add('O ${k + 1}º ${blocks[k].name} repete o 1º: use "Editar separada da primeira" ou outro nome');
           } else {
             plan.warnings.add('O ${k + 1}º bloco "${blocks[k].name}" ficou sem seção');
           }
@@ -254,6 +277,7 @@ LyricsPlan planLyrics(ChordChart chart, LyricsText text, {bool createMissing = f
     }
     plan.missing.add(blocks.first.name);
     if (createMissing) plan.create.add(blocks.first);
+    if (blocks.length > 1) plan.warnings.add('"${blocks.first.name}" aparece ${blocks.length} vezes; vale a primeira');
   });
   final target = <int, LyricsBlock>{...byPosition};
   byNumber.forEach((e, b) {
@@ -319,7 +343,9 @@ LyricsChange _fit(ChordChart chart, int entry, List<String?> lines) {
   LyricsChange make(FitKind kind, {int gained = 0}) =>
       LyricsChange(entry, s.name, kind, lines, bars: c, barLines: k, gainedBars: gained, plays: plays);
   if (_sameLyrics(currentLyrics(s), lines)) return make(FitKind.unchanged);
-  if (l == 0) return make(FitKind.clear);
+  // Sem linhas de compassos, a letra antes delas é o que segura a seção (sem ela, viraria uma
+  // repetição de outra): não tira.
+  if (l == 0) return make(k == 0 ? FitKind.unchanged : FitKind.clear);
   if (l == k) return make(FitKind.same);
   if (c > 0 && c % l == 0) return make(FitKind.regroup);
   if (l < k) return make(FitKind.fewer);
@@ -357,9 +383,11 @@ ChordChart applyLyrics(ChordChart chart, LyricsPlan plan) {
         for (var i = 0; i < s.lines.length; i++) {
           s.lines[i].lyric = lines[i];
         }
-        List<Bar> model() => s.lines.isEmpty
-            ? [for (var i = 0; i < 4; i++) Bar([ChordSlot(null)])]
-            : [for (final b in s.lines.last.bars) b.copy()];
+        List<Bar> model() {
+          if (s.lines.isEmpty || s.lines.last.bars.isEmpty) return [for (var i = 0; i < 4; i++) Bar([ChordSlot(null)])];
+          // O 1º compasso copiado não pode ser `%`: na linha nova ele repetiria outro compasso.
+          return [for (final b in s.lines.last.bars) b.copy()]..first.repeatPrevious = false;
+        }
         while (s.lines.length < lines.length) {
           s.lines.add(ChordLine(model(), lyric: lines[s.lines.length]));
         }
