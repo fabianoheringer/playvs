@@ -2,10 +2,11 @@
 
 Status: Rascunho, revisada numa sessão limpa em 13/12/2026 (pedido do Fabiano em 13/12/2026: "criar um engine/algoritmo para processar o
 áudio e identificar os acordes, assim toda a música já fica cifrada com sugestão, podendo ser
-corrigida"; issue #15)
+corrigida"; issue #15. Ele escolheu, num cartão, a rede neural direto, em vez de começar pela
+análise de sinal)
 Fase: exceção do ADR-004 (antes do Portão 1), sobre a tela Montagem da spec 0004
 Relacionadas: spec 0004 (Montagem, arquivo de cifra, R19 tom e BPM), spec 0006 (seções pela
-guia), spec 0007 (cifra colada), issue #15
+guia), spec 0007 (cifra colada), ADR-008 (rede neural BTC), issue #15
 
 ## Objetivo
 
@@ -17,22 +18,23 @@ uma cifra pronta.
 
 ## Por que dá para fazer bem aqui
 
-- As stems vêm separadas: a harmonia sai só dos instrumentos tonais (teclas, violão, guitarra,
-  pads), sem bateria, click, guia e vozes, e o baixo sai sozinho da stem de baixo, o que dá a
-  fundamental e as inversões (`D/F#`) com muito menos erro que na mixagem.
-- A grade de tempo é exata: o click (R19) ou a cifra dão onde cai cada tempo, então os acordes
-  são decididos por tempo e por compasso, e não por janelas soltas.
-- As seções de mesmo nome (spec 0006, 0007) tocam a mesma harmonia: somar as repetições deixa o
-  sinal mais limpo e respeita o formato, que repete a seção pelo nome.
+- Um modelo treinado (BTC, ADR-008) reconhece acordes, inclusive com tensão (7, 7M, m7, sus,
+  dim), muito melhor que moldes de croma, e é pequeno: 12 MB de pesos, roda em segundos em Dart.
+- As stems vêm separadas: o modelo ouve só os instrumentos de harmonia (sem bateria, click, guia
+  e vozes), mais limpo que a mixagem em que foi treinado, e o baixo sai sozinho da stem de baixo,
+  o que dá as inversões (`D/F#`), que o modelo não conhece.
+- A grade de tempo é exata: o click (R19) ou a cifra dão onde cai cada tempo, então o resultado
+  do modelo (um acorde a cada 93 ms) é decidido por tempo e por compasso.
+- As seções de mesmo nome (spec 0006, 0007) tocam a mesma harmonia: somar as probabilidades das
+  repetições corrige erros soltos e respeita o formato, que repete a seção pelo nome.
 
 ## Fora do escopo
 
 - Rodar durante o show ou com a música tocando: o botão fica desligado tocando.
 - Andamento que muda ao longo da música: a grade é a do mapa de tempo único da spec 0004.
 - Achar as seções (spec 0006) e a letra.
-- Modelo de IA treinado (rede neural) nesta versão. Ele fica como segunda etapa, com ADR próprio,
-  se a A10 não bater a meta com a análise de sinal (ver "Alternativas").
-- Serviço na nuvem ou qualquer uso de internet.
+- Treinar ou ajustar o modelo com músicas do repertório (fica para depois, se a A10 pedir).
+- Serviço na nuvem. A internet só é usada uma vez, para baixar os pesos (R13), nunca no show.
 - iPad e Mac: o código é Dart puro e roda lá, mas o empacotamento fica para o ADR-003.
 
 ## Requisitos
@@ -40,51 +42,55 @@ uma cifra pronta.
 | ID | Requisito | Peso |
 | --- | --- | --- |
 | R1 | O botão "Acordes pelo áudio" analisa a música inteira com a música parada, num isolate, mostrando o progresso e com "Cancelar"; começar a tocar durante a análise cancela. Com a proposta pronta, tocar um trecho para conferir não a descarta. Nada é gravado antes de salvar, então faltar energia no meio não perde nada | Obrigatório |
-| R2 | A harmonia vem das stems tonais (as mesmas do tom na R19, sem bateria, click e guia) menos vozes (`voz`, `vocal`, `vox`, `back`, `coro`, `bv`) e menos baixo; se só sobrarem vozes, elas entram. O baixo vem das stems com `baixo`, `bass` ou `sub` no nome. Até 10 stems de harmonia (as de maior nível) e a música inteira, sem o corte de 6 min da R19. Stem ilegível fica de fora com aviso, e a análise segue com as outras; sem stem tonal legível nenhuma, o botão (ou o diálogo) diz o motivo | Obrigatório |
+| R2 | O modelo ouve a soma das stems tonais (as mesmas do tom na R19, sem bateria, click e guia) menos vozes (`voz`, `vocal`, `vox`, `back`, `coro`, `bv`), com o baixo junto; se só sobrarem vozes, elas entram. A inversão vem das stems com `baixo`, `bass` ou `sub` no nome. Até 10 stems de harmonia (as de maior nível) e a música inteira, sem o corte de 6 min da R19. Stem ilegível fica de fora com aviso, e a análise segue com as outras; sem stem tonal legível nenhuma, o botão (ou o diálogo) diz o motivo | Obrigatório |
 | R3 | A grade é a da cifra (BPM, compasso, início); sem cifra, a do detectado pelo click (R19), e a proposta cria a cifra com esse cabeçalho. Sem BPM, ou com o BPM só pelo nome da pasta e sem início conferido, o botão fica desligado e diz o motivo | Obrigatório |
-| R4 | Vocabulário: maior e menor nas 12 notas, "sem acorde" (`-`) em silêncio ou só ruído, e baixo invertido (`D/F#`) quando o baixo toca uma nota do acorde que não é a fundamental por mais da metade do trecho do acorde e por no mínimo 2 tempos | Obrigatório |
-| R5 | Com 7, m7, 7M e sus4 quando a nota a mais é clara no trecho (limiar próprio, mais alto que o de maior/menor); na dúvida, fica a tríade | Desejável |
+| R4 | Vocabulário: maior e menor nas 12 notas, "sem acorde" (`-`) quando o modelo diz sem acorde, e baixo invertido (`D/F#`) quando o baixo toca uma nota do acorde que não é a fundamental por mais da metade do trecho do acorde e por no mínimo 2 tempos | Obrigatório |
+| R5 | As outras qualidades do modelo (7, 7M, m7, m(7M), 6, m6, dim, °7, m7(b5), aug, sus2, sus4), escritas na grafia brasileira, entram quando a probabilidade da tétrade ou da qualidade passa a da tríade por uma margem fixa; na dúvida, fica a tríade | Desejável |
 | R6 | Cada compasso tem no máximo 2 acordes, trocando só em tempo inteiro (`C:3 D:1`); acorde que dura menos de 1 tempo é absorvido pelo vizinho | Obrigatório |
 | R7 | As ocorrências de uma seção com o mesmo nome e o mesmo tamanho (referências sem compassos e as voltas de `[X xN]` incluídas) são analisadas juntas e recebem os mesmos acordes; se uma ocorrência destoa das outras (menos da metade dos compassos iguais), ela fica com os próprios acordes, ganha um sufixo (`Refrão (2)`) e, se era referência, passa a ter compassos próprios com a letra que herdava. Seções de mesmo nome e tamanhos diferentes já têm compassos próprios e são analisadas separadas, sem sufixo | Obrigatório |
 | R8 | A grafia segue o `tom` da cifra (ou o detectado na R19) pela regra de bemóis da spec 0004; sem tom nenhum, sustenidos | Obrigatório |
-| R9 | Cada compasso tem uma confiança, medida entre acordes de fundamental ou maior/menor diferentes (tétrades e inversões contam como a tríade); os incertos aparecem marcados na revisão | Obrigatório |
+| R9 | Cada compasso tem uma confiança: a probabilidade média do modelo para a classe escolhida (fundamental + maior/menor, com as tétrades somadas na tríade) nos tempos do compasso; os incertos aparecem marcados na revisão | Obrigatório |
 | R10 | A proposta só muda o rascunho depois de "Aplicar". Por padrão preenche só as seções vazias (sem compassos e sem seção de mesmo nome antes, ou com todos os compassos `-`, como as que a spec 0006 cria) e mantém qualquer seção com algum acorde escrito, `%` e `-` incluídos; "Substituir os acordes já escritos" troca os acordes de todas, mantendo `%` só onde o acorde proposto repete o anterior. BPM, compasso, início, repetições e letra não mudam; as seções só mudam nas exceções da R7 (sufixo), R11 ("Música") e da seção "Final" | Obrigatório |
 | R11 | Sem seções na cifra, a proposta cria uma seção "Música" com a música toda, do 1º compasso até o fim (sobra de menos de 1/4 de compasso não conta), em linhas de 4 compassos | Obrigatório |
 | R12 | Uma música de 5 min com até 10 stems, no disco interno, é analisada em menos de 30 s no notebook do Fabiano; a leitura é sequencial, um arquivo por vez, para não depender de disco rápido | Obrigatório |
+| R13 | Os pesos do modelo (uns 12 MB) são baixados uma vez, quando a pessoa pede, dos Releases do `playvs-releases`, para `%LOCALAPPDATA%\playvs\modelos`, e conferidos por SHA-256 fixo no app; sem eles, o botão abre o diálogo com "Baixar modelo" | Obrigatório |
+| R14 | A inferência em Dart dá o mesmo resultado do modelo original em PyTorch: o CQT difere do `librosa.cqt` em no máximo 0,05 (log da magnitude, mediana) e o acorde de cada quadro é igual em pelo menos 99% dos quadros das referências | Obrigatório |
 
 ## Design
 
 - **Leitura (`lib/model/chord_audio.dart`):** reusa `readWavMono` da R19. Dois sinais por
   música, lidos uma vez, num isolate: harmonia (soma das stems da R2, reduzida a 12 kHz) e baixo
   (soma das stems de baixo, reduzida a 3 kHz). WAVs de 48 kHz, como o resto do app.
-- **Redução de taxa:** passa-baixa FIR (Blackman, como o da spec 0006) antes de reduzir: 48 kHz
-  para 12 kHz na harmonia (corte em 5 kHz) e para 3 kHz no baixo (corte em 1,2 kHz). WAV fora de
-  48 kHz não chega aqui (a importação já converte, R18 da spec 0004); se chegar, a stem fica de
-  fora com aviso (R2).
-- **Croma da harmonia por tempo:** FFT de 2048 pontos a 12 kHz (janela de 0,17 s, Hann), passo de
-  1/8 de tempo; só entram os quadros cuja janela cabe inteira no tempo, tirando 10% de cada ponta
-  (ataques e notas de passagem). Bins de 130 Hz a 2 kHz somam na sua nota com peso
-  `log(1 + 100·mag)`; abaixo de 130 Hz o bin é largo demais para separar semitons, e a
-  fundamental vem do baixo. O croma de cada tempo é a média dos quadros, normalizada (soma 1).
-  Sem energia acima do piso (−60 dBFS), o tempo é "sem acorde".
+- **Modelo (ADR-008):** BTC (Bi-directional Transformer for Chord recognition, ISMIR 2019,
+  licença MIT), versão de vocabulário grande: 170 classes (12 fundamentais × 14 qualidades, mais
+  "sem acorde" e "desconhecido"), 8 camadas de atenção de 128 dimensões, blocos de 108 quadros
+  (10 s). Os pesos do repositório oficial são convertidos uma vez por
+  `tools/btc-convert/convert.py` (PyTorch) num arquivo simples `btc-large-v1.bin` (float32, com
+  cabeçalho, média e desvio da normalização) publicado no `playvs-releases`.
+- **Entrada:** soma das stems da R2 reduzida a 22.050 Hz (passa-baixa FIR, Blackman, corte em
+  10 kHz), CQT de 144 bins a partir de C1 (32,7 Hz), 24 bins por oitava, passo de 2048 amostras,
+  `log(|CQT| + 1e-6)` e normalização pela média e desvio do modelo, como no `test.py` do BTC. O
+  CQT segue o algoritmo do `librosa.cqt` (oitavas reduzidas uma a uma) e é conferido contra ele
+  (R14).
+- **Inferência (`lib/model/chord_model.dart`):** Dart puro, num isolate, sem biblioteca nativa:
+  blocos de 108 quadros, saída em log-probabilidade por quadro. WAVs de 48 kHz, como o resto do
+  app; WAV fora disso não chega aqui (a importação converte, R18 da spec 0004) e, se chegar, a
+  stem fica de fora com aviso (R2).
+- **Por tempo:** a log-probabilidade de cada classe é a média dos quadros cujo centro cai no
+  tempo, tirando 10% de cada ponta (ataques e notas de passagem).
 - **Nota do baixo por tempo:** o baixo é monofônico: a altura sai por YIN em quadros de 85 ms
   (30 Hz a 260 Hz) dentro do tempo, e a nota do tempo é a mais votada entre os quadros com
-  periodicidade clara; sem nota clara, o tempo fica sem baixo e a decisão usa só a harmonia.
-- **Seções iguais (R7):** antes de decidir, o croma de cada tempo das ocorrências de mesmo nome
-  e tamanho é somado; depois, cada ocorrência é comparada com o resultado somado.
-- **Pontuação:** cada acorde candidato tem um molde de 12 notas (fundamental, terça e quinta com
-  pesos 1, 0,8 e 0,8; nas tétrades, a nota a mais com 0,6) e um molde com os harmônicos das notas
-  (até o 4º, peso 0,6ⁿ⁻¹). A nota é a maior das duas correlações (croma contra molde simples e
-  contra molde com harmônicos), mais um bônus quando o baixo é a fundamental (só entre os
-  candidatos que têm a nota do baixo, para `D/F#` não virar `F#m`) e um bônus pequeno para os
-  acordes do campo harmônico do tom (no menor, com o V maior). Pesos e bônus ficam numa tabela
-  única no código, calibrada pelos testes sintéticos e pela A10, e sobem a versão do algoritmo.
+  periodicidade clara; sem nota clara, o tempo fica sem inversão.
+- **Seções iguais (R7):** antes de decidir, as log-probabilidades de cada tempo das ocorrências
+  de mesmo nome e tamanho são somadas; depois, cada ocorrência é comparada com o resultado
+  somado.
+- **Tom (R8):** só a grafia; o modelo não recebe o tom.
 - **Sequência (R6):** Viterbi sobre os tempos, com custo para trocar de acorde, menor no tempo 1 e
   no meio do compasso (tempo `N/2 + 1` quando N é par; em 3/4, 5/4, 7/8 só o tempo 1 é
   favorecido) e maior nos outros. Depois, cada compasso é reduzido a no
   máximo 2 acordes com os tempos inteiros, e o baixo do trecho decide a inversão (R4).
-- **Confiança (R9):** por compasso, a diferença entre a nota da classe escolhida (fundamental +
-  maior/menor) e a da segunda melhor classe, normalizada; abaixo de um limiar fixo (calibrado nos testes da A10), o compasso é
+- **Confiança (R9):** por compasso, a probabilidade média da classe escolhida (fundamental +
+  maior/menor, tétrades somadas); abaixo de um limiar fixo (calibrado nos testes da A10), o compasso é
   "incerto".
 - **Saída:** a proposta é uma lista de seções com os compassos no formato da `ChordChart`
   (spec 0004), gravada pelo escritor que já existe, em linhas de 4 compassos.
@@ -101,8 +107,10 @@ uma cifra pronta.
 | Música tocando | Botão desligado ("Pare a música para analisar"); começar a tocar cancela |
 | Sem stem tonal | Botão desligado: "Esta música não tem stem de harmonia" |
 | Sem BPM (nem cifra nem click) | Botão desligado: "Comece a cifra (com o BPM) antes" |
+| Sem os pesos do modelo | Diálogo com "Baixar modelo" (uns 12 MB); sem internet, diz isso e nada muda |
+| Download cai ou o SHA-256 não confere | `.part` apagado, aviso e botão de novo |
 | Todas as stems tonais ilegíveis | Diálogo diz quais arquivos e o motivo; nada muda |
-| Trecho em silêncio ou só bateria | Compasso "sem acorde" (`-`) |
+| Trecho em silêncio ou só bateria | O modelo diz "sem acorde": compasso `-` |
 | Andamento do click "varia" (R19) | Análise roda, com aviso de que a grade pode escorregar |
 | Seção de mesmo nome com tamanhos diferentes | Analisadas separadas, sem sufixo |
 | Stem ilegível no meio da análise | Fica de fora com aviso; a análise segue com as outras |
@@ -119,10 +127,13 @@ notas, com ataque e queda), baixo (seno com 2º harmônico) e bateria (ruído em
   `C:2 G:2 | Am:3 F:1` dá os acordes certos em todos os compassos, com as trocas no tempo certo.
 - A2 (R4): baixo em F# sob D dá `D/F#`; baixo em G sob G dá `G`; baixo que passa por 1 tempo não
   vira inversão.
-- A3 (R4): maior e menor de mesma fundamental (C e Cm) nunca se trocam com a terça presente; 1 s
-  de silêncio dá `-`.
-- A4 (R5): G7, Am7, C7M e Dsus4 com a nota a mais clara são achados; com a nota a mais fraca
-  (−18 dB), fica a tríade.
+- A3 (R4): C e Cm com a terça clara não se trocam; 1 s de silêncio dá `-`.
+- A4 (R5): G7, Am7 e C7M com a nota a mais clara são achados e escritos `G7`, `Am7`, `C7M`.
+- A12 (R14): para 3 referências sintéticas de 30 s (teclado e baixo com acordes conhecidos;
+  nenhuma música com direitos autorais), o CQT e os acordes por quadro do Dart batem com os do PyTorch e do librosa, gravados
+  por `tools/btc-convert/reference.py` em `app/playvs/test/fixtures/btc/` (JSON pequeno).
+- A13 (R13): sem pesos, o diálogo oferece o download; com um arquivo de SHA-256 errado, ele é
+  recusado e apagado; com o certo, a análise roda.
 - A11 (R4): `C:2 G:2` com o baixo em G nos 2 tempos de G dá `C:2 G:2`, sem `C/G`.
 - A5 (R2): uma stem de bateria alta e uma voz cantando outra nota não mudam o resultado da A1;
   click e guia ficam de fora.
@@ -146,7 +157,11 @@ notas, com ataque e queda), baixo (seno com 2º harmônico) e bateria (ruído em
 ## Plano de teste
 
 - A1 a A8: `app/playvs/test/chord_audio_test.dart`, com o gerador sintético em
-  `test/support/synth_stems.dart` (WAVs temporários de 48 kHz).
+  `test/support/synth_stems.dart` (WAVs temporários de 48 kHz). Precisam dos pesos: o CI baixa o
+  `btc-large-v1.bin` do `playvs-releases` (com SHA-256) para um cache; sem ele, esses testes
+  falham, não pulam.
+- A12: `app/playvs/test/chord_model_test.dart`, contra as referências gravadas.
+- A13: `app/playvs/test/chord_model_download_test.dart` (servidor falso).
 - A9: `app/playvs/test/chord_audio_dialog_test.dart` (análise falsa).
 - A10: à mão, no notebook; o app ganha um comando de linha (`--comparar-acordes <música>`) ou um
   teste marcado `manual` que compara a proposta com a cifra salva e imprime o acerto e o tempo,
@@ -154,17 +169,18 @@ notas, com ataque e queda), baixo (seno com 2º harmônico) e bateria (ruído em
 
 ## Alternativas
 
-- **Rede neural treinada (BTC, MIT; crema, BSD), via ggml como o Whisper (ADR-006) ou ONNX:**
-  acerta mais acordes com tensão e voicings difíceis, mas traz um modelo para baixar, uma
-  biblioteca nativa a mais e dúvida sobre os dados com que os pesos foram treinados. Vira a
-  segunda etapa, com ADR, se a A10 ficar abaixo de 80%.
-- **Chordino / NNLS Chroma:** é GPL; não cabe num app fechado.
-- **Serviço na nuvem:** manda o áudio para fora e depende de internet.
+Ver ADR-008. Em resumo: análise de sinal com moldes de croma (sem modelo, mas erra mais em
+acordes com tensão; o Fabiano preferiu a rede neural direto), crema (BSD, Keras, mais difícil de
+portar), ggml ou ONNX Runtime numa DLL (mais uma biblioteca nativa para um modelo pequeno que o
+Dart roda sozinho), Chordino (GPL) e serviço na nuvem.
 
 ## Riscos
 
-- Acordes com muita tensão (9, 11, 13), voicings abertos e pads sem fundamental serão
-  simplificados ou errados; a revisão e a marca de incerto são parte do recurso.
+- O modelo foi treinado em pop e rock em inglês (Isophonics, UsPop2002, Robbie Williams); louvor
+  com pads e acordes com 9, 11 e 13 pode cair abaixo da meta. A A10 mede; se cair, a próxima
+  etapa é ajustar o modelo com cifras do repertório (fora desta spec).
+- Os pesos são MIT pelo repositório, mas foram treinados com áudio de terceiros; ADR-008 registra.
+- Portar o CQT do librosa com precisão é o ponto mais delicado; a R14 trava isso nos testes.
 - Música sem click e com o BPM vindo do nome da pasta pode ter a grade escorregando; o aviso diz
   isso e a pessoa corrige o início e o BPM antes de analisar.
 - Stems com nomes fora do padrão (ex.: "Synth 2" sendo o baixo) caem na harmonia; se for comum,
