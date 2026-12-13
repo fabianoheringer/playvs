@@ -1,6 +1,6 @@
-// Player da Montagem (spec 0004, R20, R21 e R23): toca a música atual, mostra a posição em
-// milissegundos, a linha do tempo com a onda e a grade de compassos, anda de compasso em
-// compasso e marca seções onde a pessoa ouviu.
+// Player da Montagem (spec 0004, R20, R21, R23 e R29): toca e pausa a música atual, mostra a
+// posição em milissegundos, a linha do tempo com a onda e a grade de compassos, volta e avança de
+// compasso em compasso e marca seções onde a pessoa ouviu.
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,6 +24,7 @@ class ArrangePlayer extends StatefulWidget {
     required this.chart,
     required this.onMark,
     required this.onSetStart,
+    this.onJump,
   });
   final ShowController c;
 
@@ -36,6 +37,9 @@ class ArrangePlayer extends StatefulWidget {
 
   /// "Início aqui": o 1º compasso começa no instante ouvido.
   final void Function(double seconds) onSetStart;
+
+  /// A música foi levada para [seconds] pela linha do tempo ou por ±1 compasso (R28).
+  final void Function(double seconds)? onJump;
 
   @override
   State<ArrangePlayer> createState() => _ArrangePlayerState();
@@ -77,7 +81,12 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
     var bar = (chart.secondsToBeat(pos) / chart.beatsPerBar).floor();
     if (n < 0 && pos - chart.barStartSeconds(bar) > 0.25) bar++;
     final target = chart.barStartSeconds(bar + n);
-    c.seekCurrent(target < 0 ? 0 : target);
+    _go(target < 0 ? 0 : target);
+  }
+
+  void _go(double seconds) {
+    c.seekCurrent(seconds);
+    widget.onJump?.call(seconds);
   }
 
   @override
@@ -126,16 +135,36 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
               waveform: wave,
               waveformNote: waveNote,
               enabled: open && total > 0,
-              onSeek: (t) => c.seekCurrent(t),
+              onSeek: _go,
             ),
             const SizedBox(height: 6),
             Row(
               children: [
+                // Controle de reprodução (R29): voltar 1 compasso, tocar, pausar, avançar 1 compasso.
+                IconButton(
+                  key: const Key('arrange-bar-back'),
+                  tooltip: 'Voltar 1 compasso',
+                  onPressed: open && chart != null ? () => _seekBars(-1) : null,
+                  icon: const Icon(Icons.skip_previous),
+                ),
                 IconButton.filled(
                   key: const Key('arrange-play'),
-                  tooltip: c.isPlaying ? 'Pausar (espaço)' : 'Tocar daqui (espaço)',
-                  onPressed: open && song != null ? c.togglePlayPause : null,
-                  icon: Icon(c.isPlaying ? Icons.pause : Icons.play_arrow),
+                  tooltip: 'Tocar (espaço)',
+                  onPressed: open && song != null && !c.isPlaying ? c.play : null,
+                  icon: const Icon(Icons.play_arrow),
+                ),
+                const SizedBox(width: 4),
+                IconButton.filled(
+                  key: const Key('arrange-pause'),
+                  tooltip: 'Pausar (espaço)',
+                  onPressed: open && c.isPlaying ? c.stop : null,
+                  icon: const Icon(Icons.pause),
+                ),
+                IconButton(
+                  key: const Key('arrange-bar-forward'),
+                  tooltip: 'Avançar 1 compasso',
+                  onPressed: open && chart != null ? () => _seekBars(1) : null,
+                  icon: const Icon(Icons.skip_next),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -158,20 +187,6 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
                     ],
                   ),
                 ),
-                OutlinedButton.icon(
-                  key: const Key('arrange-bar-back'),
-                  onPressed: open && chart != null ? () => _seekBars(-1) : null,
-                  icon: const Icon(Icons.skip_previous, size: 18),
-                  label: const Text('-1 compasso'),
-                ),
-                const SizedBox(width: 6),
-                OutlinedButton.icon(
-                  key: const Key('arrange-bar-forward'),
-                  onPressed: open && chart != null ? () => _seekBars(1) : null,
-                  icon: const Icon(Icons.skip_next, size: 18),
-                  label: const Text('+1 compasso'),
-                ),
-                const SizedBox(width: 8),
                 OutlinedButton(
                   key: const Key('arrange-set-start'),
                   onPressed: open && song != null ? () => widget.onSetStart(c.heardSeconds()) : null,

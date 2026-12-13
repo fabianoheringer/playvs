@@ -65,7 +65,19 @@ class HomeShellState extends State<HomeShell> {
     }
   }
 
-  void goTo(int i) => setState(() => tab = i);
+  bool _asking = false;
+
+  /// Troca de tela. Saindo da Montagem com alterações não salvas, pergunta antes (spec 0004, R26).
+  Future<void> goTo(int i) async {
+    if (i == tab) return;
+    if (tab == 4 && c.arrangeDrafts.isNotEmpty) {
+      if (_asking) return;
+      _asking = true;
+      final go = await confirmLeaveArrange(context, c).whenComplete(() => _asking = false);
+      if (!go || !mounted) return;
+    }
+    setState(() => tab = i);
+  }
 
   /// Digitando num campo (letra, nome de seção) ou mexendo numa barra com as setas: as teclas são
   /// dele.

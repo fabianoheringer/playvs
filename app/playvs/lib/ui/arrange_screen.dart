@@ -1,7 +1,9 @@
-// Tela Montagem da música (spec 0003, tela 5; spec 0004): carregar a cifra por arquivo ou colada
-// de um site (spec 0007), ver e editar as seções, os acordes por compasso e a letra; salvar na pasta
-// da música. O player de cima toca a música, mostra a linha do tempo com a onda e os compassos, vai para qualquer ponto e
-// marca seções no compasso ouvido (R20, R21, R23).
+// Tela Montagem da música (spec 0003, tela 5; spec 0004): gerar a cifra por arquivo, colada de um
+// site (spec 0007) ou pela IA (spec 0008), ver e editar as seções, os acordes por compasso e a letra;
+// salvar na pasta da música. O rascunho sobrevive à troca de tela (R26) e os acordes passam entre
+// seções de mesmo nome (R31). O player de cima toca a música, mostra a linha do tempo com a onda e
+// os compassos, vai para qualquer ponto, abre a seção clicada (R28) e marca seções no compasso
+// ouvido (R20, R21, R23, R29).
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -20,6 +22,56 @@ import 'widgets/arrange_player.dart';
 /// Nomes oferecidos ao marcar uma seção pelo player.
 const kSectionNames = ['Intro', 'Verso', 'Pré-refrão', 'Refrão', 'Ponte', 'Solo', 'Instrumental', 'Final'];
 
+/// Aviso ao sair da Montagem com alterações não salvas (spec 0004, R26): "Salvar" grava e sai,
+/// "Sair sem salvar" sai e guarda o rascunho para depois, "Continuar editando" fica. Devolve se
+/// pode sair.
+Future<bool> confirmLeaveArrange(BuildContext context, ShowController c) async {
+  final titles = [for (final id in c.arrangeDrafts.keys) c.data.songs[id]?.title ?? id];
+  final choice = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      key: const Key('unsaved-dialog'),
+      title: const Text('Alterações não salvas'),
+      content: Text(
+        'A Montagem tem alterações que ainda não foram salvas'
+        '${titles.length == 1 ? ' em "${titles.single}"' : ' em ${titles.length} músicas (${titles.join(', ')})'}.\n'
+        'O Palco só mostra o que está salvo.',
+      ),
+      actions: [
+        TextButton(
+          key: const Key('unsaved-stay'),
+          onPressed: () => Navigator.pop(context, 'stay'),
+          child: const Text('Continuar editando'),
+        ),
+        TextButton(
+          key: const Key('unsaved-leave'),
+          onPressed: () => Navigator.pop(context, 'leave'),
+          child: const Text('Sair sem salvar'),
+        ),
+        FilledButton(
+          key: const Key('unsaved-save'),
+          onPressed: () => Navigator.pop(context, 'save'),
+          child: const Text('Salvar'),
+        ),
+      ],
+    ),
+  );
+  switch (choice) {
+    case 'leave':
+      return true;
+    case 'save':
+      final errors = c.saveArrangeDrafts();
+      if (errors.isEmpty) return true;
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Não salvei: ${errors.join('; ')}')));
+      }
+      return false;
+    default:
+      return false;
+  }
+}
+
 class ArrangeScreen extends StatefulWidget {
   const ArrangeScreen({super.key, required this.c});
   final ShowController c;
@@ -32,6 +84,10 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   ChordChart? draft;
   bool dirty = false;
   int section = 0;
+
+  /// Compasso destacado na grade (contando todas as linhas da seção aberta), ou nulo (R28).
+  int? selectedBar;
+  final GlobalKey _selectedBarKey = GlobalKey();
   String? message;
   bool messageIsError = false;
 
@@ -43,10 +99,20 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   void _sync(Song song) {
     if (songId == song.id) return;
     songId = song.id;
+    section = 0;
+    selectedBar = null;
+    // Rascunho com alterações não salvas continua de onde parou (R26).
+    final kept = c.arrangeDrafts[song.id];
+    if (kept != null) {
+      draft = kept;
+      dirty = true;
+      message = null;
+      messageIsError = false;
+      return;
+    }
     final chart = c.chartFor(song);
     draft = chart == null ? null : ChordChart.parse(chart.write());
     dirty = false;
-    section = 0;
     message = c.chartErrors[song.id];
     messageIsError = message != null;
   }
@@ -54,7 +120,37 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   void _edit(VoidCallback change) => setState(() {
         change();
         dirty = true;
+        final id = songId;
+        final d = draft;
+        if (id != null && d != null) c.arrangeDrafts[id] = d;
       });
+
+  /// "Descartar": volta ao que está no arquivo (R26).
+  void _discard(Song song) {
+    c.arrangeDrafts.remove(song.id);
+    songId = null;
+    setState(() => _sync(song));
+    _say('Alterações descartadas.');
+  }
+
+  /// A música foi para [seconds] (clique na linha do tempo ou ±1 compasso): abre na Estrutura a
+  /// seção daquele compasso e destaca o compasso (R28).
+  void _jumped(double seconds) {
+    final d = draft;
+    if (d == null) return;
+    final bar = (d.secondsToBeat(seconds) / d.beatsPerBar + 1e-9).floor();
+    final e = d.entryAtBar(bar);
+    if (e < 0) return;
+    final n = d.definitionOf(d.sections[e]).bars.length;
+    setState(() {
+      section = e;
+      selectedBar = n == 0 ? null : (bar - d.barOfEntry(e)) % n;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _selectedBarKey.currentContext;
+      if (ctx != null && ctx.mounted) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 150), alignment: 0.3);
+    });
+  }
 
   void _say(String? text, {bool error = false}) => setState(() {
         message = text;
@@ -72,6 +168,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       _say('Cifra não carregada. $err', error: true);
       return;
     }
+    c.arrangeDrafts.remove(song.id);
     songId = null;
     setState(() => _sync(song));
     _say('Cifra carregada e salva na pasta da música.');
@@ -91,6 +188,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     if (err != null) {
       _say(err, error: true);
     } else {
+      c.arrangeDrafts.remove(song.id);
       setState(() => dirty = false);
       _say('Salvo.');
     }
@@ -163,6 +261,38 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     _say('${chart.sections.length} seções coladas. Confira e salve.');
   }
 
+  /// "Gerar cifras" (R30): do arquivo, colada de um site (spec 0007) ou pela IA, que ouve as stems
+  /// (spec 0008). A opção indisponível fica desligada, com o motivo no tooltip.
+  Widget _generateMenu(Song song, ChordChart? d) {
+    final pasteWhy = c.isPlaying ? 'Pare a música para colar a cifra' : null;
+    final aiWhy = chordAudioProblem(song, d, playing: c.isPlaying);
+    Widget item(String key, IconData icon, String label, String tip, VoidCallback? onPressed) => Tooltip(
+          message: tip,
+          child: MenuItemButton(
+            key: Key(key),
+            leadingIcon: Icon(icon),
+            onPressed: onPressed,
+            child: Text(label),
+          ),
+        );
+    return MenuAnchor(
+      menuChildren: [
+        item('arrange-upload', Icons.upload_file, 'Do arquivo', 'Abrir um arquivo de cifra (.cifra.txt)', () => _upload(song)),
+        item('arrange-paste', Icons.content_paste, 'Colar do site',
+            pasteWhy ?? 'Cifra copiada do Cifra Club ou de outro site', pasteWhy == null ? () => _paste(song) : null),
+        item('arrange-chords-audio', Icons.auto_awesome, 'Gerar com IA',
+            aiWhy ?? 'Ouve as stems e sugere os acordes da música toda, para você corrigir',
+            aiWhy == null ? () => _suggestChords(song) : null),
+      ],
+      builder: (context, menu, _) => OutlinedButton.icon(
+        key: const Key('arrange-generate'),
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: const Icon(Icons.library_music),
+        label: const Row(mainAxisSize: MainAxisSize.min, children: [Text('Gerar cifras'), Icon(Icons.arrow_drop_down)]),
+      ),
+    );
+  }
+
   Future<String?> _ask(String title, String initial, {String hint = ''}) {
     final ctl = TextEditingController(text: initial);
     return showDialog<String>(
@@ -203,6 +333,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       _edit(() {
         draft = d;
         section = i;
+        selectedBar = null;
       });
       _say('"$markName" começa no compasso ${bar + 1}, em ${formatPrecise(d.barStartSeconds(bar))} '
           '(ouvido em ${formatPrecise(seconds)}).');
@@ -273,27 +404,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           ),
           if (dirty) const Text('alterações não salvas  ', style: TextStyle(color: PvColors.warning)),
-          // Rótulos curtos (o tooltip explica) para os quatro jeitos de montar a cifra caberem em
-          // 1180 px ao lado do título.
-          Tooltip(
-            message: 'Abrir um arquivo de cifra',
-            child: OutlinedButton.icon(
-              key: const Key('arrange-upload'),
-              onPressed: () => _upload(song),
-              icon: const Icon(Icons.upload_file),
-              label: const Text('Abrir'),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Tooltip(
-            message: c.isPlaying ? 'Pare a música para colar a cifra' : 'Cifra copiada do Cifra Club ou de outro site, ou o link dela',
-            child: OutlinedButton.icon(
-              key: const Key('arrange-paste'),
-              onPressed: c.isPlaying ? null : () => _paste(song),
-              icon: const Icon(Icons.content_paste),
-              label: const Text('Colar'),
-            ),
-          ),
+          _generateMenu(song, d),
           const SizedBox(width: 8),
           Tooltip(
             message: guideStemOf(song) == null
@@ -310,19 +421,17 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               label: const Text('Seções'),
             ),
           ),
-          const SizedBox(width: 8),
-          Builder(builder: (_) {
-            final why = chordAudioProblem(song, d, playing: c.isPlaying);
-            return Tooltip(
-              message: why ?? 'Acordes pelo áudio: ouve as stems e sugere os acordes da música toda, para você corrigir',
-              child: OutlinedButton.icon(
-                key: const Key('arrange-chords-audio'),
-                onPressed: why == null ? () => _suggestChords(song) : null,
-                icon: const Icon(Icons.graphic_eq),
-                label: const Text('Acordes'),
+          if (dirty) ...[
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'Voltar ao que está salvo no arquivo',
+              child: TextButton(
+                key: const Key('arrange-discard'),
+                onPressed: () => _discard(song),
+                child: const Text('Descartar'),
               ),
-            );
-          }),
+            ),
+          ],
           const SizedBox(width: 8),
           FilledButton.icon(
             key: const Key('arrange-save'),
@@ -345,6 +454,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           chart: d ?? (song.analysis?.bpm != null ? _fromAnalysis(song) : null),
           onMark: (t) => _mark(song, t),
           onSetStart: (t) => _setStart(song, t),
+          onJump: _jumped,
         ),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 4),
@@ -427,7 +537,10 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               subtitle: Text(d.sections[i].isReference
                   ? 'repete a primeira'
                   : '${d.definitionOf(d.sections[i]).bars.length} compassos'),
-              onTap: () => setState(() => section = i),
+              onTap: () => setState(() {
+                section = i;
+                selectedBar = null;
+              }),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(
                   key: Key('arrange-up-$i'),
@@ -486,15 +599,21 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             child: const Text('Repetir'),
           ),
           TextButton(
+            key: const Key('arrange-rename'),
             onPressed: () async {
-              final s = d.sections[section];
-              final v = await _ask('Nome da seção', s.name);
-              if (v != null && v.trim().isNotEmpty) _edit(() => s.name = v.trim());
+              final i = section;
+              final v = await _ask('Nome da seção', d.sections[i].name);
+              if (v != null && v.trim().isNotEmpty && i < d.sections.length) {
+                _edit(() => d.renameSection(i, v.trim()));
+              }
             },
             child: const Text('Renomear'),
           ),
           TextButton(
-            onPressed: () => _edit(() => d.sections.removeAt(section)),
+            onPressed: () => _edit(() {
+              d.sections.removeAt(section);
+              selectedBar = null;
+            }),
             child: const Text('Tirar', style: TextStyle(color: PvColors.error)),
           ),
         ],
@@ -508,6 +627,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     final def = d.definitionOf(entry);
     final transpose = c.transposeOf(setlistIndex);
     final dayKey = c.dayKey(setlistIndex);
+    final firstOfLine = <int>[];
+    var counted = 0;
+    for (final l in def.lines) {
+      firstOfLine.add(counted);
+      counted += l.bars.length;
+    }
     return _box(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Text(entry.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
@@ -522,6 +647,20 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           icon: const Icon(Icons.play_arrow, size: 18),
           label: const Text('Tocar desta seção'),
         ),
+        if (d.sameNamedCount(section) > 0)
+          Tooltip(
+            message: 'Copia os acordes desta seção para as outras "${entry.name}" (a letra delas fica)',
+            child: TextButton.icon(
+              key: const Key('arrange-copy-same-name'),
+              onPressed: () {
+                var n = 0;
+                _edit(() => n = d.copyChordsToSameNamed(section));
+                _say(n == 1 ? 'Acordes copiados para a outra "${entry.name}".' : 'Acordes copiados para as outras $n "${entry.name}".');
+              },
+              icon: const Icon(Icons.copy_all, size: 18),
+              label: const Text('Copiar para as outras'),
+            ),
+          ),
         if (entry.isReference)
           TextButton(
             onPressed: () => _edit(() {
@@ -542,37 +681,70 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           for (var li = 0; li < def.lines.length; li++) ...[
             Wrap(spacing: 6, runSpacing: 6, children: [
               for (var bi = 0; bi < def.lines[li].bars.length; bi++)
-                _BarCell(
-                  key: Key('arrange-bar-$li-$bi'),
-                  bar: def.lines[li].bars[bi],
-                  beatsPerBar: d.beatsPerBar,
-                  transpose: transpose,
-                  dayKey: dayKey,
-                  onTap: () async {
-                    final b = def.lines[li].bars[bi];
-                    final v = await _ask('Compasso ${bi + 1}', b.slots.map((s) => s.format()).join(' '),
-                        hint: 'Acordes separados por espaço; C:3 D:1 dá os tempos; - é sem acorde.');
-                    if (v == null) return;
-                    final parsed = _parseBar(v, d);
-                    if (parsed != null) _edit(() => def.lines[li].bars[bi] = parsed);
-                  },
-                ),
+                Builder(builder: (_) {
+                  final flat = firstOfLine[li] + bi;
+                  final selected = flat == selectedBar;
+                  return KeyedSubtree(
+                    key: selected ? _selectedBarKey : null,
+                    child: _BarCell(
+                      key: Key('arrange-bar-$li-$bi'),
+                      selectedKey: selected ? Key('arrange-bar-selected-$li-$bi') : null,
+                      bar: def.lines[li].bars[bi],
+                      beatsPerBar: d.beatsPerBar,
+                      transpose: transpose,
+                      dayKey: dayKey,
+                      onTap: () async {
+                        setState(() => selectedBar = flat);
+                        final b = def.lines[li].bars[bi];
+                        final v = await _ask('Compasso ${bi + 1}', b.slots.map((s) => s.format()).join(' '),
+                            hint: 'Acordes separados por espaço; C:3 D:1 dá os tempos; - é sem acorde.');
+                        if (v == null) return;
+                        final parsed = _parseBar(v, d);
+                        if (parsed == null) return;
+                        var others = 0;
+                        _edit(() => others = d.setBarChords(section, flat, parsed));
+                        if (others > 0) {
+                          _say(others == 1
+                              ? 'Também mudou na outra "${entry.name}".'
+                              : 'Também mudou nas $others outras "${entry.name}".');
+                        }
+                      },
+                    ),
+                  );
+                }),
               IconButton(
                 tooltip: 'Mais um compasso',
+                visualDensity: VisualDensity.compact,
                 onPressed: () => _edit(() => def.lines[li].bars.add(Bar([ChordSlot(null)]))),
                 icon: const Icon(Icons.add_box_outlined),
               ),
               IconButton(
                 key: Key('arrange-repeat-bar-$li'),
                 tooltip: 'Mais um compasso com os acordes do anterior',
+                visualDensity: VisualDensity.compact,
                 onPressed: () => _edit(() => def.lines[li].bars.add(_copyBar(def.lines[li].bars.last))),
                 icon: const Icon(Icons.repeat),
               ),
               if (def.lines[li].bars.length > 1)
                 IconButton(
                   tooltip: 'Tirar o último compasso',
-                  onPressed: () => _edit(() => def.lines[li].bars.removeLast()),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _edit(() {
+                    def.lines[li].bars.removeLast();
+                    selectedBar = null;
+                  }),
                   icon: const Icon(Icons.indeterminate_check_box_outlined),
+                ),
+              if (def.lines.length > 1)
+                IconButton(
+                  key: Key('arrange-remove-line-$li'),
+                  tooltip: 'Tirar esta linha de compassos (com a letra dela)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _edit(() {
+                    def.lines.removeAt(li);
+                    selectedBar = null;
+                  }),
+                  icon: const Icon(Icons.delete_outline, color: PvColors.error),
                 ),
             ]),
             Padding(
@@ -716,7 +888,11 @@ class _BarCell extends StatelessWidget {
     required this.transpose,
     required this.dayKey,
     required this.onTap,
+    this.selectedKey,
   });
+
+  /// Com chave, o compasso está destacado (R28).
+  final Key? selectedKey;
   final Bar bar;
   final int beatsPerBar;
   final int transpose;
@@ -729,12 +905,15 @@ class _BarCell extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
+        key: selectedKey,
         width: 150,
         height: 56,
         decoration: BoxDecoration(
           color: PvColors.surfaceHigh,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: PvColors.line),
+          border: selectedKey != null
+              ? Border.all(color: PvColors.accent, width: 2)
+              : Border.all(color: PvColors.line),
         ),
         child: Row(children: [
           for (var i = 0; i < bar.slots.length; i++)

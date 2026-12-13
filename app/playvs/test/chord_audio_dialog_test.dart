@@ -80,6 +80,8 @@ void main() {
       },
     );
     await openArrange(tester, r);
+    await tester.tap(find.byKey(const Key('arrange-generate'))); // menu "Gerar cifras" (spec 0004, R30)
+    await tester.pump();
     await tester.tap(find.byKey(const Key('arrange-chords-audio')));
     await tester.pump();
     await tester.pump();
@@ -123,7 +125,10 @@ void main() {
       },
     );
     await openArrange(tester, r);
+    await tester.tap(find.byKey(const Key('arrange-generate'))); // menu "Gerar cifras" (spec 0004, R30)
+    await tester.pump();
     await tester.tap(find.byKey(const Key('arrange-chords-audio')));
+    await tester.pump();
     await tester.pump();
     await r.c.play();
     await settle(tester, r);
@@ -136,8 +141,12 @@ void main() {
     expect(find.byKey(const Key('chords-cancel')), findsNothing);
     expect(find.textContaining('alterações não salvas'), findsNothing);
     // Tocando, o botão fica desligado.
-    final b = tester.widget<OutlinedButton>(find.byKey(const Key('arrange-chords-audio')));
+    await tester.tap(find.byKey(const Key('arrange-generate')));
+    await tester.pump();
+    final b = tester.widget<MenuItemButton>(find.byKey(const Key('arrange-chords-audio')));
     expect(b.onPressed, isNull);
+    await tester.tap(find.byKey(const Key('arrange-generate')));
+    await tester.pump();
     await r.c.stop();
     await settle(tester, r);
   });
@@ -158,6 +167,8 @@ void main() {
       analyze: (stems, w, onProgress, cancel) async => fakeFrames([(g, 0.9), (d, 0.9), (em, 0.9), (c, 0.9)]),
     );
     await openArrange(tester, r);
+    await tester.tap(find.byKey(const Key('arrange-generate'))); // menu "Gerar cifras" (spec 0004, R30)
+    await tester.pump();
     await tester.tap(find.byKey(const Key('arrange-chords-audio')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chords-download')), findsOneWidget);
