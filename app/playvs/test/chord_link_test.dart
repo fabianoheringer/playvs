@@ -1,6 +1,5 @@
 // Spec 0007: A8 (R11, R12), cifra pelo link. A página HTML foi escrita para o teste, no formato
 // do Cifra Club; o servidor é local.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 

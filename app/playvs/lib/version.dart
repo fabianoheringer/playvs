@@ -1,6 +1,6 @@
 // Versão do app (spec 0005). A fonte única é o `version:` do pubspec.yaml; um teste confere que
 // esta constante é igual a ela (o Dart não lê o pubspec em execução).
-const String appVersion = '0.3.0';
+const String appVersion = '0.4.0';
 
 /// Commit do build, passado pelo CI com `--dart-define=PLAYVS_COMMIT=<sha curto>`.
 const String appCommit = String.fromEnvironment('PLAYVS_COMMIT', defaultValue: 'local');

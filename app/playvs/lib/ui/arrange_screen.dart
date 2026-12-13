@@ -1,6 +1,6 @@
-// Tela Montagem da música (spec 0003, tela 5; spec 0004): carregar a cifra por arquivo, ver e
-// editar as seções, os acordes por compasso e a letra; salvar na pasta da música. O player de cima
-// toca a música, mostra a linha do tempo com a onda e os compassos, vai para qualquer ponto e
+// Tela Montagem da música (spec 0003, tela 5; spec 0004): carregar a cifra por arquivo ou colada
+// de um site (spec 0007), ver e editar as seções, os acordes por compasso e a letra; salvar na pasta
+// da música. O player de cima toca a música, mostra a linha do tempo com a onda e os compassos, vai para qualquer ponto e
 // marca seções no compasso ouvido (R20, R21, R23).
 import 'dart:io';
 
@@ -11,6 +11,7 @@ import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/guide_sections.dart';
+import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
 import 'theme.dart';
 import 'widgets/arrange_player.dart';
@@ -106,6 +107,33 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       section = 0;
     });
     _say('${next.sections.length} seções aplicadas pela guia. Confira e salve.');
+  }
+
+  /// Cifra colada de um site ou pelo link (spec 0007): BPM, compasso e início ficam os da cifra
+  /// aberta (ou os detectados); seções, acordes e letra trocam só no rascunho até salvar.
+  Future<void> _paste(Song song) async {
+    final d = draft;
+    final a = song.analysis;
+    final defaults = d != null
+        ? PasteDefaults(
+            bpm: d.bpm,
+            beatsPerBar: d.beatsPerBar,
+            beatUnit: d.beatUnit,
+            startSeconds: d.startSeconds,
+            sectionCount: d.sections.length)
+        : PasteDefaults(
+            bpm: a?.bpm,
+            beatsPerBar: a?.beatsPerBar ?? 4,
+            startSeconds: a?.startSeconds == null ? 0 : (a!.startSeconds! * 1000).round() / 1000);
+    final chart = await showChordPasteDialog(context, defaults);
+    if (chart == null || !mounted) return;
+    // O tom da cifra colada só entra se a cifra aberta não tinha um.
+    if (d?.key != null && chart.key == null) chart.key = d!.key;
+    _edit(() {
+      draft = chart;
+      section = 0;
+    });
+    _say('${chart.sections.length} seções coladas. Confira e salve.');
   }
 
   Future<String?> _ask(String title, String initial, {String hint = ''}) {
@@ -222,7 +250,17 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             key: const Key('arrange-upload'),
             onPressed: () => _upload(song),
             icon: const Icon(Icons.upload_file),
-            label: const Text('Carregar arquivo de cifra'),
+            label: const Text('Abrir arquivo'),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: c.isPlaying ? 'Pare a música para colar a cifra' : 'Cifra copiada do Cifra Club ou de outro site, ou o link dela',
+            child: OutlinedButton.icon(
+              key: const Key('arrange-paste'),
+              onPressed: c.isPlaying ? null : () => _paste(song),
+              icon: const Icon(Icons.content_paste),
+              label: const Text('Colar de site'),
+            ),
           ),
           const SizedBox(width: 8),
           Tooltip(
@@ -289,7 +327,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                     const Text('Esta música não tem cifra.', style: TextStyle(fontSize: 20)),
                     const SizedBox(height: 8),
                     const Text(
-                        'Carregue um arquivo .cifra.txt, comece uma em branco ou toque a música e marque as seções.',
+                        'Carregue um arquivo .cifra.txt, cole a cifra de um site, comece uma em branco ou toque a música e marque as seções.',
                         style: TextStyle(color: PvColors.textDim)),
                     const SizedBox(height: 12),
                     FilledButton(

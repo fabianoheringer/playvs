@@ -86,7 +86,7 @@ class CueLabel {
 
 /// Palavras da guia (português e inglês) para o nome da seção na cifra. A ordem importa:
 /// "pré-refrão" antes de "refrão".
-const List<(String, String)> _sectionWords = [
+const List<(String, String)> kSectionWords = [
   (r'pre ?refrao|pre ?chorus|pre ?coro', 'Pré-refrão'),
   (r'intro|introducao|introduction', 'Intro'),
   (r'refrao|chorus|coro|refrain', 'Refrão'),
@@ -102,7 +102,7 @@ const List<(String, String)> _sectionWords = [
   (r'turnaround|virada', 'Virada'),
 ];
 
-const Map<String, int> _numberWords = {
+const Map<String, int> kNumberWords = {
   'um': 1, 'uma': 1, 'one': 1, 'primeiro': 1, 'primeira': 1, 'first': 1,
   'dois': 2, 'duas': 2, 'two': 2, 'segundo': 2, 'segunda': 2, 'second': 2,
   'tres': 3, 'three': 3, 'terceiro': 3, 'terceira': 3, 'third': 3,
@@ -110,7 +110,7 @@ const Map<String, int> _numberWords = {
   'cinco': 5, 'five': 5, 'seis': 6, 'six': 6, 'sete': 7, 'seven': 7, 'oito': 8, 'eight': 8,
 };
 
-String _plain(String text) {
+String plainWords(String text) {
   const from = 'áàâãäéèêëíìîïóòôõöúùûüç';
   const to = 'aaaaaeeeeiiiiooooouuuuc';
   final b = StringBuffer();
@@ -123,15 +123,15 @@ String _plain(String text) {
 
 /// Dá sentido ao texto que o reconhecimento ouviu numa fala (R3).
 CueLabel classifyCue(String text) {
-  final t = _plain(text);
+  final t = plainWords(text);
   if (t.isEmpty) return const CueLabel(CueKind.unknown);
-  for (final (pattern, name) in _sectionWords) {
+  for (final (pattern, name) in kSectionWords) {
     final m = RegExp('\\b(?:$pattern)\\b').firstMatch(t);
     if (m == null) continue;
     final after = t.substring(m.end).trim().split(' ');
     int? n;
     if (after.isNotEmpty && after.first.isNotEmpty) {
-      n = int.tryParse(after.first) ?? _numberWords[after.first];
+      n = int.tryParse(after.first) ?? kNumberWords[after.first];
     }
     return CueLabel(CueKind.section, n == null ? name : '$name $n');
   }
@@ -139,7 +139,7 @@ CueLabel classifyCue(String text) {
     return const CueLabel(CueKind.again);
   }
   final words = t.split(' ');
-  if (words.every((w) => int.tryParse(w) != null || _numberWords.containsKey(w))) {
+  if (words.every((w) => int.tryParse(w) != null || kNumberWords.containsKey(w))) {
     return const CueLabel(CueKind.count);
   }
   return const CueLabel(CueKind.unknown);

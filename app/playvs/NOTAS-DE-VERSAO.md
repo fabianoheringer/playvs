@@ -3,6 +3,12 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.4.0 – 13/12/2026
+- Montagem: "Colar de site" traz a cifra do Cifra Club (ou de outro site). Copie a cifra no site e cole, ou cole só o link da página no Cifra Club. O app monta as seções (Intro, Verso, Refrão...), os acordes e a letra, e mostra uma prévia antes de aplicar.
+- O site não marca compassos: cada acorde entra como 1 compasso. Na prévia dá para escolher 2 ou 4 acordes por compasso em cada seção. Com capotraste, os acordes sobem para o tom que soa (e dá para desligar isso).
+- O BPM, o compasso e o início da cifra aberta continuam os mesmos; só seções, acordes e letra mudam, e nada vai para o disco antes de "Salvar".
+- O link precisa de internet só na hora de colar, na Montagem. Depois de salva, a cifra fica na pasta da música como qualquer outra.
+
 ## 0.3.0 – 13/12/2026
 - Montagem com linha do tempo: a forma de onda da música com a grade de compassos, as seções da cifra e o compasso atual destacado. Clique na linha para ir ao ponto; a roda do mouse (ou os botões no canto) dá zoom, e arrastar anda pela música.
 - -1 compasso e +1 compasso mostram na linha onde você está. Os botões de -5 s e +5 s saíram.
