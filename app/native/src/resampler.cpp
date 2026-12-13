@@ -63,7 +63,9 @@ void writeHeader(std::ofstream& f, uint32_t channels, uint64_t frames) {
 }  // namespace
 
 bool isMp3Path(const std::string& utf8Path) {
-  std::string ext = fromUtf8(utf8Path).extension().string();
+  // Compara o fim do texto UTF-8 (path::string() no Windows pode lançar com nome fora da página ANSI).
+  if (utf8Path.size() < 4) return false;
+  std::string ext = utf8Path.substr(utf8Path.size() - 4);
   std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   return ext == ".mp3";
 }

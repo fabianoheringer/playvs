@@ -140,7 +140,7 @@ inicio: 2.5
 | R29 | Montagem: o controle de reprodução tem, nesta ordem, voltar 1 compasso, tocar, pausar e avançar 1 compasso; os botões "-1 compasso" e "+1 compasso" saem | Obrigatório |
 | R30 | Montagem: "Abrir" e "Colar" viram um botão "Gerar cifras" com o menu "Do arquivo", "Colar do site" e "Gerar com IA" (acordes pelo áudio, spec 0008); a opção indisponível fica desligada com o motivo | Obrigatório |
 | R31 | Montagem: seções de mesmo nome (sem diferença de maiúsculas, acentos e espaços) recebem os acordes umas das outras: trocar um compasso numa seção preenche o mesmo compasso nas outras de mesmo nome onde ele está vazio; trocar na primeira seção do nome (o modelo) muda também onde ele ainda está igual ao de antes; trocar numa das outras é edição separada e não mexe nas demais. Uma seção marcada com nome que já tem acordes nasce com eles. "Copiar para as outras" copia a seção inteira (só acordes) para as de mesmo nome | Obrigatório |
-| R33 | MP3 (camada III, mono ou estéreo, de 22,05 a 48 kHz, taxa de bits constante ou variável) na pasta da música é importado como os WAVs: vira um WAV de 48 kHz uma vez, na importação, sem mudar o original, e entra alinhado com os outros stems; extensão `.mp3` sem diferença de maiúsculas (pedido do Fabiano em 13/12/2026: "muitos stems são assim") | Obrigatório |
+| R33 | MP3 (camada III, mono ou estéreo, de 22,05 a 48 kHz, taxa de bits constante ou variável) na pasta da música é importado como os WAVs: vira um WAV de 48 kHz uma vez, na importação, sem mudar o original, sem corte acima de 0 dBFS e, quando tem a marca Info/LAME, alinhado amostra a amostra com os outros stems; extensão `.mp3` sem diferença de maiúsculas; um MP3 com o mesmo nome de um WAV da pasta fica de fora (vale o WAV) (pedido do Fabiano em 13/12/2026: "muitos stems são assim") | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -191,14 +191,20 @@ inicio: 2.5
 - **MP3 (R33):** a importação lista `.mp3` junto com `.wav` e manda todo MP3 para a mesma
   conversão do R18, que grava `<pasta da música>/playvs-48k/<nome>.mp3.wav` (o `.wav` no fim evita
   colidir com um `baixo.wav` ao lado de um `baixo.mp3`). O id do stem e o papel saem do nome do
-  original (`baixo.mp3` → `baixo`). Decodificador: dr_mp3 (um só cabeçalho, domínio público ou
-  MIT-0, fixo num commit no CMake), só na ponte, numa unidade de compilação à parte; nada de JUCE
-  e nada no motor. Ele lê a marca Info/LAME e tira o atraso e o enchimento do codificador, então
-  o quadro 0 do convertido é o quadro 0 da música e o comprimento é o do original; sem a marca
-  (alguns codificadores antigos), o áudio sai com o atraso do decodificador, cerca de 529 amostras
-  (11 ms), igual em todos os stems MP3 da mesma música. MP3 a 48 kHz só é decodificado, sem filtro;
-  em 44,1 ou 32 kHz passa pelo conversor do R18; abaixo de 22,05 kHz é recusado como o WAV. A
-  contagem de quadros vem da marca ou dos cabeçalhos dos quadros, sem decodificar o arquivo.
+  original (`baixo.mp3` → `baixo`). Se a pasta tem `baixo.wav` e `baixo.mp3` (nome igual sem
+  diferença de maiúsculas), é o mesmo stem em dois formatos: entra o WAV e o MP3 aparece nos
+  problemas da importação com o motivo, para não tocar o baixo em dobro. Decodificador: dr_mp3
+  (um só cabeçalho, domínio público ou MIT-0, fixo no commit `dfbebc3` de 27/11/2026 no CMake,
+  que já lê a marca), só na ponte, numa unidade de compilação à parte, com saída em float
+  (`DR_MP3_FLOAT_OUTPUT`: sem ela o pico acima de 0 dBFS seria cortado em 16 bits); nada de JUCE
+  e nada no motor. Com a marca Info/LAME (o LAME e a maioria dos programas a gravam), ele tira o
+  atraso e o enchimento do codificador: o quadro 0 do convertido é o quadro 0 da música e o
+  comprimento é o do original. Sem a marca não há como saber o atraso do codificador: o áudio
+  entra como os quadros estão, atrasado em 1105 amostras (23 ms) quando veio do LAME (576 do
+  codificador + 529 do decodificador), e a importação não avisa. MP3 a 48 kHz só é decodificado,
+  sem filtro; em outra taxa de 22,05 a 48 kHz (22,05, 24, 32, 44,1) passa pelo conversor do R18;
+  abaixo de 22,05 kHz é recusado como o WAV. A contagem de quadros vem da marca ou dos cabeçalhos
+  dos quadros, sem decodificar o áudio.
 - **Posição na Montagem (R20):** `pv_engine_set_playlist_at(..., start_sample)` (e
   `pvb_set_playlist_at`) é o `set_playlist` com a primeira música começando em `start_sample`:
   na linha do cliente, com o transporte parado, os leitores posicionam e os buffers enchem a
@@ -248,7 +254,7 @@ inicio: 2.5
 | `app.json` corrompido | Lê o `app.json.bak`; se também falhar, abre vazio e guarda o corrompido como `app.json.corrompido` |
 | Interface volta depois de solta | Faixa diz "Interface desconectada: reabra em Saídas"; reabrir mantém a música escolhida, na posição 0 |
 | Disco cheio ou pasta sem permissão na conversão | A música não entra; a Setlist mostra o arquivo e o motivo; o original fica intacto e o convertido pela metade é apagado |
-| MP3 corrompido, sem áudio ou truncado | O arquivo fica de fora com o nome e o motivo na Setlist; um MP3 que acaba antes do que os cabeçalhos prometem falha na conversão sem deixar arquivo pela metade; os outros stems entram |
+| MP3 corrompido, sem áudio ou truncado | O arquivo fica de fora com o nome e o motivo na Setlist; um MP3 com marca Info/LAME que acaba antes do que ela promete falha na conversão sem deixar arquivo pela metade; sem a marca, um MP3 cortado entra mais curto, sem aviso; os outros stems entram |
 | WAV ilegível para a onda | A linha do tempo diz "Sem forma de onda" com o motivo; grade, seções, clique e passos continuam |
 | Disco lento | Contador de falhas sobe, faixa mostra DISK_UNDERRUN com o stem; a música segue |
 
@@ -347,14 +353,18 @@ inicio: 2.5
 - A31 (R33): testes C++ da ponte com MP3 sintéticos do LAME (gerados por
   `app/native/tests/mp3/gerar_mp3.py`, embutidos num `.h`): um MP3 de 22050 quadros a 44,1 kHz
   estéreo lê 22050 quadros (sem atraso nem enchimento) e um de 12000 a 48 kHz mono lê 12000; o de
-  44,1 kHz vira 24000 quadros a 48 kHz, com o pulso do quadro 11025 no quadro 12000 (±2), o seno
-  de 1 kHz da esquerda com erro abaixo de -30 dBFS contra o seno ideal (fase certa) e a direita
-  abaixo de -50 dBFS longe do pulso; o de 48 kHz sai amostra por amostra igual ao decodificado;
+  44,1 kHz vira 24000 quadros a 48 kHz, com o pulso do quadro 11025 no quadro 12000 (±2) e pico
+  acima de 1,05 (o original tem 1,2: sem corte em 0 dBFS), o seno de 1 kHz da esquerda com erro
+  abaixo de -30 dBFS contra o seno ideal (fase certa) e a direita abaixo de -50 dBFS longe do
+  pulso; o de 48 kHz tem o pulso no quadro 6000 (±1), acima de 1,05, e sai amostra por amostra
+  igual ao decodificado (sem filtro); um de taxa variável a 24 kHz lê 12000 quadros e vira 24000
+  com o pulso no quadro 12000 (±2); um de 48 kHz sem a marca tem o pulso em 6000 + 1105 (±2);
   bytes que não são MP3 e um MP3 cortado ao meio são recusados com o nome, sem deixar arquivo;
   `pvb_scan_folder` lista `BAIXO.MP3` como convertível com taxa, canais e quadros. Teste do app:
-  a importação de uma pasta com `Click.MP3`, `baixo.mp3` e `baixo.wav` converte os MP3 para
-  `playvs-48k/<nome>.mp3.wav`, os ids são `Click`, `baixo` e `baixo-2`, o click vai para o bus
-  de click e na segunda importação nada é convertido de novo.
+  a importação de uma pasta com `Click.MP3`, `Teclado.mp3`, `baixo.mp3` e `baixo.wav` converte
+  `Click.MP3` e `Teclado.mp3` para `playvs-48k/<nome>.mp3.wav`, deixa `baixo.mp3` de fora com o
+  motivo, os ids são `Click`, `Teclado` e `baixo`, os papéis `click`, `teclado` e `baixo`, o click
+  vai para o bus de click e na segunda importação nada é convertido de novo.
 
 ## Plano de teste
 

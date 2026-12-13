@@ -82,7 +82,19 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
   final problems = <String>[];
   final good = <Map<String, dynamic>>[];
   final toConvert = <Map<String, dynamic>>[];
+  // baixo.wav e baixo.mp3 na mesma pasta são quase sempre o mesmo stem: fica o WAV (R33).
+  final wavNames = {
+    for (final f in files)
+      if (p.extension(f['file'] as String).toLowerCase() == '.wav')
+        p.basenameWithoutExtension(f['file'] as String).toLowerCase(),
+  };
   for (final f in files) {
+    final name = f['file'] as String;
+    if (p.extension(name).toLowerCase() == '.mp3' &&
+        wavNames.contains(p.basenameWithoutExtension(name).toLowerCase())) {
+      problems.add('$name: a pasta já tem ${p.basenameWithoutExtension(name)}.wav com o mesmo nome; fica o WAV');
+      continue;
+    }
     if (f['ok'] == true) {
       good.add(f);
     } else if (f['convertible'] == true) {
@@ -118,7 +130,7 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
     while (!used.add(stemId)) {
       stemId = '$base-${k++}';
     }
-    final role = pocRoles[f['origin'] ?? file] ?? roleForFile(file);
+    final role = pocRoles[f['origin'] ?? file] ?? roleForFile((f['origin'] ?? file) as String);
     stems.add(
       StemInfo(id: stemId, file: file, role: role, bus: busForRole(role), channels: (f['channels'] as num).toInt()),
     );
@@ -237,7 +249,14 @@ Future<List<Map<String, dynamic>>> _convert(
     if (!_isFresh(folder, name, _originOf(File(p.join(folder, name)), f))) continue;
     final rate = (f['sampleRate'] as num).toInt();
     final frames = ((f['frames'] as num).toInt() * 48000 / rate).round();
-    out.add({...f, 'file': '$kConvertedDir/${convertedName(name)}', 'ok': true, 'sampleRate': 48000, 'frames': frames, 'origin': name});
+    out.add({
+      ...f,
+      'file': '$kConvertedDir/${convertedName(name)}',
+      'ok': true,
+      'sampleRate': 48000,
+      'frames': frames,
+      'origin': name,
+    });
   }
   return out;
 }

@@ -94,7 +94,8 @@ TEST(Mp3, ConverteEstereoDe44kAlinhado) {
 
   // Pulso centrado no quadro 11025 a 44,1 kHz = 12000 a 48 kHz.
   EXPECT_NEAR(static_cast<double>(argmaxAbs(ch[1])), 12000.0, 2.0);
-  EXPECT_NEAR(std::abs(ch[1][12000]), 0.8, 0.1);
+  // Pico de 1,2 (acima de 0 dBFS) passa sem corte: o decodificador entrega float, não 16 bits.
+  EXPECT_GT(std::abs(ch[1][argmaxAbs(ch[1])]), 1.05f);
 
   // Esquerda: seno de 1 kHz no lugar (fase certa), longe das bordas.
   double worst = 0;
@@ -120,6 +121,7 @@ TEST(Mp3, Em48kSoDecodifica) {
   const auto ch = readConverted(dst, 1);
   ASSERT_EQ(ch[0].size(), 12000u);
   EXPECT_NEAR(static_cast<double>(argmaxAbs(ch[0])), 6000.0, 1.0);
+  EXPECT_GT(std::abs(ch[0][argmaxAbs(ch[0])]), 1.05f);  // sem corte em 1,0
 
   Mp3Reader r;
   ASSERT_EQ(r.open(u8(src)), PV_OK) << r.error();
@@ -128,6 +130,37 @@ TEST(Mp3, Em48kSoDecodifica) {
   ASSERT_EQ(r.read(dec.data(), 12000, &got), PV_OK) << r.error();
   ASSERT_EQ(got, 12000u);
   for (std::size_t i = 0; i < dec.size(); ++i) ASSERT_EQ(ch[0][i], dec[i]) << i;
+}
+
+// Taxa variável a 24 kHz (MPEG-2): quadros exatos pela marca e o pulso no lugar depois de 24 → 48 kHz.
+TEST(Mp3, TaxaVariavelEm24k) {
+  TempDir dir;
+  const fs::path src = dir.path() / "vbr.mp3";
+  writeBytes(src, fx::kVbr24, fx::kVbr24Size);
+  Mp3Reader r;
+  ASSERT_EQ(r.open(u8(src)), PV_OK) << r.error();
+  EXPECT_EQ(r.info().sample_rate, 24000u);
+  EXPECT_EQ(r.info().frames, 12000);
+  const fs::path dst = dir.path() / "playvs-48k" / "vbr.mp3.wav";
+  std::string why;
+  ASSERT_EQ(playvs::convert::convertFile(u8(src), u8(dst), &why), PV_OK) << why;
+  const auto ch = readConverted(dst, 1);
+  ASSERT_EQ(ch[0].size(), 24000u);
+  EXPECT_NEAR(static_cast<double>(argmaxAbs(ch[0])), 12000.0, 2.0);
+}
+
+// Sem a marca Info/LAME não há como saber o atraso: o MP3 entra com o comprimento dos quadros e o
+// pulso chega atrasado pelo codificador (576) mais o decodificador (529), como a spec descreve.
+TEST(Mp3, SemMarcaFicaComOAtrasoDoCodificador) {
+  TempDir dir;
+  const fs::path src = dir.path() / "antigo.mp3";
+  writeBytes(src, fx::kSemMarca48, fx::kSemMarca48Size);
+  const fs::path dst = dir.path() / "playvs-48k" / "antigo.mp3.wav";
+  std::string why;
+  ASSERT_EQ(playvs::convert::convertFile(u8(src), u8(dst), &why), PV_OK) << why;
+  const auto ch = readConverted(dst, 1);
+  EXPECT_GT(ch[0].size(), 12000u);
+  EXPECT_NEAR(static_cast<double>(argmaxAbs(ch[0])), 6000.0 + 576 + 529, 2.0);
 }
 
 // Arquivo que não é MP3 é recusado com o nome; MP3 cortado no meio falha sem deixar arquivo.

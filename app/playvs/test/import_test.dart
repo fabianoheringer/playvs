@@ -122,12 +122,12 @@ void main() {
     expect(r.problems, contains(startsWith('conversão para 48 kHz: ')));
   });
 
-  // R33 e A31: MP3 vira playvs-48k/<nome>.mp3.wav (sem colidir com um WAV de mesmo nome), o id do
-  // stem é o nome sem extensão e o papel sai do nome, como no WAV.
+  // R33 e A31: MP3 vira playvs-48k/<nome>.mp3.wav, o id e o papel saem do nome do original, e um
+  // MP3 com o mesmo nome de um WAV da pasta fica de fora (é o mesmo stem em dois formatos).
   test('MP3 é convertido para WAV em playvs-48k e entra com o nome do original', () async {
     final mp3Folder = p.join(dir.path, 'Só MP3');
     Directory(mp3Folder).createSync();
-    for (final f in ['Click.MP3', 'baixo.mp3', 'baixo.wav', 'capa.mp3']) {
+    for (final f in ['Click.MP3', 'Teclado.mp3', 'baixo.mp3', 'baixo.wav', 'capa.mp3']) {
       File(p.join(mp3Folder, f)).writeAsStringSync('dados $f');
     }
     Map<String, Object> mp3(String file, int channels, int rate, int frames) => {
@@ -141,6 +141,7 @@ void main() {
     };
     e.folders[mp3Folder] = [
       mp3('Click.MP3', 1, 48000, 480000),
+      mp3('Teclado.mp3', 2, 44100, 441000),
       mp3('baixo.mp3', 2, 44100, 441000),
       {
         'file': 'baixo.wav',
@@ -166,18 +167,21 @@ void main() {
     expect(r.song, isNotNull, reason: r.problems.join('\n'));
     expect(e.convertJobs, [
       (p.join(mp3Folder, 'Click.MP3'), p.join(mp3Folder, kConvertedDir, 'Click.MP3.wav')),
-      (p.join(mp3Folder, 'baixo.mp3'), p.join(mp3Folder, kConvertedDir, 'baixo.mp3.wav')),
+      (p.join(mp3Folder, 'Teclado.mp3'), p.join(mp3Folder, kConvertedDir, 'Teclado.mp3.wav')),
     ]);
     final song = r.song!;
     expect(
       [for (final s in song.stems) s.file],
-      ['$kConvertedDir/Click.MP3.wav', '$kConvertedDir/baixo.mp3.wav', 'baixo.wav'],
+      ['$kConvertedDir/Click.MP3.wav', '$kConvertedDir/Teclado.mp3.wav', 'baixo.wav'],
     );
-    expect([for (final s in song.stems) s.id], ['Click', 'baixo', 'baixo-2']);
-    expect(song.stems[0].role, 'click');
+    expect([for (final s in song.stems) s.id], ['Click', 'Teclado', 'baixo']);
+    expect([for (final s in song.stems) s.role], ['click', 'teclado', 'baixo']);
     expect(song.stems[0].bus, 0);
     expect(song.frames, 480000);
-    expect(r.problems, ['capa.mp3: capa.mp3: MP3 sem áudio (arquivo corrompido?)']);
+    expect(r.problems, [
+      'baixo.mp3: a pasta já tem baixo.wav com o mesmo nome; fica o WAV',
+      'capa.mp3: capa.mp3: MP3 sem áudio (arquivo corrompido?)',
+    ]);
 
     // Segunda vez: reaproveita os convertidos.
     e.convertJobs.clear();
