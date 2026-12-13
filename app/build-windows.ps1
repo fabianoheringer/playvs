@@ -4,8 +4,8 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
-cmake -S $root -B "$root\build-app" -DPLAYVS_WITH_JUCE=ON -DPLAYVS_BUILD_TESTS=OFF
-cmake --build "$root\build-app" --config Release --target playvs_bridge --parallel
+cmake -S $root -B "$root\build-app" -DPLAYVS_WITH_JUCE=ON -DPLAYVS_WITH_WHISPER=ON -DPLAYVS_BUILD_TESTS=OFF
+cmake --build "$root\build-app" --config Release --target playvs_bridge playvs_speech --parallel
 
 Push-Location "$root\app\playvs"
 flutter pub get

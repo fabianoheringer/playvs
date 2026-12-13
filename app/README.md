@@ -2,6 +2,9 @@
 
 - `playvs/`: o app Flutter (spec 0004, exceção do ADR-004). Telas Palco, Mixer, Setlist, Saídas
   e Montagem, sobre o motor pela ponte nativa. Só Windows por enquanto.
+- `speech/`: a `playvs_speech` (spec 0006, ADR-006), reconhecimento de fala com o whisper.cpp
+  para sugerir as seções pela stem guia na Montagem. DLL separada da ponte; só com
+  `-DPLAYVS_WITH_WHISPER=ON`.
 - `native/`: a ponte `playvs_bridge` (API em C em `native/include/playvs/bridge.h`), que leva o
   motor e a camada de dispositivo JUCE (ASIO) numa DLL chamada pelo Dart por FFI. O núcleo dela
   não tem JUCE e roda nos testes do CI comum (`playvs_bridge_tests`).
@@ -55,4 +58,6 @@ flutter analyze
   `app.json.bak`).
 - `%APPDATA%\playvs\logs\show-*.jsonl`: log JSON Lines de cada abertura da interface; o
   `playvs-poc report` lê esse arquivo.
+- `%LOCALAPPDATA%\playvs\modelos\ggml-base-q5_1.bin`: modelo do Whisper das seções pela guia,
+  baixado uma vez pela Montagem (spec 0006).
 - Na pasta de cada música: `playvs-manifest.json` (gerado na importação) e `playvs.cifra.txt`.

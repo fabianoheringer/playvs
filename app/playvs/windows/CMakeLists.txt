@@ -116,3 +116,13 @@ if(EXISTS "${PLAYVS_BRIDGE_DLL}")
 else()
   message(WARNING "playvs_bridge.dll não encontrada em ${PLAYVS_BRIDGE_DLL}: o app vai abrir em demonstração")
 endif()
+
+# Reconhecimento de fala das seções pela guia (spec 0006): playvs_speech.dll, do mesmo build.
+# Sem ela, a Montagem acha as falas da guia mas não reconhece os nomes.
+set(PLAYVS_SPEECH_DLL "${CMAKE_CURRENT_SOURCE_DIR}/../../../build-app/app/speech/Release/playvs_speech.dll"
+    CACHE FILEPATH "Caminho da playvs_speech.dll")
+if(EXISTS "${PLAYVS_SPEECH_DLL}")
+  install(FILES "${PLAYVS_SPEECH_DLL}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+else()
+  message(WARNING "playvs_speech.dll não encontrada em ${PLAYVS_SPEECH_DLL}: seções pela guia sem nomes")
+endif()
