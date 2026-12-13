@@ -16,7 +16,9 @@ tocar no áudio do motor, e de preferência também no iPad (ADR-003).
   vocabulário grande (170 classes: 12 fundamentais × 14 qualidades, mais "sem acorde" e
   "desconhecido"); 8 camadas, 128 dimensões, uns 12 MB.
 - **Inferência em Dart puro**, num isolate, sem biblioteca nativa nova: o modelo é pequeno
-  (uns 3 milhões de parâmetros, blocos de 10 s), e Dart roda uma música de 5 min em segundos.
+  (uns 3 milhões de parâmetros, blocos de 10 s): são uns 10 bilhões de multiplicações-somas numa
+  música de 5 min, estimados em 5 a 15 s no Dart com `Float32x4`. A A14 da spec 0008 mede isso
+  antes do resto; acima de 12 s, a inferência vai para uma DLL.
   O CQT de entrada é portado do `librosa.cqt` e conferido contra ele nos testes.
 - Pesos convertidos uma vez do `.pt` para um formato simples (`btc-large-v1.bin`, float32) por
   `tools/btc-convert/`, publicados nos Releases do `playvs-releases` (ADR-005) e baixados pelo
