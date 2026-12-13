@@ -71,14 +71,14 @@ void main() {
 
     expect(find.byKey(const Key('arrange-section-0')), findsOneWidget);
     expect(find.text('Verso'), findsWidgets);
-    expect(find.text('Refrão'), findsWidgets);
+    expect(find.text('Chorus'), findsWidgets);
     expect(find.text('alterações não salvas  '), findsOneWidget);
     // Nada foi gravado ainda: a cifra no disco segue com uma seção só.
     expect(r.c.chartFor(r.c.currentSong!)!.sections.length, 1);
     await tester.tap(find.byKey(const Key('arrange-save')));
     await tester.pumpAndSettle();
     final saved = r.c.chartFor(r.c.currentSong!)!;
-    expect([for (final s in saved.sections) s.name], ['Intro', 'Verso', 'Refrão']);
+    expect([for (final s in saved.sections) s.name], ['Intro', 'Verso', 'Chorus']);
     // 41 s, início em 1 s, compasso de 2 s: 20 compassos.
     expect([for (final s in saved.sections) s.bars.length], [4, 4, 12]);
   });
@@ -131,5 +131,33 @@ void main() {
     expect(find.text('reconhecimento de fala não está neste build'), findsOneWidget);
     expect(find.byKey(const Key('guide-download')), findsNothing);
     expect(find.byKey(const Key('guide-row-2')), findsOneWidget);
+  });
+
+  testWidgets('A11: pré-contagem na guia muda o início da cifra ao aplicar', (tester) async {
+    final r = makeRig(seconds: 41);
+    addTearDown(r.dispose);
+    GuideAnalysisDeps.instance = GuideAnalysisDeps(
+      // Contagem 1-2-3-4 em 0,5/1,0/1,5/2,0 s (120 BPM): 1º compasso em 2,5 s.
+      loadAudio: (_) async => fakeGuide(41, [(0.5, 0.7), (1.0, 1.2), (1.5, 1.7), (2.0, 2.2), (6.6, 7.0)]),
+      speechProblem: () => null,
+      modelPath: () => 'modelo.bin',
+      modelReady: (_) => true,
+      recognizer: (_) => FakeRecognizer(['1, 2, 3, 4', 'Verso']),
+    );
+    await openArrange(tester, r);
+    await tester.tap(find.byKey(const Key('arrange-guide-sections')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('guide-countin')), findsOneWidget);
+    expect(find.textContaining('Pré-contagem de 4 tempos'), findsOneWidget);
+    // "Verso" em 6,6 s cai no compasso de índice 2 (6,5–8,5 s); a seção começa no seguinte.
+    expect(find.text('comp. 4'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('guide-apply')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('arrange-save')));
+    await tester.pumpAndSettle();
+    final saved = r.c.chartFor(r.c.currentSong!)!;
+    expect(saved.startSeconds, closeTo(2.5, 0.02));
+    expect([for (final s in saved.sections) s.name], ['Intro', 'Verso']);
   });
 }

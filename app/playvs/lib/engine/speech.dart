@@ -15,7 +15,7 @@ const int kSpeechApiVersion = 1;
 /// Palavras que a guia costuma falar; vão como contexto inicial do Whisper para puxar a grafia.
 const String kSpeechPrompt =
     'Intro, Verso 1, Verso 2, Pré-refrão, Refrão, Ponte, Instrumental, Solo, Interlúdio, Final, Tag. '
-    'Intro, Verse 1, Verse 2, Pre-chorus, Chorus, Bridge, Instrumental, Interlude, Outro, Ending.';
+    'Intro, Verse 1, Verse 2, Pre-chorus, Chorus, Bridge, Turnaround, Instrumental, Interlude, Tag, Outro.';
 
 /// Reconhece o texto de trechos curtos de áudio mono a 16 kHz.
 abstract class SpeechRecognizer {
