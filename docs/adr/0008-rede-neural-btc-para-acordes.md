@@ -1,6 +1,6 @@
 # ADR-008 – Rede neural BTC, em Dart, para os acordes pelo áudio
 
-Status: Proposto (13/12/2026; o Fabiano escolheu, num cartão, "rede neural direto")
+Status: Aceito (13/12/2026; o Fabiano escolheu, num cartão, "rede neural direto" e aprovou o PR #29)
 
 ## Contexto
 

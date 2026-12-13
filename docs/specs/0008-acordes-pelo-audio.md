@@ -1,6 +1,6 @@
 # 0008 – Acordes sugeridos pelo áudio das stems
 
-Status: Rascunho, revisada numa sessão limpa em 13/12/2026 (pedido do Fabiano em 13/12/2026: "criar um engine/algoritmo para processar o
+Status: Aprovada em 13/12/2026, depois de duas revisões numa sessão limpa (pedido do Fabiano em 13/12/2026: "criar um engine/algoritmo para processar o
 áudio e identificar os acordes, assim toda a música já fica cifrada com sugestão, podendo ser
 corrigida"; issue #15. Ele escolheu, num cartão, a rede neural direto, em vez de começar pela
 análise de sinal)
