@@ -92,6 +92,7 @@ jobs:
           }
           Compress-Archive -Path "$out/*" -DestinationPath "playvs-windows-${{ needs.conferir.outputs.version }}.zip"
       - name: Instalador (Inno Setup) e teste de instalação silenciosa
+        timeout-minutes: 10
         shell: powershell
         run: |
           $ver = '${{ needs.conferir.outputs.version }}'

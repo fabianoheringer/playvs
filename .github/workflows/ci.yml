@@ -138,6 +138,7 @@ jobs:
           }
           Compress-Archive -Path "$out/*" -DestinationPath playvs-windows.zip
       - name: Instalador (Inno Setup) e teste de instalação silenciosa (spec 0005, A5)
+        timeout-minutes: 10
         shell: powershell
         run: |
           $ver = (Select-String -Path app/playvs/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
