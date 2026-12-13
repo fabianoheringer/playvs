@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.4.1 – 13/12/2026
+- "Colar de site" agora lê a cifra copiada do navegador mesmo com os espaços e caracteres invisíveis que o site põe no texto. Se ainda não achar acordes, o aviso mostra o caractere estranho (um código U+...): mande o aviso para o suporte.
+- As partes de tablatura do Cifra Club ("[Tab - Intro]", "Parte 1 de 4") ficam de fora e não repetem mais a Intro.
+- O link da cifra saiu: o Cifra Club não deixa o app abrir a página. Abra a cifra no navegador, selecione, copie e cole.
+
 ## 0.4.0 – 13/12/2026
 - Montagem: "Colar de site" traz a cifra do Cifra Club (ou de outro site). Copie a cifra no site e cole, ou cole só o link da página no Cifra Club. O app monta as seções (Intro, Verso, Refrão...), os acordes e a letra, e mostra uma prévia antes de aplicar.
 - O site não marca compassos: cada acorde entra como 1 compasso. Na prévia dá para escolher 2 ou 4 acordes por compasso em cada seção. Com capotraste, os acordes sobem para o tom que soa (e dá para desligar isso).
