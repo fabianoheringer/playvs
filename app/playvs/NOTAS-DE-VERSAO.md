@@ -3,6 +3,12 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.4.0 – 13/12/2026
+- Montagem: "Colar de site" traz a cifra do Cifra Club (ou de outro site). Copie a cifra no site e cole, ou cole só o link da página no Cifra Club. O app monta as seções (Intro, Verso, Refrão...), os acordes e a letra, e mostra uma prévia antes de aplicar.
+- O site não marca compassos: cada acorde entra como 1 compasso. Na prévia dá para escolher 2 ou 4 acordes por compasso em cada seção. Com capotraste, os acordes sobem para o tom que soa (e dá para desligar isso).
+- O BPM, o compasso e o início da cifra aberta continuam os mesmos; só seções, acordes e letra mudam, e nada vai para o disco antes de "Salvar".
+- O link precisa de internet só na hora de colar, na Montagem. Depois de salva, a cifra fica na pasta da música como qualquer outra.
+
 ## 0.3.1 – 13/12/2026
 - Atualização mais clara: se algo impedir de baixar ou instalar, o motivo aparece na janela da versão, e cada passo fica registrado em `%LOCALAPPDATA%\playvs\atualizacoes\atualizacao.log`.
 - Aberto de dentro do .zip (pasta temporária do WinRAR, 7-Zip ou Explorer), o app avisa na faixa de estado para extrair numa pasta antes de usar, porque ali a atualização e os arquivos se perdem.
