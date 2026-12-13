@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <new>
@@ -728,8 +729,10 @@ struct pv_engine final : playvs::DeviceCallback {
     }
   }
 
-  // Aparelho sumiu: para o transporte guardando a posição e fecha numa linha descartável com
-  // limite de 2 s, porque um driver ASIO pode travar ao fechar (spec, Erros e casos-limite).
+  // Aparelho sumiu: para o transporte guardando a posição e fecha fora desta linha com limite de
+  // 2 s, porque um driver ASIO pode travar ao fechar (spec, Erros e casos-limite). O fechamento
+  // roda na linha dona do aparelho, se houver (a linha de mensagens da JUCE no app); senão, numa
+  // linha descartável.
   void onDeviceLost(const char* why) {
     if (deviceLost.exchange(true)) return;
     Command stop{};
@@ -742,12 +745,18 @@ struct pv_engine final : playvs::DeviceCallback {
   void closeDeviceDetached() {
     if (device == nullptr) return;
     auto done = std::make_shared<std::atomic<bool>>(false);
-    std::thread([d = std::move(device), done]() mutable {
-      d->stop();
-      d->close();
-      d.reset();
+    // shared_ptr porque std::function precisa ser copiável; o aparelho morre com a última cópia.
+    auto owned = std::make_shared<std::unique_ptr<playvs::Device>>(std::move(device));
+    std::function<void()> job = [owned, done] {
+      if (*owned != nullptr) {
+        (*owned)->stop();
+        (*owned)->close();
+        owned->reset();
+      }
       done->store(true, std::memory_order_release);
-    }).detach();
+    };
+    const playvs::DeviceThreadPoster post = playvs::deviceThreadPoster();
+    if (post == nullptr || !post(job)) std::thread(std::move(job)).detach();
     const auto deadline = std::chrono::steady_clock::now() + kCloseTimeout;
     while (!done->load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
       std::this_thread::sleep_for(std::chrono::milliseconds(5));

@@ -97,10 +97,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Seções sugeridas pela stem guia (spec 0006): a pessoa revisa no diálogo e o resultado
   /// substitui as seções do rascunho, que só vai para o disco ao salvar.
   Future<void> _suggestFromGuide(Song song, ChordChart d) async {
-    final rows = await showGuideSectionsDialog(context, song, d);
-    if (rows == null || !mounted) return;
-    final bars = totalBars(song.seconds, bpm: d.bpm, beatsPerBar: d.beatsPerBar, startSeconds: d.startSeconds);
-    final next = applySuggestions(d, rows, songBars: bars);
+    final got = await showGuideSectionsDialog(context, song, d);
+    if (got == null || !mounted) return;
+    // Início pela pré-contagem da guia (R10), arredondado ao milissegundo.
+    final start = (got.startSeconds * 1000).round() / 1000;
+    final bars = totalBars(song.seconds, bpm: d.bpm, beatsPerBar: d.beatsPerBar, startSeconds: start);
+    final next = applySuggestions(d, got.rows, songBars: bars)..startSeconds = start;
     _edit(() {
       draft = next;
       section = 0;

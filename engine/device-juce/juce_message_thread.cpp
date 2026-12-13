@@ -10,6 +10,7 @@
 #include <mutex>
 #include <thread>
 
+#include "exit_safe_thread.h"
 #include "playvs/engine.h"
 
 namespace playvs::juce_device {
@@ -17,7 +18,8 @@ namespace playvs::juce_device {
 namespace {
 
 std::mutex gMu;
-std::thread gThread;
+// Global: se o processo sair com a linha rodando, solta em vez de abortar (ver exit_safe_thread.h).
+playvs::ExitSafeThread gThread;
 bool gRunning = false;
 
 juce::AudioIODeviceType* createType(int32_t type) {
@@ -40,7 +42,7 @@ bool startMessageThread() {
   std::lock_guard<std::mutex> lock(gMu);
   if (gRunning) return false;
   std::promise<void> ready;
-  gThread = std::thread([&ready] {
+  gThread.thread = std::thread([&ready] {
     juce::initialiseJuce_GUI();
     auto* mm = juce::MessageManager::getInstance();
     mm->setCurrentThreadAsMessageThread();
@@ -56,11 +58,16 @@ bool startMessageThread() {
 void stopMessageThread() {
   std::lock_guard<std::mutex> lock(gMu);
   if (!gRunning) return;
-  if (std::this_thread::get_id() == gThread.get_id()) return;  // a própria linha não se espera
+  if (std::this_thread::get_id() == gThread.thread.get_id()) return;  // a própria linha não se espera
   // A parada entra na fila depois das tarefas já postadas.
   juce::MessageManager::callAsync([] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
-  if (gThread.joinable()) gThread.join();
+  if (gThread.thread.joinable()) gThread.thread.join();
   gRunning = false;
+}
+
+bool messageThreadRunning() {
+  std::lock_guard<std::mutex> lock(gMu);
+  return gRunning;
 }
 
 bool postToMessageThread(std::function<void()> task) {

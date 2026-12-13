@@ -52,19 +52,27 @@ void main() {
   });
 
   group('A2: nome pelo texto ouvido', () {
-    test('português e inglês viram o nome em português, com número', () {
+    test('o nome é o que foi falado, com número em algarismos', () {
       expect(classifyCue('Intro').name, 'Intro');
       expect(classifyCue(' Verso 2.').name, 'Verso 2');
-      expect(classifyCue('Verse one').name, 'Verso 1');
-      expect(classifyCue('Chorus!').name, 'Refrão');
+      expect(classifyCue('Verso dois').name, 'Verso 2');
+      expect(classifyCue('Verse one').name, 'Verse 1');
+      expect(classifyCue('Chorus!').name, 'Chorus');
       expect(classifyCue('REFRÃO').name, 'Refrão');
       expect(classifyCue('Pré-refrão').name, 'Pré-refrão');
-      expect(classifyCue('Pre-chorus').name, 'Pré-refrão');
-      expect(classifyCue('Bridge').name, 'Ponte');
+      expect(classifyCue('Pre-chorus').name, 'Pre-Chorus');
+      expect(classifyCue('Turnaround.').name, 'Turnaround');
+      expect(classifyCue('Turn around').name, 'Turnaround');
+      expect(classifyCue('TurnAround').name, 'Turnaround');
+      expect(classifyCue('Bridge').name, 'Bridge');
       expect(classifyCue('Ponte').name, 'Ponte');
-      expect(classifyCue('Instrumental').name, 'Instrumental');
-      expect(classifyCue('Outro').name, 'Final');
-      expect(classifyCue('Interlude').name, 'Interlúdio');
+      expect(classifyCue('Outro').name, 'Outro');
+      expect(classifyCue('Interlúdio').name, 'Interlúdio');
+      expect(classifyCue('Agora o refrão').name, 'Refrão');
+      expect(classifyCue('Refrão final').name, 'Refrão final');
+      expect(classifyCue('Chorus. One, two, three, four').name, 'Chorus');
+      expect(classifyCue('Verse 2. Two, three, four').name, 'Verse 2');
+      expect(classifyCue('Turnaround').kind, CueKind.section);
     });
 
     test('contagem, "de novo" e texto desconhecido', () {
@@ -73,7 +81,9 @@ void main() {
       expect(classifyCue('One, two').kind, CueKind.count);
       expect(classifyCue('De novo').kind, CueKind.again);
       expect(classifyCue('Again').kind, CueKind.again);
-      expect(classifyCue('Obrigado.').kind, CueKind.unknown);
+      expect(classifyCue('Coral.').kind, CueKind.unknown);
+      expect(classifyCue('Coral.').name, 'Coral');
+      expect(classifyCue('isso não é o nome de nada').name, isNull);
       expect(classifyCue('').kind, CueKind.unknown);
     });
   });
@@ -108,10 +118,13 @@ void main() {
       GuideCue(24.0, 24.4), // de novo -> compasso 12
       GuideCue(33.0, 33.4), // sem nome -> compasso 17
     ];
-    test('nomes, contagem fora, "de novo" e fala sem nome', () {
-      final s = suggestSections(cues, ['Intro', '1, 2, 3, 4', 'Verse 1', 'Chorus', 'Again', 'hmm'],
+    test('nomes falados, contagem fora, "de novo", palavra solta e frase sem nome', () {
+      final s = suggestSections(cues, ['Intro', '1, 2, 3, 4', 'Verse 1', 'Chorus', 'Again', 'Turn around'],
           bpm: 120, beatsPerBar: 4, startSeconds: 1);
-      expect([for (final x in s) x.name], ['Intro', 'Verso 1', 'Refrão', 'Refrão', 'Seção 1']);
+      expect([for (final x in s) x.name], ['Intro', 'Verse 1', 'Chorus', 'Chorus', 'Turnaround']);
+      final t = suggestSections(cues.sublist(5), ['e agora vamos todos juntos cantar'],
+          bpm: 120, beatsPerBar: 4, startSeconds: 1);
+      expect([for (final x in t) x.name], ['Intro', 'Seção 1']);
       expect([for (final x in s) x.startBar], [0, 4, 8, 12, 17]);
       expect(s[1].heard, 'Verse 1');
     });
@@ -265,6 +278,39 @@ inicio: 1
       b.add([0, 0, 0, 0]);
       File(path).writeAsBytesSync(b.toBytes());
       expect(() => readGuideMono16k(path), throwsA(isA<GuideAudioError>()));
+    });
+  });
+
+  group('A10: pré-contagem', () {
+    test('"1, 2, 3, 4" a 120 BPM: o 1º compasso começa um tempo depois do "4"', () {
+      final g = fakeGuide(20, [(0.5, 0.7), (1.0, 1.2), (1.5, 1.7), (2.0, 2.2), (9.0, 9.6)]);
+      final c = detectCountIn(g, bpm: 120)!;
+      expect(c.words, 4);
+      expect(c.start, closeTo(0.5, 0.02));
+      expect(c.firstBar, closeTo(2.5, 0.02));
+    });
+
+    test('contagem de dois compassos ("1 . 2 . 1 2 3 4"): vale a parte em cada tempo', () {
+      final g = fakeGuide(20, [(0.0, 0.2), (1.0, 1.2), (2.0, 2.2), (2.5, 2.7), (3.0, 3.2), (3.5, 3.7)]);
+      final c = detectCountIn(g, bpm: 120)!;
+      expect(c.firstBar, closeTo(4.0, 0.02));
+    });
+
+    test('sem palavras no ritmo do BPM não há pré-contagem', () {
+      expect(detectCountIn(fakeGuide(20, [(1.0, 1.6), (5.0, 5.5), (9.0, 9.6)]), bpm: 120), isNull);
+      expect(detectCountIn(fakeGuide(20, [(0.5, 0.7), (1.3, 1.5), (2.0, 2.2)]), bpm: 120), isNull);
+    });
+
+    test('falas antes do 1º compasso saem da proposta, a não ser que digam uma seção', () {
+      final count = CountIn([0.5, 1.0, 1.5, 2.0], 0.5);
+      final cues = [GuideCue(0.3, 0.45), GuideCue(0.5, 2.2), GuideCue(6.6, 7.0)];
+      final s = suggestSections(cues, [null, null, null],
+          bpm: 120, beatsPerBar: 4, startSeconds: count.firstBar, countIn: count);
+      expect([for (final x in s) x.name], ['Intro', 'Seção 1']);
+      final t = suggestSections(cues, ['Intro', '1 2 3 4', 'Verso'],
+          bpm: 120, beatsPerBar: 4, startSeconds: count.firstBar, countIn: count);
+      expect([for (final x in t) x.name], ['Intro', 'Verso']);
+      expect(t.last.startBar, 3); // fala em 6,6 s; compassos de 2 s a partir de 2,5 s
     });
   });
 }

@@ -5,8 +5,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <mutex>
 #include <random>
 #include <string>
 #include <thread>
@@ -30,6 +34,10 @@ std::vector<float> gCapture;       // canal 2 (banda) do que o motor entregou; l
 std::atomic<int32_t> gLoopDelay{-1};  // -1 = sem cabo (entrada em silêncio)
 std::atomic<int32_t> gLoopDrop{0};    // amostras a perder na entrada no próximo callback
 std::atomic<int32_t> gSpeed{1};       // o aparelho falso corre gSpeed vezes o tempo real
+// Em que linha o aparelho foi fechado.
+std::mutex gCloseMu;
+std::thread::id gCloseThread;
+std::atomic<int> gCloses{0};
 // Nos sanitizadores a correlação do chirp fica lenta demais para o verificador acompanhar o
 // aparelho acelerado; lá o teste de retorno corre em tempo real, como no palco.
 #if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
@@ -101,7 +109,11 @@ class FakeDevice final : public playvs::Device {
     running_.store(false);
     if (thread_.joinable()) thread_.join();
   }
-  void close() override {}
+  void close() override {
+    std::lock_guard<std::mutex> lock(gCloseMu);
+    gCloseThread = std::this_thread::get_id();
+    gCloses.fetch_add(1);
+  }
   int64_t xruns() const override { return 0; }
 
  private:
@@ -125,10 +137,66 @@ struct FakeRegistration {
     gSpeed = 1;
     gCapture.clear();
     gCapture.reserve(48000 * 10);
+    gCloses = 0;
+    {
+      std::lock_guard<std::mutex> lock(gCloseMu);
+      gCloseThread = std::thread::id();
+    }
     playvs::registerDeviceFactory(&makeFake);
   }
-  ~FakeRegistration() { playvs::registerDeviceFactory(nullptr); }
+  ~FakeRegistration() {
+    playvs::registerDeviceFactory(nullptr);
+    playvs::registerDeviceThreadPoster(nullptr);
+  }
 };
+
+// Linha dona do aparelho, como a linha de mensagens da JUCE no app: roda as tarefas em ordem.
+class OwnerThread {
+ public:
+  OwnerThread() : thread_([this] { run(); }) {}
+  ~OwnerThread() {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      stopping_ = true;
+    }
+    cv_.notify_one();
+    thread_.join();
+  }
+  bool post(std::function<void()> task) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (stopping_) return false;
+      tasks_.push_back(std::move(task));
+    }
+    cv_.notify_one();
+    return true;
+  }
+  std::thread::id id() const { return thread_.get_id(); }
+
+ private:
+  void run() {
+    for (;;) {
+      std::function<void()> task;
+      {
+        std::unique_lock<std::mutex> lock(mu_);
+        cv_.wait(lock, [this] { return stopping_ || !tasks_.empty(); });
+        if (tasks_.empty()) return;
+        task = std::move(tasks_.front());
+        tasks_.pop_front();
+      }
+      task();
+    }
+  }
+  std::mutex mu_;
+  std::condition_variable cv_;
+  std::deque<std::function<void()>> tasks_;
+  bool stopping_ = false;
+  std::thread thread_;
+};
+
+OwnerThread* gOwner = nullptr;
+bool postToOwner(std::function<void()> task) { return gOwner != nullptr && gOwner->post(std::move(task)); }
+bool refusePost(std::function<void()> /*task*/) { return false; }
 
 pv_config asioConfig() {
   pv_config c = nullConfig(256);
@@ -229,6 +297,73 @@ TEST(Device, A9_CaboPuxadoGeraDeviceLostEmAte1sEGuardaAPosicao) {
   EXPECT_GT(s.song_position_sample, 12000);
   // O programa continua respondendo.
   EXPECT_EQ(pv_engine_play(e, PV_NOW), PV_ERR_DEVICE);
+  EXPECT_EQ(pv_engine_close_device(e), PV_OK);
+  pv_engine_destroy(e);
+}
+
+// Defeito de 12/12/2026 (ASIO4ALL): o aparelho perdido fechava numa linha solta enquanto a JUCE
+// fechava e reabria o mesmo driver na linha de mensagens, e o app fechava por erro (0xc0000005).
+// Com a linha dona registrada, o fechamento vai para ela.
+TEST(Device, AparelhoPerdidoFechaNaLinhaDonaDoAparelho) {
+  FakeRegistration reg;
+  OwnerThread owner;
+  gOwner = &owner;
+  playvs::registerDeviceThreadPoster(&postToOwner);
+  TempDir dir;
+  const std::string m = writeSong(dir.path(), "musica-1", {markerStem(1, 20 * 48000)});
+  pv_config cfg = asioConfig();
+  pv_engine* e = nullptr;
+  ASSERT_EQ(pv_engine_create(&cfg, &e), PV_OK);
+  ASSERT_EQ(pv_engine_open_device(e), PV_OK);
+  const char* paths[1] = {m.c_str()};
+  ASSERT_EQ(pv_engine_set_playlist(e, paths, 1, 1), PV_OK);
+  ASSERT_EQ(pv_engine_play(e, PV_NOW), PV_OK);
+  ASSERT_TRUE(waitFor([&] { return stats(e).song_position_sample > 12000; }, 2000ms));
+  drainEvents(e);
+
+  gFreeze = true;
+  bool lost = false, closeTimeout = false;
+  ASSERT_TRUE(waitFor(
+      [&] {
+        for (const auto& ev : drainEvents(e)) {
+          lost |= ev.type == PV_EV_DEVICE_LOST;
+          closeTimeout |= ev.type == PV_EV_ERROR;
+        }
+        return lost && gCloses.load() == 1;
+      },
+      3000ms));
+  {
+    std::lock_guard<std::mutex> lock(gCloseMu);
+    EXPECT_EQ(gCloseThread, owner.id());
+  }
+  EXPECT_FALSE(closeTimeout);
+  EXPECT_EQ(pv_engine_close_device(e), PV_OK);
+  EXPECT_EQ(gCloses.load(), 1);  // o cliente não fecha de novo o aparelho que já foi
+  pv_engine_destroy(e);
+  playvs::registerDeviceThreadPoster(nullptr);
+  gOwner = nullptr;
+}
+
+// Linha dona parada (o app está saindo): o fechamento volta para a linha solta e acontece igual.
+TEST(Device, AparelhoPerdidoFechaMesmoSemALinhaDona) {
+  FakeRegistration reg;
+  playvs::registerDeviceThreadPoster(&refusePost);
+  TempDir dir;
+  const std::string m = writeSong(dir.path(), "musica-1", {markerStem(1, 20 * 48000)});
+  pv_config cfg = asioConfig();
+  pv_engine* e = nullptr;
+  ASSERT_EQ(pv_engine_create(&cfg, &e), PV_OK);
+  ASSERT_EQ(pv_engine_open_device(e), PV_OK);
+  const char* paths[1] = {m.c_str()};
+  ASSERT_EQ(pv_engine_set_playlist(e, paths, 1, 1), PV_OK);
+  ASSERT_EQ(pv_engine_play(e, PV_NOW), PV_OK);
+  ASSERT_TRUE(waitFor([&] { return stats(e).song_position_sample > 12000; }, 2000ms));
+  gFreeze = true;
+  ASSERT_TRUE(waitFor([&] { return gCloses.load() == 1; }, 3000ms));
+  {
+    std::lock_guard<std::mutex> lock(gCloseMu);
+    EXPECT_NE(gCloseThread, std::this_thread::get_id());
+  }
   EXPECT_EQ(pv_engine_close_device(e), PV_OK);
   pv_engine_destroy(e);
 }
