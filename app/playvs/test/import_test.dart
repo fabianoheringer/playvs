@@ -95,10 +95,23 @@ void main() {
     expect(again.song, isNotNull);
     expect(e.convertJobs, isEmpty);
 
-    // Original mais novo que o convertido: converte de novo só ele.
-    File(p.join(folder, 'baixo.wav')).setLastModifiedSync(DateTime.now().add(const Duration(minutes: 1)));
+    // Original trocado por outro com data mais antiga (cópia que guarda a data): converte de novo só ele.
+    e.convertJobs.clear();
+    File(p.join(folder, 'baixo.wav'))
+      ..writeAsStringSync('outro baixo, maior')
+      ..setLastModifiedSync(DateTime(2020));
     await importFolder(e, folder);
     expect(e.convertJobs, [(p.join(folder, 'baixo.wav'), p.join(folder, kConvertedDir, 'baixo.wav'))]);
+  });
+
+  test('reconversão que falha não deixa o convertido velho entrar', () async {
+    expect((await importFolder(e, folder)).song!.stems.length, 3);
+    File(p.join(folder, 'teclas.wav')).writeAsStringSync('teclas novas');
+    e.badConvert.add(p.join(folder, 'teclas.wav'));
+    final r = await importFolder(e, folder);
+    expect(File(p.join(folder, kConvertedDir, 'teclas.wav')).existsSync(), isTrue); // velho continua no disco
+    expect([for (final s in r.song!.stems) s.id], ['baixo', 'click']);
+    expect(r.problems, contains(startsWith('conversão para 48 kHz: ')));
   });
 
   test('falha na conversão de um arquivo vira problema e os outros entram', () async {

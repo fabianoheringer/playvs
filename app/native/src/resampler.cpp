@@ -40,7 +40,7 @@ void putLe(std::ofstream& f, uint32_t v, int bytes) {
   for (int i = 0; i < bytes; ++i) f.put(static_cast<char>((v >> (8 * i)) & 0xFF));
 }
 
-// Cabeçalho de WAV float 32 bits; os tamanhos são corrigidos no fim.
+// Cabeçalho de WAV float 32 bits, com os tamanhos já conhecidos (até 4 GiB, conferido antes).
 void writeHeader(std::ofstream& f, uint32_t channels, uint64_t frames) {
   const uint64_t dataBytes = frames * channels * 4;
   f.write("RIFF", 4);
@@ -141,9 +141,12 @@ pv_result convertFile(const std::string& srcUtf8, const std::string& dstUtf8, st
   std::filesystem::path tmp = dst;
   tmp += ".tmp";
   std::error_code ec;
-  if (dst.has_parent_path()) std::filesystem::create_directories(dst.parent_path(), ec);
   const uint32_t ch = info.channels;
   const int64_t outFrames = rs.outputFrames(info.frames);
+  if (static_cast<uint64_t>(outFrames) * ch * 4 > 0xFFFFFFFFull - 36)
+    return fail(PV_ERR_FORMAT, srcUtf8 + ": longo demais para um WAV de 4 GiB depois da conversão");
+  if (cancel != nullptr && cancel->load()) return fail(PV_ERR_IO, "conversão cancelada");
+  if (dst.has_parent_path()) std::filesystem::create_directories(dst.parent_path(), ec);
   {
     std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
     if (!f) return fail(PV_ERR_IO, dstUtf8 + ": não consegui criar o arquivo (pasta sem permissão?)");

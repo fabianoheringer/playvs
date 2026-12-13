@@ -750,25 +750,43 @@ char* pvb_convert_start(const char* jobs) {
   const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
   const int workers = static_cast<int>(std::min<std::size_t>({4u, hw, shared->size()}));
   alive->store(workers);
-  for (int w = 0; w < workers; ++w) {
-    s.convThreads.emplace_back([shared, next, alive] {
-      State& st2 = st();
-      for (;;) {
-        const std::size_t i = next->fetch_add(1);
-        if (i >= shared->size()) break;
-        std::string why;
-        const auto& job = (*shared)[i];
-        if (playvs::convert::convertFile(job.first, job.second, &why, &st2.convCancel) != PV_OK) {
-          std::lock_guard<std::mutex> l(st2.convMu);
-          st2.convErrors.push_back(why);
-        }
-        st2.convFinished.fetch_add(1);
+  auto work = [shared, next, alive] {
+    State& st2 = st();
+    for (;;) {
+      if (st2.convCancel.load()) break;
+      const std::size_t i = next->fetch_add(1);
+      if (i >= shared->size()) break;
+      std::string why;
+      const auto& job = (*shared)[i];
+      pv_result r = PV_ERR_IO;
+      try {
+        r = playvs::convert::convertFile(job.first, job.second, &why, &st2.convCancel);
+      } catch (const std::exception& e) {
+        why = job.first + ": " + e.what();
+      } catch (...) {
+        why = job.first + ": erro inesperado na conversão";
       }
-      if (alive->fetch_sub(1) == 1) {
+      if (r != PV_OK) {
         std::lock_guard<std::mutex> l(st2.convMu);
-        st2.convRunning = false;
+        st2.convErrors.push_back(why);
       }
-    });
+      st2.convFinished.fetch_add(1);
+    }
+    if (alive->fetch_sub(1) == 1) {
+      std::lock_guard<std::mutex> l(st2.convMu);
+      st2.convRunning = false;
+    }
+  };
+  int started = 0;
+  try {
+    for (; started < workers; ++started) s.convThreads.emplace_back(work);
+  } catch (...) {
+    // Linhas que não nasceram: tira da conta para o "running" voltar a false.
+    if (started == 0) {
+      s.convRunning = false;
+      return dup(errJson(PV_ERR_IO, "não consegui criar a linha da conversão"));
+    }
+    alive->fetch_sub(workers - started);
   }
   return dup(okJson(",\"workers\":" + std::to_string(workers)));
 }

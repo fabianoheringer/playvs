@@ -45,7 +45,7 @@ Map<String, String> _rolesFromPocManifest(String folder) {
   try {
     final j = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
     return {
-      for (final s in j['stems'] as List) (s as Map<String, dynamic>)['file'] as String: (s['role'] ?? '') as String
+      for (final s in j['stems'] as List) (s as Map<String, dynamic>)['file'] as String: (s['role'] ?? '') as String,
     };
   } catch (_) {
     return const {};
@@ -60,7 +60,7 @@ void writeManifest(Song song) {
     'title': song.title,
     'sampleRate': 48000,
     'stems': [
-      for (final s in song.stems) {'id': s.id, 'file': s.file, 'role': s.role, 'gainDb': gains[s.id] ?? 0}
+      for (final s in song.stems) {'id': s.id, 'file': s.file, 'role': s.role, 'gainDb': gains[s.id] ?? 0},
     ],
   };
   final f = File(song.manifestPath);
@@ -112,7 +112,9 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
       stemId = '${p.basenameWithoutExtension(file)}-${k++}';
     }
     final role = pocRoles[f['origin'] ?? file] ?? roleForFile(file);
-    stems.add(StemInfo(id: stemId, file: file, role: role, bus: busForRole(role), channels: (f['channels'] as num).toInt()));
+    stems.add(
+      StemInfo(id: stemId, file: file, role: role, bus: busForRole(role), channels: (f['channels'] as num).toInt()),
+    );
     frames = frames > (f['frames'] as num).toInt() ? frames : (f['frames'] as num).toInt();
   }
   final chart = File(p.join(folder, kChartName));
@@ -135,8 +137,31 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
   return ImportResult(song, problems);
 }
 
+/// Marca ao lado do convertido: tamanho, data e formato do original de onde ele veio.
+File _originFile(String folder, String name) => File(p.join(folder, kConvertedDir, '$name.origem.json'));
+
+Map<String, Object> _originOf(File src, Map<String, dynamic> f) => {
+  'size': src.lengthSync(),
+  'modifiedUs': src.lastModifiedSync().microsecondsSinceEpoch,
+  'sampleRate': (f['sampleRate'] as num).toInt(),
+  'channels': (f['channels'] as num).toInt(),
+  'frames': (f['frames'] as num).toInt(),
+};
+
+/// O convertido existe e veio deste mesmo original (data mais antiga não engana: confere tudo).
+bool _isFresh(String folder, String name, Map<String, Object> origin) {
+  try {
+    if (!File(p.join(folder, kConvertedDir, name)).existsSync()) return false;
+    final saved = jsonDecode(_originFile(folder, name).readAsStringSync()) as Map<String, dynamic>;
+    return origin.entries.every((e) => saved[e.key] == e.value);
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Converte para 48 kHz o que ainda não foi convertido (ou mudou desde a última vez) e devolve as
-/// entradas como se fossem WAVs bons, com file = `playvs-48k/nome.wav`.
+/// entradas como se fossem WAVs bons, com file = `playvs-48k/nome.wav`. Só entra o convertido que
+/// tem a marca do original atual: uma reconversão que falha não deixa o áudio velho passar.
 Future<List<Map<String, dynamic>>> _convert(
   Engine engine,
   String folder,
@@ -145,32 +170,63 @@ Future<List<Map<String, dynamic>>> _convert(
   ImportProgress? onProgress,
 ) async {
   final jobs = <(String, String)>[];
+  final pending = <String, Map<String, Object>>{};
   for (final f in files) {
-    final src = File(p.join(folder, f['file'] as String));
-    final dst = File(p.join(folder, kConvertedDir, f['file'] as String));
-    final fresh = dst.existsSync() && !dst.lastModifiedSync().isBefore(src.lastModifiedSync());
-    if (!fresh) jobs.add((src.path, dst.path));
+    final name = f['file'] as String;
+    final src = File(p.join(folder, name));
+    final dst = File(p.join(folder, kConvertedDir, name));
+    if (src.path.contains(RegExp(r'[\t\n\r]'))) {
+      problems.add('$name: caminho com tab ou quebra de linha, não dá para converter');
+      continue;
+    }
+    final origin = _originOf(src, f);
+    if (_isFresh(folder, name, origin)) continue;
+    try {
+      final mark = _originFile(folder, name);
+      if (mark.existsSync()) mark.deleteSync();
+    } catch (e) {
+      problems.add('$name: não consegui apagar a marca antiga da conversão: $e');
+      continue;
+    }
+    jobs.add((src.path, dst.path));
+    pending[name] = origin;
   }
   if (jobs.isNotEmpty) {
+    final before = {
+      for (final name in pending.keys)
+        name: File(p.join(folder, kConvertedDir, name)).existsSync()
+            ? File(p.join(folder, kConvertedDir, name)).lastModifiedSync()
+            : null,
+    };
     onProgress?.call(0, jobs.length);
     final r = await engine.convertStart(jobs);
     if (!r.ok) {
       problems.add('conversão para 48 kHz: ${r.error}');
-      return const [];
-    }
-    var st = engine.convertStatus();
-    while (st.running) {
+    } else {
+      var st = engine.convertStatus();
+      while (st.running) {
+        onProgress?.call(st.finished, st.total);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        st = engine.convertStatus();
+      }
       onProgress?.call(st.finished, st.total);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      st = engine.convertStatus();
+      problems.addAll(st.errors.map((e) => 'conversão para 48 kHz: $e'));
+      // Convertido de agora: o arquivo existe e foi trocado (o rename muda a data).
+      for (final e in pending.entries) {
+        final dst = File(p.join(folder, kConvertedDir, e.key));
+        if (!dst.existsSync() || dst.lastModifiedSync() == before[e.key]) continue;
+        try {
+          _originFile(folder, e.key).writeAsStringSync(jsonEncode(e.value), flush: true);
+        } catch (err) {
+          problems.add('${e.key}: não consegui gravar a marca da conversão: $err');
+        }
+      }
     }
-    onProgress?.call(st.finished, st.total);
-    problems.addAll(st.errors.map((e) => 'conversão para 48 kHz: $e'));
   }
   final out = <Map<String, dynamic>>[];
   for (final f in files) {
     final name = f['file'] as String;
-    if (!File(p.join(folder, kConvertedDir, name)).existsSync()) continue;
+    if (!_isFresh(folder, name, _originOf(File(p.join(folder, name)), f))) continue;
     final rate = (f['sampleRate'] as num).toInt();
     final frames = ((f['frames'] as num).toInt() * 48000 / rate).round();
     out.add({...f, 'file': '$kConvertedDir/$name', 'ok': true, 'sampleRate': 48000, 'frames': frames, 'origin': name});
