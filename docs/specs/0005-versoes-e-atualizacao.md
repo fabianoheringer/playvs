@@ -102,6 +102,8 @@ mão"). Campo desconhecido é ignorado.
 | R12 | Pasta do app sem permissão de escrita (ex.: Arquivos de Programas): o app não baixa e diz "Mova a pasta do playvs para Documentos ou baixe o .zip" com o link | Obrigatório |
 | R13 | Um `version` novo no pubspec chegando ao `main` gera o pacote, o manifesto, a versão no repositório público e a tag `vX.Y.Z`, sem passo manual | Obrigatório |
 | R14 | Setlists, músicas, mix e ajustes (`%APPDATA%\playvs`) não mudam na atualização | Obrigatório |
+| R15 | Cada passo da procura, do download e da instalação, e cada motivo de não seguir, vai para `atualizacoes\atualizacao.log` com data e hora; todo motivo de não seguir também aparece na janela | Obrigatório |
+| R16 | Aberto de pasta temporária (de dentro do .zip: `%TEMP%`, `Rar$…`, `7zO…`), o app avisa na faixa de estado para extrair numa pasta e não baixa a atualização | Obrigatório |
 
 ## Design
 
@@ -157,12 +159,16 @@ mão"). Campo desconhecido é ignorado.
 | .zip sem `playvs.exe` ou `playvs_bridge.dll` | Erro "Pacote incompleto", nada muda |
 | Música começa durante o download | Download cancelado, aviso cinza na faixa de estado; nada de diálogo |
 | Pasta do app sem escrita | R12, sem baixar |
+| App aberto de dentro do .zip | R16: aviso na faixa ao abrir; a janela explica e mostra o link |
 | PowerShell bloqueado por política | O app não fecha; erro "Não consegui iniciar a instalação" com o link do .zip |
 | Versão nova não abre | O script volta a anterior (R9) e o `instalar.log` diz o motivo |
 | Disco cheio na cópia | O script restaura `anterior\` e abre a anterior |
 | Notebook desligado no meio da troca | Na próxima abertura, a versão que estiver na pasta abre; `anterior\` continua lá para cópia à mão (raro: a troca leva segundos) |
 
 ## Critérios de aceite
+
+Adicionados em 13/12/2026, depois do primeiro teste real (o app aberto de dentro do .zip pelo
+WinRAR não baixou nada e não disse por quê): R15 e R16, com A10 e A11.
 
 - A1 (R1, R2): teste de widget: a barra mostra `v0.1.0`; clicar abre a janela com as notas
   embutidas da 0.1.0; com versão nova no manifesto falso, a janela mostra as notas novas, o
@@ -183,6 +189,11 @@ mão"). Campo desconhecido é ignorado.
 - A8 (R13): teste do script do manifesto (tag errada recusada, notas extraídas, SHA-256 e tamanho
   certos) e a primeira versão `0.1.0` publicada no `playvs-releases` com os dois arquivos.
 - A9: testes: `version.dart` = pubspec, e as notas têm a entrada da versão do pubspec.
+- A10 (R15): teste: procurar, baixar e instalar deixam uma linha por passo no log; baixar com a
+  música tocando deixa o motivo no log e na janela; o arquivo de log tem data e hora e gira acima
+  de 1 MB.
+- A11 (R16): teste: pastas `Rar$…`, `7zO…` e dentro do `%TEMP%` são reconhecidas (e
+  `Documentos\playvs` não); nelas o app avisa na faixa e não baixa.
 
 ## Plano de teste
 

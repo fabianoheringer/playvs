@@ -14,6 +14,9 @@ import 'manifest.dart';
 import 'release_notes.dart';
 import 'semver.dart';
 
+const String kTempFolderMessage = 'O playvs está aberto de dentro do .zip (pasta temporária). '
+    'Feche, extraia o .zip numa pasta (ex.: Documentos\\playvs) e abra o playvs.exe de lá.';
+
 enum UpdateState { idle, checking, upToDate, available, downloading, ready, installing, error }
 
 /// O que depende do sistema: pastas, permissão de escrita, abrir o instalador e sair.
@@ -40,6 +43,13 @@ abstract class UpdatePlatform {
 
   /// Fecha a interface de áudio e sai do app.
   Future<void> exitApp();
+
+  /// O app está rodando de uma pasta temporária (aberto de dentro do .zip pelo WinRAR, 7-Zip ou
+  /// Explorer): atualizar ali não adianta, a pasta some (spec 0005, R16).
+  bool get runningFromTemp;
+
+  /// Uma linha no `atualizacao.log` da pasta de trabalho (spec 0005, R15). Nunca falha.
+  void log(String line);
 }
 
 class UpdateController extends ChangeNotifier {
@@ -105,6 +115,11 @@ class UpdateController extends ChangeNotifier {
 
   /// Liga a procura automática: [firstDelay] depois de abrir e a cada [period] (R3).
   void start() {
+    _log('app $current aberto em ${platform.appDir}; procura automática ${enabled ? 'ligada' : 'desligada'}');
+    if (platform.runningFromTemp) {
+      _log('rodando de pasta temporária: atualização desligada');
+      show.showAlert(StatusAlert(AlertLevel.warning, kTempFolderMessage));
+    }
     _first?.cancel();
     _periodic?.cancel();
     _first = Timer(firstDelay, _auto);
@@ -120,6 +135,12 @@ class UpdateController extends ChangeNotifier {
     show.data.checkForUpdates = on;
     show.save();
     _notify();
+  }
+
+  void _log(String line) {
+    try {
+      platform.log(line);
+    } catch (_) {}
   }
 
   void _notify() {
@@ -142,7 +163,11 @@ class UpdateController extends ChangeNotifier {
 
   /// Procura a versão nova. Tocando, não faz nada (R5).
   Future<void> check() async {
-    if (show.isPlaying || busy) return;
+    if (show.isPlaying || busy) {
+      _log('procura ignorada: ${show.isPlaying ? 'música tocando' : 'ocupado (${state.name})'}');
+      return;
+    }
+    _log('procurando em $manifestUrl');
     final token = _token = CancelToken();
     state = UpdateState.checking;
     message = null;
@@ -152,13 +177,17 @@ class UpdateController extends ChangeNotifier {
       manifest = m;
       lastChecked = DateTime.now();
       state = m.version > current ? UpdateState.available : UpdateState.upToDate;
+      _log('manifesto: versão ${m.version}, ${m.size} bytes, ${m.url}');
     } on UpdateCancelled {
+      _log('procura cancelada');
       state = hasUpdate ? UpdateState.available : UpdateState.idle;
     } on UpdateError catch (e) {
+      _log('erro na procura: ${e.message}');
       lastChecked = DateTime.now();
       state = hasUpdate ? UpdateState.available : UpdateState.error;
       message = 'Não consegui procurar: ${e.message}';
-    } catch (e) {
+    } catch (e, st) {
+      _log('erro inesperado na procura: $e\n$st');
       state = hasUpdate ? UpdateState.available : UpdateState.error;
       message = 'Não consegui procurar: $e';
     } finally {
@@ -170,22 +199,35 @@ class UpdateController extends ChangeNotifier {
   /// Baixa, confere e extrai a versão nova; no fim fica pronta para instalar.
   Future<void> download() async {
     final m = manifest;
-    if (m == null || !hasUpdate || show.isPlaying || busy) return;
-    message = null;
-    appDirReadOnly = false;
-    if (!platform.supported) {
-      state = UpdateState.error;
-      message = 'A atualização automática só funciona no Windows: baixe o .zip na página das versões';
-      appDirReadOnly = true;
+    if (m == null || !hasUpdate || busy) {
+      _log('download ignorado: ${m == null ? 'sem manifesto' : !hasUpdate ? 'sem versão nova' : 'ocupado (${state.name})'}');
+      return;
+    }
+    if (show.isPlaying) {
+      _log('download recusado: música tocando');
+      message = 'Pare a música para atualizar.';
       _notify();
       return;
     }
-    if (!platform.canWriteAppDir()) {
-      state = UpdateState.error;
-      appDirReadOnly = true;
-      message = 'A pasta do playvs não aceita escrita (${platform.appDir}). '
-          'Mova a pasta do playvs para Documentos ou baixe o .zip';
-      _notify();
+    message = null;
+    appDirReadOnly = false;
+    _log('download da ${m.version} pedido; pasta do app ${platform.appDir}');
+    final String? refusal;
+    try {
+      refusal = !platform.supported
+          ? 'A atualização automática só funciona no Windows: baixe o .zip na página das versões'
+          : platform.runningFromTemp
+              ? kTempFolderMessage
+              : !platform.canWriteAppDir()
+                  ? 'A pasta do playvs não aceita escrita (${platform.appDir}). '
+                      'Mova a pasta do playvs para Documentos ou baixe o .zip'
+                  : null;
+    } catch (e) {
+      _fail('Não consegui conferir a pasta do app: $e', link: true);
+      return;
+    }
+    if (refusal != null) {
+      _fail(refusal, link: true);
       return;
     }
     final token = _token = CancelToken();
@@ -195,34 +237,57 @@ class UpdateController extends ChangeNotifier {
     _notify();
     try {
       final work = Directory(platform.workDir);
+      _log('baixando ${m.url} para ${work.path}');
       final zip = await http.download(m, work, token: token, onProgress: (r, t) {
         received = r;
         total = t;
         _notify();
       });
       token.throwIfCancelled();
+      _log('baixado e conferido: ${zip.path}; extraindo');
       _prepared = await extractPackage(zip, Directory(p.join(work.path, '${m.version}')));
       token.throwIfCancelled();
+      _log('pronto para instalar: ${_prepared!.path}');
       state = UpdateState.ready;
     } on UpdateCancelled {
+      _log('download cancelado: a música começou');
       state = UpdateState.available;
       message = 'Download pausado porque a música começou. Clique em Atualizar para continuar.';
     } on UpdateError catch (e) {
+      _log('erro no download: ${e.message}');
       state = UpdateState.error;
       message = e.message;
-    } catch (e) {
+    } catch (e, st) {
+      _log('erro inesperado no download: $e\n$st');
       state = UpdateState.error;
-      message = '$e';
+      message = 'Erro inesperado: $e';
     } finally {
       if (identical(_token, token)) _token = null;
       _notify();
     }
   }
 
+  void _fail(String text, {bool link = false}) {
+    _log('recusado: $text');
+    state = UpdateState.error;
+    message = text;
+    appDirReadOnly = link;
+    _notify();
+  }
+
   /// Abre o instalador e fecha o app (R8). Tocando, não faz nada.
   Future<void> install() async {
     final dir = _prepared;
-    if (state != UpdateState.ready || dir == null || show.isPlaying) return;
+    if (state != UpdateState.ready || dir == null) {
+      _log('instalação ignorada: ${state.name}');
+      return;
+    }
+    if (show.isPlaying) {
+      _log('instalação recusada: música tocando');
+      message = 'Pare a música para instalar.';
+      _notify();
+      return;
+    }
     state = UpdateState.installing;
     message = null;
     _notify();
@@ -233,14 +298,18 @@ class UpdateController extends ChangeNotifier {
       var text = await platform.installerScript();
       if (text.startsWith('\uFEFF')) text = text.substring(1);
       script.writeAsStringSync('\uFEFF$text', flush: true);
-      await platform.launchInstaller(script.path, [
+      final args = [
         '-AppPid', '${platform.pid}',
         '-NewDir', dir.path,
         '-AppDir', platform.appDir,
         '-BackupDir', p.join(work, 'anterior'),
         '-LogFile', p.join(work, 'instalar.log'),
-      ]);
+      ];
+      _log('abrindo o instalador ${script.path} ${args.join(' ')}');
+      await platform.launchInstaller(script.path, args);
+      _log('instalador aberto; fechando o app');
     } catch (e) {
+      _log('não consegui abrir o instalador: $e');
       state = UpdateState.error;
       message = 'Não consegui iniciar a instalação ($e). Baixe o .zip na página das versões';
       appDirReadOnly = true;

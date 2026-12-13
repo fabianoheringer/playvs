@@ -29,6 +29,13 @@ class FakePlatform implements UpdatePlatform {
   List<String>? launchedArgs;
   bool exited = false;
   Object? launchError;
+  bool fromTemp = false;
+  final List<String> logLines = [];
+
+  @override
+  bool get runningFromTemp => fromTemp;
+  @override
+  void log(String line) => logLines.add(line);
 
   @override
   bool canWriteAppDir() => writable;

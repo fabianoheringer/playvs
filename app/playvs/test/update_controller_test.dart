@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/update/fetch.dart';
 import 'package:playvs/update/manifest.dart';
+import 'package:playvs/update/platform_io.dart';
 import 'package:playvs/update/release_notes.dart';
 import 'package:playvs/update/semver.dart';
 import 'package:playvs/update/update_controller.dart';
@@ -219,5 +220,66 @@ void main() {
     expect(u.takeWhatsNew(), isEmpty);
     expect(r.c.data.lastSeenVersion, '0.1.0');
     u.dispose();
+  });
+
+  test('R16: aberto de dentro do .zip, avisa na faixa e não baixa', () async {
+    plat.fromTemp = true;
+    final u = make();
+    u.start();
+    expect(r.c.alert!.text, contains('de dentro do .zip'));
+    await u.check();
+    await u.download();
+    expect(u.state, UpdateState.error);
+    expect(u.message, contains('extraia o .zip'));
+    expect(u.appDirReadOnly, isTrue, reason: 'mostra o link para baixar');
+    expect(Directory(plat.workDir).existsSync(), isFalse);
+    u.dispose();
+  });
+
+  test('R15: cada passo vai para o log, inclusive o motivo de não baixar', () async {
+    final u = make();
+    await u.check();
+    await u.download();
+    await u.install();
+    final log = plat.logLines.join('\n');
+    expect(log, contains('manifesto: versão 0.2.0'));
+    expect(log, contains('download da 0.2.0 pedido'));
+    expect(log, contains('pronto para instalar'));
+    expect(log, contains('abrindo o instalador'));
+    u.dispose();
+
+    plat.logLines.clear();
+    await startPlaying();
+    final u2 = make();
+    u2.manifest = manifestFor(goodZip());
+    u2.state = UpdateState.available;
+    await u2.download();
+    expect(plat.logLines.single, contains('música tocando'));
+    expect(u2.message, 'Pare a música para atualizar.', reason: 'o motivo aparece na janela');
+    u2.dispose();
+  });
+
+  test('R16: pastas temporárias reconhecidas', () {
+    const temp = r'C:\Users\Fabiano\AppData\Local\Temp';
+    expect(isTempFolder(r'C:\Users\Fabiano\AppData\Local\Temp\Rar$DRa21348.17064.rartemp', temp: temp), isTrue);
+    expect(isTempFolder(r'D:\x\Rar$EXa1.2\playvs', temp: temp), isTrue);
+    expect(isTempFolder(r'C:\Users\Fabiano\AppData\Local\Temp\7zO1234\playvs', temp: temp), isTrue);
+    expect(isTempFolder(r'c:\users\fabiano\appdata\local\temp\Temp1_playvs.zip\playvs', temp: temp), isTrue);
+    expect(isTempFolder(r'C:\Users\Fabiano\Documents\playvs', temp: temp), isFalse);
+    expect(isTempFolder(r'C:\Users\Fabiano\Desktop\playvs', temp: temp), isFalse);
+    expect(isTempFolder(r'C:\Users\Fabiano\AppData\Local\Temporario\playvs', temp: temp), isFalse);
+  });
+
+  test('R15: log em arquivo com data e hora, girando acima de 1 MB', () {
+    final f = File(p.join(r.dir.path, 'logs', 'atualizacao.log'));
+    appendLogLine(f, 'primeira');
+    appendLogLine(f, 'segunda');
+    final lines = f.readAsLinesSync();
+    expect(lines, hasLength(2));
+    expect(lines[0], matches(RegExp(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d primeira$')));
+    f.writeAsStringSync('x' * ((1 << 20) + 1));
+    appendLogLine(f, 'nova');
+    expect(File('${f.path}.1').existsSync(), isTrue);
+    expect(f.readAsLinesSync().single, endsWith('nova'));
   });
 }
