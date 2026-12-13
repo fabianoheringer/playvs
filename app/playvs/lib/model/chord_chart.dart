@@ -277,9 +277,10 @@ class ChordChart {
     'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ç': 'c', 'ñ': 'n',
   };
 
-  /// Nome para comparar seções: sem diferença de maiúsculas, acentos e espaços ("refrao" = "Refrão").
+  /// Nome para comparar seções: sem diferença de maiúsculas, acentos, espaços e hífen ("refrao" =
+  /// "Refrão", "Pre refrao" = "Pré-Refrão"; spec 0009, R3).
   static String sameNameKey(String name) {
-    final lower = name.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+    final lower = name.toLowerCase().replaceAll(RegExp('[-\u2010-\u2015]'), ' ').trim().replaceAll(RegExp(r'\s+'), ' ');
     return lower.split('').map((ch) => _plain[ch] ?? ch).join();
   }
 

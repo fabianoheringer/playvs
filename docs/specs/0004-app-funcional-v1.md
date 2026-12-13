@@ -55,8 +55,9 @@ As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de
 - **Montagem da música:** carregar e salvar o arquivo de cifra, ver as seções e a grade de
   compassos, trocar o acorde de um compasso, editar a letra da seção, BPM, compasso e início.
   Player em cima (R20, R23): linha do tempo com a forma de onda, a grade de compassos, as seções e
-  zoom; clicar nela leva a música ao ponto e abre na Estrutura a seção e o compasso clicados
-  (R28); controle de reprodução com voltar 1 compasso, tocar, pausar e avançar 1 compasso (R29),
+  zoom; clicar nela leva a música ao ponto e abre na Estrutura a seção e o compasso clicados, e
+  clicar numa seção da Estrutura leva o cursor ao começo dela (R28); tocando, a Estrutura
+  acompanha a seção e o compasso que se ouve (R32); controle de reprodução com voltar 1 compasso, tocar, pausar e avançar 1 compasso (R29),
   posição em milissegundos (o compasso atual fica destacado na linha), "1º compasso aqui" e "Marcar seção aqui" com o nome escolhido entre Intro,
   Verso, Pré-refrão, Refrão, Ponte, Solo, Instrumental e Final (R21); "Tocar desta seção" na
   seção aberta. Nova linha vazia ou repetindo os acordes da anterior, e "mais um compasso com os
@@ -136,10 +137,11 @@ inicio: 2.5
 | R25 | Palco: as seções viram uma linha do tempo que anda com a música (estilo Playback): o agora fica parado a 20% da largura, a janela mostra 16 compassos à frente, cada seção é um bloco com o nome e o número de compassos, a grade marca cada compasso (com o número a cada 4) e a seção atual fica destacada; uma faixa fina em cima mostra a música inteira com o cursor | Obrigatório |
 | R26 | Montagem: o rascunho (renomear, acordes, letra, seções) continua igual depois de trocar de tela ou de música e voltar, até "Salvar" ou "Descartar"; sair da Montagem com alterações não salvas mostra um aviso com "Salvar", "Sair sem salvar" (o rascunho fica guardado) e "Continuar editando"; renomear uma seção que repete outra, ou que é repetida, não perde os acordes de nenhuma delas (pedido do Fabiano em 13/12/2026) | Obrigatório |
 | R27 | Montagem: cada linha de compassos tem um botão que a tira, com a letra dela, enquanto a seção tiver mais de uma linha | Obrigatório |
-| R28 | Montagem: clicar na linha do tempo, ou voltar e avançar 1 compasso, seleciona na Estrutura a seção daquele compasso e destaca o compasso na grade | Obrigatório |
+| R28 | Montagem: clicar na linha do tempo, ou voltar e avançar 1 compasso, seleciona na Estrutura a seção daquele compasso e destaca o compasso na grade; ao contrário, clicar numa seção da Estrutura leva o cursor da linha do tempo ao 1º compasso dela (tocando, continua tocando dali) e destaca esse compasso (pedido do Fabiano em 13/12/2026) | Obrigatório |
+| R32 | Montagem: tocando, a Estrutura acompanha a música: ao passar para outra seção, ela fica selecionada e o compasso que se ouve fica destacado na grade, rolando só quando ele sai da vista. Não acompanha enquanto a pessoa digita num campo da área de compassos (letra, acorde ou nome), para não trocar a seção que ela edita; no painel de letras (spec 0009, R10) acompanha mesmo digitando (pedido do Fabiano em 13/12/2026) | Obrigatório |
 | R29 | Montagem: o controle de reprodução tem, nesta ordem, voltar 1 compasso, tocar, pausar e avançar 1 compasso; os botões "-1 compasso" e "+1 compasso" saem | Obrigatório |
 | R30 | Montagem: "Abrir" e "Colar" viram um botão "Gerar cifras" com o menu "Do arquivo", "Colar do site" e "Gerar com IA" (acordes pelo áudio, spec 0008); a opção indisponível fica desligada com o motivo | Obrigatório |
-| R31 | Montagem: seções de mesmo nome (sem diferença de maiúsculas, acentos e espaços) recebem os acordes umas das outras: trocar um compasso numa seção preenche o mesmo compasso nas outras de mesmo nome onde ele está vazio; trocar na primeira seção do nome (o modelo) muda também onde ele ainda está igual ao de antes; trocar numa das outras é edição separada e não mexe nas demais. Uma seção marcada com nome que já tem acordes nasce com eles. "Copiar para as outras" copia a seção inteira (só acordes) para as de mesmo nome | Obrigatório |
+| R31 | Montagem: seções de mesmo nome (sem diferença de maiúsculas, acentos, espaços e hífen; spec 0009, R3) recebem os acordes umas das outras: trocar um compasso numa seção preenche o mesmo compasso nas outras de mesmo nome onde ele está vazio; trocar na primeira seção do nome (o modelo) muda também onde ele ainda está igual ao de antes; trocar numa das outras é edição separada e não mexe nas demais. Uma seção marcada com nome que já tem acordes nasce com eles. "Copiar para as outras" copia a seção inteira (só acordes) para as de mesmo nome | Obrigatório |
 | R33 | MP3 (camada III, mono ou estéreo, de 22,05 a 48 kHz, taxa de bits constante ou variável) na pasta da música é importado como os WAVs: vira um WAV de 48 kHz uma vez, na importação, sem mudar o original, sem corte acima de 0 dBFS e, quando tem a marca Info/LAME, alinhado amostra a amostra com os outros stems; extensão `.mp3` sem diferença de maiúsculas; um MP3 com o mesmo nome de um WAV da pasta fica de fora (vale o WAV) (pedido do Fabiano em 13/12/2026: "muitos stems são assim") | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
@@ -350,6 +352,12 @@ inicio: 2.5
   editar o 2º Refrão para Am e depois trocar o 1º para C deixa o 2º em Am e muda o 3º; "refrao"
   casa com "Refrão"; marcar "Refrão" pelo player nasce com os acordes; "Copiar para as outras"
   sobrescreve os acordes e mantém a letra.
+- A29 (R28): teste de widget: com o aparelho aberto e parado, clicar no Verso na Estrutura leva
+  a posição ao 1º compasso dele (18 s na cifra de teste) e destaca esse compasso; tocando, clicar
+  no Refrão leva a 50 s e a música continua tocando.
+- A30 (R32): teste de widget: tocando do começo, ao passar de 18 s a Estrutura seleciona o Verso e
+  destaca o compasso ouvido; em 23 s destaca o 2º compasso do Verso; com o campo de letra em foco
+  a seleção não muda ao passar para o Refrão, e volta a acompanhar quando o foco sai.
 - A31 (R33): testes C++ da ponte com MP3 sintéticos do LAME (gerados por
   `app/native/tests/mp3/gerar_mp3.py`, embutidos num `.h`): um MP3 de 22050 quadros a 44,1 kHz
   estéreo lê 22050 quadros (sem atraso nem enchimento) e um de 12000 a 48 kHz mono lê 12000; o de
