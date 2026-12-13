@@ -3,6 +3,7 @@
 // tocando).
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../controller/show_controller.dart';
 import '../update/release_notes.dart';
@@ -166,6 +167,13 @@ class _UpdateBox extends StatelessWidget {
         child: Text(u.message!,
             key: const Key('update-message'),
             style: TextStyle(color: u.state == UpdateState.error ? PvColors.warning : PvColors.textDim)),
+      ));
+    }
+    if (u.state == UpdateState.error) {
+      rows.add(Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: SelectableText('Registro: ${p.join(u.platform.workDir, 'atualizacao.log')}',
+            style: const TextStyle(fontSize: 12, color: PvColors.textDim)),
       ));
     }
     if (u.appDirReadOnly) {
