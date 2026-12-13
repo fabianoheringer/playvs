@@ -57,9 +57,17 @@ Future<void> openPaste(WidgetTester tester, String text) async {
 
 String? messageOf(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('arrange-message'))).data;
 
+/// A10: nenhuma conexão sai do app enquanto se cola o texto.
+class _NoNetwork extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => throw StateError('colar o texto não deveria usar a rede');
+}
+
 void main() {
   late ChordPageFetcher original;
   setUp(() {
+    HttpOverrides.global = _NoNetwork();
+    addTearDown(() => HttpOverrides.global = null);
     original = chordPageFetcher;
     // A10: colar o texto não usa a rede; qualquer tentativa falha o teste.
     chordPageFetcher = (url, {policy = ChordLinkPolicy.standard}) async {
@@ -171,6 +179,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('404'), findsOneWidget);
     expect(find.textContaining('copie e cole o texto'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('paste-text')), 'https://www.cifraclub.com.br:abc/x/');
+    await tester.tap(find.byKey(const Key('paste-read')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('paste-error')), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('paste-text')), 'https://www.exemplo.com/x/');
     await tester.tap(find.byKey(const Key('paste-read')));

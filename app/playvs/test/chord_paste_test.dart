@@ -253,6 +253,72 @@ void main() {
     });
   });
 
+  group('defeitos da revisão do código', () {
+    test('tom com sustenido não perde o #, com e sem capo', () {
+      expect(parsePastedChart('Tom: F#\n[Intro]\nF# B\n').toChart(bpm: 60).key, 'F#');
+      final capo = parsePastedChart('Tom: C#m\nCapo 1\n[Intro]\nC#m A\n');
+      expect(capo.key, 'C#m');
+      expect(capo.toChart(bpm: 60).key, 'Dm');
+      final shape = parsePastedChart('Tom: F# (forma dos acordes no tom de E)\nCapo 2\n[Intro]\nE B\n');
+      expect(shape.shapeKey, 'E');
+      expect([for (final b in shape.toChart(bpm: 60).sections.single.bars) b.slots.single.chord], ['F#', 'C#']);
+      expect(parsePastedChart('Tom: Bb\n[Intro]\nBb F\n').key, 'Bb');
+    });
+
+    test('tom em minúscula não vira um tom que o leitor recusa', () {
+      final c = parsePastedChart('Tom: g\n[Intro]\nG D\n').toChart(bpm: 60);
+      expect(ChordChart.parse(c.write()).key, c.key);
+    });
+
+    test('seção de tablatura com o nome de outra não vira repetição', () {
+      final p = parsePastedChart('[Intro] G D Em C\n\n[Tab - Intro]\nE|---0---3---|\n\n[Refrão]\nG  D\nlá lá\n');
+      final c = p.toChart(bpm: 60);
+      expect(c.sections.map((s) => s.name), ['Intro', 'Refrão']);
+      expect(c.totalBars, 6);
+      expect(p.warnings.join(' '), contains('tablatura'));
+    });
+
+    test('repetição só com letra usa os acordes por compasso da primeira vez', () {
+      final p = parsePastedChart('[Verso]\nG D Em C\nlinha um\n\n[Verso]\nlinha nova\n');
+      final c = p.toChart(bpm: 60, chordsPerBar: {0: 2});
+      expect(c.sections[0].bars.length, 2);
+      expect(c.sections[1].bars.length, 2);
+    });
+
+    test('com a forma dos acordes e "já estão no tom que soa", o tom é o da forma', () {
+      final p = parsePastedChart('Tom: A (forma dos acordes no tom de G)\nCapo 2\n[Intro]\nG D\n');
+      final c = p.toChart(bpm: 60, alreadySounding: true);
+      expect(c.key, 'G');
+      expect([for (final b in c.sections.single.bars) b.slots.single.chord], ['G', 'D']);
+    });
+
+    test('repetição no nome da seção', () {
+      for (final h in ['[Refrão 2x]', '[Refrão x2]', '[Refrão (2x)]', 'Refrão (2x):']) {
+        final c = parsePastedChart('$h\nG  D\nlá lá\n').toChart(bpm: 60);
+        expect(c.sections.single.name, 'Refrão', reason: h);
+        expect(c.sections.single.repeat, 2, reason: h);
+      }
+    });
+
+    test('introdução entre parênteses com extensão', () {
+      expect(isChordLine('(A7(9)  D)'), isTrue);
+      expect(isChordLine('( G  D )'), isTrue);
+      final c = parsePastedChart('[Intro]\n(A7(9)  D)\n').toChart(bpm: 60);
+      expect([for (final b in c.sections.single.bars) b.slots.single.chord], ['A7(9)', 'D']);
+    });
+
+    test('ChordPro: {end_of_chorus} fecha o refrão', () {
+      final p = parsePastedChart('{soc}\n[G]Refrão [D]aqui\n{eoc}\n[C]Depois do [G]refrão\n');
+      expect(p.sections.map((s) => s.name), ['Refrão', 'Início']);
+    });
+
+    test('compasso de 1 tempo só tem 1 acorde por compasso', () {
+      expect(chordsPerBarChoices(1), [1]);
+      final c = parsePastedChart('[Intro]\nG D\n').toChart(bpm: 60, beatsPerBar: 1, chordsPerBar: {0: 2});
+      expect(ChordChart.parse(c.write()).totalBars, 2);
+    });
+  });
+
   group('A11: ChordPro (R13)', () {
     test('acordes no meio da letra', () {
       final p = parsePastedChart('{title: Teste}\n{key: G}\n{start_of_chorus}\n[G]Eu vou [D]te amar\n{end_of_chorus}\n');

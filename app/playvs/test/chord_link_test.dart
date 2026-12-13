@@ -65,6 +65,11 @@ void main() {
       expect(page.text, contains('Linha um & dois "de teste"'));
       expect(page.text, contains('Linha três de teste é aqui'));
       final p = parsePastedChart(page.text);
+      // O mesmo que colar o texto que o site mostra.
+      const pasted = 'Tom: G\nCapotraste na 2ª casa\n[Intro] G  D  Em  C\n\n[Primeira Parte]\n\n'
+          'G              D/F#\n  Linha um & dois "de teste"\nEm             C7M(9)\n  Linha três de teste é aqui\n\n'
+          '[Refrão]\nAm7  D4  D\n  Refrão de teste\n';
+      expect(p.toChart(bpm: 60).write(), parsePastedChart(pasted).toChart(bpm: 60).write());
       expect(p.key, 'G');
       expect(p.capo, 2);
       expect(p.sections.map((s) => s.name), ['Intro', 'Verso 1', 'Refrão']);
@@ -108,11 +113,15 @@ void main() {
               res.add(chunk);
             }
           case '/lenta/':
+            await Future<void>.delayed(const Duration(milliseconds: 300));
             res.statusCode = 302;
             res.headers.set('location', '$base/devagar/');
           case '/devagar/':
-            await Future<void>.delayed(const Duration(milliseconds: 900));
+            await Future<void>.delayed(const Duration(milliseconds: 300));
             res.write(_page);
+          case '/torto/':
+            res.statusCode = 302;
+            res.headers.set('location', 'http://[::1');
           case '/sumiu/':
             res.statusCode = 404;
           default:
@@ -145,6 +154,10 @@ void main() {
               policy: const ChordLinkPolicy(
                   hosts: {'localhost'}, requireHttps: false, timeout: Duration(milliseconds: 500))),
           throwsA(isA<ChordLinkError>().having((e) => e.message, 'message', contains('tempo'))));
+    });
+
+    test('redirecionamento malformado diz o motivo', () async {
+      await expectLater(fetchChordPage(Uri.parse('$base/torto/'), policy: policy), throwsA(isA<ChordLinkError>()));
     });
 
     test('erro do site diz o motivo', () async {
