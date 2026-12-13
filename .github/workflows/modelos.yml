@@ -32,11 +32,20 @@ jobs:
           GH_TOKEN: ${{ secrets.PLAYVS_RELEASES_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then echo "::error::falta o segredo PLAYVS_RELEASES_TOKEN"; exit 1; fi
+          cp tools/btc-convert/LICENSE-BTC.txt LICENSE-BTC.txt
           if gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
-            echo "A versão $TAG já existe no $RELEASES_REPO: nada a publicar."
+            # A versão existe: confere se os dois arquivos estão lá (uma publicação pode ter
+            # parado no meio) e manda de novo o que faltar.
+            have=$(gh release view "$TAG" --repo "$RELEASES_REPO" --json assets --jq '.assets[].name')
+            for f in btc-large-v1.bin LICENSE-BTC.txt; do
+              if ! grep -qx "$f" <<<"$have"; then
+                echo "Faltava $f na versão $TAG: enviando."
+                gh release upload "$TAG" "$f" --repo "$RELEASES_REPO" --clobber
+              fi
+            done
+            echo "A versão $TAG está completa no $RELEASES_REPO."
             exit 0
           fi
-          cp tools/btc-convert/LICENSE-BTC.txt LICENSE-BTC.txt
           gh release create "$TAG" btc-large-v1.bin LICENSE-BTC.txt --repo "$RELEASES_REPO" \
             --title "Pesos do BTC para os acordes (v1)" --latest=false \
             --notes "Pesos do BTC (https://github.com/jayg996/BTC-ISMIR19, licença MIT) convertidos para o playvs. SHA-256 92cc037e338bd77b32720768282f694882865f06b44c31cc9d1b047473fcb7d5."

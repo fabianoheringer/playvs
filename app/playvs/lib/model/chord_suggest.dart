@@ -418,7 +418,9 @@ ChordProposal suggestChords(ChordFrames fr, ChordGrid grid, {ChordChart? chart, 
     for (final o in grp) {
       var bars = shared;
       var distinct = false;
-      if (grp.length > 1) {
+      // A primeira vez é a definição da seção: ela nunca "destoa", para as outras continuarem
+      // repetindo pelo nome.
+      if (grp.length > 1 && o != first) {
         final own = decideBars(probs[o]!, bass[o]!, bpb, key: key);
         var same = 0;
         for (var b = 0; b < own.length; b++) {
@@ -542,60 +544,70 @@ ChordChart applyChordProposal(ChordChart? chart, ChordProposal proposal, {bool r
     if (s.entryIndex >= 0) byEntry.putIfAbsent(s.entryIndex, () => []).add(s);
   }
   final done = <String>{}; // definições já preenchidas (pelo nome)
+  final created = <Section>{}; // referências criadas ao separar uma seção que destoa
   final newSections = <Section>[];
   final original = out.sections;
+  // Vazia ou não, decidido antes de preencher: a 1ª entrada preenche a definição das seguintes.
+  final emptyByName = <String, bool>{
+    for (final s in original) out.definitionOf(s).name: _sectionEmpty(out.definitionOf(s)),
+  };
   for (var i = 0; i < original.length; i++) {
     final entry = original[i];
     final props = byEntry[i] ?? const [];
     final def = out.definitionOf(entry);
-    final fill = replaceAll || _sectionEmpty(def);
-    final distinct = props.where((p) => p.distinct).toList();
-    if (distinct.isEmpty) {
-      if (fill && props.isNotEmpty && !done.contains(def.name)) {
-        final bars = _barsOf(props.first, previous: replaceAll ? def.bars : null);
-        if (def.lines.isEmpty) {
-          def.lines = _linesOf(bars);
-        } else {
-          _fillInPlace(def, bars);
-        }
-        done.add(def.name);
+    final fill = replaceAll || (emptyByName[def.name] ?? true);
+    // A R7 (seção que destoa) só vale onde os acordes podem mudar (R10).
+    final distinct = fill ? props.where((p) => p.distinct).toList() : const <ProposedSection>[];
+    void fillDef(ProposedSection p) {
+      if (done.contains(def.name)) return;
+      final bars = _barsOf(p, previous: replaceAll ? def.bars : null);
+      if (def.lines.isEmpty) {
+        def.lines = _linesOf(bars);
+      } else {
+        _fillInPlace(def, bars);
       }
+      done.add(def.name);
+    }
+
+    if (distinct.isEmpty) {
+      if (fill && props.isNotEmpty) fillDef(props.first);
       newSections.add(entry);
       continue;
     }
     // Alguma volta destoa: a seção vira uma por volta, a destoante com compassos próprios (R7).
+    // A volta 0 de uma definição nunca destoa (suggestChords), então a definição fica na lista.
     final passes = entry.repeat;
     for (var r = 0; r < passes; r++) {
       final p = props.firstWhere((x) => x.pass == r, orElse: () => props.first);
       if (p.distinct) {
-        newSections.add(_copySection(def, p.name, _barsOf(p)));
+        final bars = _barsOf(p);
+        final copy = def.lines.isEmpty ? Section(p.name, lines: _linesOf(bars)) : _copySection(def, p.name, bars);
+        newSections.add(copy);
       } else {
-        if (fill && !done.contains(def.name)) {
-          final bars = _barsOf(p, previous: replaceAll ? def.bars : null);
-          if (def.lines.isEmpty) {
-            def.lines = _linesOf(bars);
-          } else {
-            _fillInPlace(def, bars);
-          }
-          done.add(def.name);
+        fillDef(p);
+        if (r == 0 && def == entry) {
+          newSections.add(entry..repeat = 1);
+        } else {
+          final ref = Section(entry.name);
+          created.add(ref);
+          newSections.add(ref);
         }
-        final already = newSections.any((s) => s.name == entry.name && !s.isReference) || def != entry;
-        newSections.add(already ? Section(entry.name) : (r == 0 ? (entry..repeat = 1) : Section(entry.name)));
       }
     }
   }
   for (final s in proposal.sections.where((s) => s.isNew)) {
     newSections.add(Section(s.name, lines: _linesOf(_barsOf(s))));
   }
-  out.sections = _mergeRepeats(newSections);
+  out.sections = _mergeRepeats(newSections, created);
   return out;
 }
 
-/// Referências seguidas da mesma seção viram `[X xN]` de novo.
-List<Section> _mergeRepeats(List<Section> list) {
+/// As referências criadas ao separar uma seção voltam a ser `[X xN]` com a volta anterior; as que
+/// a pessoa escreveu ficam como estavam (R10).
+List<Section> _mergeRepeats(List<Section> list, Set<Section> created) {
   final out = <Section>[];
   for (final s in list) {
-    if (out.isNotEmpty && s.isReference && out.last.name == s.name) {
+    if (out.isNotEmpty && created.contains(s) && out.last.name == s.name) {
       out.last.repeat += s.repeat;
     } else {
       out.add(s);

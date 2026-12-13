@@ -1,5 +1,6 @@
 // Acordes pelo áudio (spec 0008), com stems sintéticas: A1 a A8 e A11. Precisam dos pesos do
-// BTC em PLAYVS_BTC_WEIGHTS (o CI baixa); sem eles, falham.
+// BTC em PLAYVS_BTC_WEIGHTS (o CI converte); sem eles, falham.
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,6 +12,7 @@ import 'package:playvs/model/chord_chart.dart';
 import 'package:playvs/model/chord_compare.dart';
 import 'package:playvs/model/chord_model.dart';
 import 'package:playvs/model/chord_suggest.dart';
+import 'package:playvs/ui/chord_audio_dialog.dart';
 
 import 'support/synth_stems.dart';
 
@@ -151,8 +153,9 @@ bpm: 90
     final text = out.write();
     final again = ChordChart.parse(text);
     expect([for (final x in again.sections) '${x.name}${x.repeat > 1 ? ' x${x.repeat}' : ''}'],
-        ['Verso', 'Refrão x3', 'Refrão (2)']);
-    final r2 = again.sections[2];
+        // O [Refrão] que a pessoa escreveu fica separado; só o que o app criou vira x2 (R10).
+        ['Verso', 'Refrão x2', 'Refrão', 'Refrão (2)']);
+    final r2 = again.sections[3];
     expect(r2.bars.map((b) => b.slots.single.chord), ['Am', 'F', 'C', 'G']);
     expect(r2.lines.first.lyric, 'Letra do refrão');
   });
@@ -177,5 +180,23 @@ bpm: 90
     expect(text, contains('Tempos certos (fundamental e maior/menor): 32 de 32 (100.0%)'));
     expect(text, contains('Resultado: passa'));
     expect(File(p.join(song.folder, 'playvs-acordes-comparacao.txt')).existsSync(), isTrue);
+  });
+
+  test('análise no isolate de verdade, com progresso e cancelamento', () async {
+    final bars = [for (var r = 0; r < 2; r++) ...[for (final c in ['G', 'D', 'Em', 'C']) [ch(c, 4)]]];
+    final song = songWith(synthSong(bars, bpm: 72));
+    final w = Platform.environment['PLAYVS_BTC_WEIGHTS']!;
+    final stages = <String>{};
+    final fr = await ChordAudioDeps().analyze(chordStemsOf(song), w, (s, f) => stages.add(s), Completer<void>());
+    expect(stages, contains('Reconhecendo os acordes'));
+    final pr = suggestChords(fr, ChordGrid(bpm: 72, beatsPerBar: 4, startSeconds: 1.0));
+    expect(barsOf(pr), ['G', 'D', 'Em', 'C', 'G', 'D', 'Em', 'C']);
+    final cancel = Completer<void>();
+    final f = ChordAudioDeps().analyze(chordStemsOf(song), w, (_, _) {}, cancel);
+    cancel.complete();
+    await expectLater(f, throwsA(isA<ChordAnalysisCancelled>()));
+    // Pesos que não existem: erro com o motivo, sem travar.
+    await expectLater(ChordAudioDeps().analyze(chordStemsOf(song), '/nao/existe.bin', (_, _) {}, Completer<void>()),
+        throwsA(isA<ChordAudioError>()));
   });
 }

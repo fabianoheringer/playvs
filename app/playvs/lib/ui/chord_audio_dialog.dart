@@ -45,30 +45,49 @@ class ChordAnalysisCancelled implements Exception {
   String toString() => 'cancelada';
 }
 
+/// Entrada do isolate de análise: no nível de cima do arquivo, para não levar junto o contexto
+/// da tela.
+void chordAnalysisIsolateMain((SendPort, ChordStems, String) args) {
+  final (send, st, w) = args;
+  try {
+    final model = ChordModel.loadFile(w);
+    final fr = analyzeChordAudio(st, model, onProgress: (s, f) => send.send(('p', s, f)));
+    send.send(('ok', fr, null));
+  } on Object catch (e) {
+    send.send(('err', '$e', null));
+  }
+}
+
 Future<ChordFrames> _analyzeInIsolate(
     ChordStems stems, String weights, ChordProgress onProgress, Completer<void> cancel) async {
   final port = ReceivePort();
   final done = Completer<ChordFrames>();
-  final iso = await Isolate.spawn<(SendPort, ChordStems, String)>((args) {
-    final (send, st, w) = args;
-    try {
-      final model = ChordModel.loadFile(w);
-      final fr = analyzeChordAudio(st, model, onProgress: (s, f) => send.send(('p', s, f)));
-      send.send(('ok', fr, null));
-    } on Object catch (e) {
-      send.send(('err', '$e', null));
-    }
-  }, (port.sendPort, stems, weights));
   port.listen((m) {
+    if (m == null) {
+      // O isolate saiu sem resposta (ex.: faltou memória).
+      if (!done.isCompleted) done.completeError(ChordAudioError('a análise parou sem resposta'));
+      return;
+    }
+    if (m is List) {
+      // Erro não tratado no isolate: [mensagem, pilha].
+      if (!done.isCompleted) done.completeError(ChordAudioError('${m.first}'));
+      return;
+    }
     final (kind, a, b) = m as _Msg;
     if (kind == 'p') {
-      onProgress(a as String, b as double);
+      if (!done.isCompleted) onProgress(a as String, b as double);
     } else if (kind == 'ok') {
-      done.complete(a as ChordFrames);
+      if (!done.isCompleted) done.complete(a as ChordFrames);
     } else {
-      done.completeError(ChordAudioError(a as String));
+      if (!done.isCompleted) done.completeError(ChordAudioError(a as String));
     }
   });
+  final iso = await Isolate.spawn<(SendPort, ChordStems, String)>(
+    chordAnalysisIsolateMain,
+    (port.sendPort, stems, weights),
+    onExit: port.sendPort,
+    onError: port.sendPort,
+  );
   unawaited(cancel.future.then((_) {
     iso.kill(priority: Isolate.immediate);
     if (!done.isCompleted) done.completeError(ChordAnalysisCancelled());
@@ -255,6 +274,7 @@ class _ChordAudioDialogState extends State<ChordAudioDialog> {
       });
       return;
     }
+    if (_disposed) return; // fechou durante o download
     final cancel = _cancel = Completer<void>();
     _set(() {
       busy = true;
@@ -372,7 +392,13 @@ class _ChordAudioDialogState extends State<ChordAudioDialog> {
           key: const Key('chords-apply'),
           onPressed: busy || pr == null
               ? null
-              : () => Navigator.pop(context, applyChordProposal(widget.chart, pr, replaceAll: replaceAll)),
+              : () {
+                  try {
+                    Navigator.pop(context, applyChordProposal(widget.chart, pr, replaceAll: replaceAll));
+                  } on ChordChartError catch (e) {
+                    _set(() => error = 'A cifra aberta tem um erro e não recebeu os acordes: $e');
+                  }
+                },
           child: const Text('Aplicar à cifra'),
         ),
       ],

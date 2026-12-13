@@ -34,7 +34,11 @@ bool chordWeightsReady(String path) {
   }
   if (!f.existsSync()) return false;
   if (f.lengthSync() != kChordWeightsBytes || sha256.convert(f.readAsBytesSync()).toString() != kChordWeightsSha256) {
-    f.deleteSync();
+    try {
+      f.deleteSync();
+    } on FileSystemException {
+      // aberto por outro programa: o download seguinte troca pelo .parcial
+    }
     return false;
   }
   return true;

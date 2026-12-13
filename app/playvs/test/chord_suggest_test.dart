@@ -126,4 +126,44 @@ inicio: 0.5
     expect(cmp.rightFlagged, 0);
     expect(cmp.passes, isFalse);
   });
+
+  test('A6/R7: a volta que destoa numa [X x2] e numa referência; a definição fica', () {
+    const t = '''
+bpm: 80
+[Refrão x2]
+| - | - |
+> Letra
+[Verso]
+| G | D |
+[Refrão]
+''';
+    final chart = ChordChart.parse(t);
+    ProposedSection s(String name, int entry, int pass, int bar, List<String> bars, {bool distinct = false}) =>
+        ProposedSection(name: name, entryIndex: entry, pass: pass, startBar: bar, distinct: distinct, bars: [
+          for (final b in bars) ProposedBar([ChordSlot(b)], 0.9),
+        ]);
+    final pr = ChordProposal(grid: grid, sections: [
+      s('Refrão', 0, 0, 0, ['C', 'G']),
+      s('Refrão (2)', 0, 1, 2, ['Am', 'F'], distinct: true),
+      s('Verso', 1, 0, 4, ['G', 'D']),
+      s('Refrão (3)', 2, 0, 6, ['E', 'B'], distinct: true),
+    ]);
+    final out = ChordChart.parse(applyChordProposal(chart, pr).write());
+    expect(out.sections.map((x) => x.name), ['Refrão', 'Refrão (2)', 'Verso', 'Refrão (3)']);
+    expect(out.sections[0].bars.map((b) => b.slots.single.chord), ['C', 'G']);
+    expect(out.sections[1].bars.map((b) => b.slots.single.chord), ['Am', 'F']);
+    expect(out.sections[1].lines.first.lyric, 'Letra');
+    expect(out.sections[2].bars.map((b) => b.slots.single.chord), ['G', 'D'], reason: 'o Verso já tinha acordes');
+    expect(out.sections[3].lines.first.lyric, 'Letra', reason: 'a referência leva a letra que herdava');
+    // Sem "Substituir", uma seção já escrita não é separada (R10).
+    final pr2 = ChordProposal(grid: grid, sections: [
+      s('Refrão', 0, 0, 0, ['C', 'G']),
+      s('Refrão', 0, 1, 2, ['C', 'G']),
+      s('Verso', 1, 0, 4, ['A', 'E']),
+      s('Refrão (2)', 2, 0, 6, ['E', 'B'], distinct: true),
+    ]);
+    final written = ChordChart.parse(t.replaceFirst('| - | - |', '| C | G |'));
+    final out2 = ChordChart.parse(applyChordProposal(written, pr2).write());
+    expect(out2.sections.map((x) => '${x.name}${x.repeat > 1 ? ' x${x.repeat}' : ''}'), ['Refrão x2', 'Verso', 'Refrão']);
+  });
 }

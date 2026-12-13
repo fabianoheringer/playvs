@@ -1,6 +1,6 @@
 // Porte do BTC contra o modelo original em PyTorch (spec 0008, R14/A12) e tempo (A14).
-// Precisa dos pesos: PLAYVS_BTC_WEIGHTS aponta o btc-large-v1.bin (o CI baixa do
-// playvs-releases). Sem ele, o teste falha, não pula.
+// Precisa dos pesos: PLAYVS_BTC_WEIGHTS aponta o btc-large-v1.bin (o CI converte do repositório
+// do BTC com tools/btc-convert/fetch_and_convert.sh, mesmo SHA-256 do app). Sem ele, falha.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
