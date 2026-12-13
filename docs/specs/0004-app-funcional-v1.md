@@ -54,12 +54,16 @@ As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de
 - **Montagem da música:** carregar e salvar o arquivo de cifra, ver as seções e a grade de
   compassos, trocar o acorde de um compasso, editar a letra da seção, BPM, compasso e início.
   Player em cima (R20, R23): linha do tempo com a forma de onda, a grade de compassos, as seções e
-  zoom; clicar nela leva a música ao ponto; tocar e pausar, posição em milissegundos, -1 e +1
-  compasso (o compasso atual fica destacado na linha), "1º compasso aqui" e "Marcar seção aqui" com o nome escolhido entre Intro,
+  zoom; clicar nela leva a música ao ponto e abre na Estrutura a seção e o compasso clicados
+  (R28); controle de reprodução com voltar 1 compasso, tocar, pausar e avançar 1 compasso (R29),
+  posição em milissegundos (o compasso atual fica destacado na linha), "1º compasso aqui" e "Marcar seção aqui" com o nome escolhido entre Intro,
   Verso, Pré-refrão, Refrão, Ponte, Solo, Instrumental e Final (R21); "Tocar desta seção" na
   seção aberta. Nova linha vazia ou repetindo os acordes da anterior, e "mais um compasso com os
-  acordes do anterior" (R22). BPM, tom, compasso e início detectados (R19), com "Usar o
-  detectado" e "Detectar de novo".
+  acordes do anterior" (R22), e tirar uma linha (R27). BPM, tom, compasso e início detectados
+  (R19), com "Usar o detectado" e "Detectar de novo". O botão "Gerar cifras" abre um menu com "Do
+  arquivo", "Colar do site" (spec 0007) e "Gerar com IA" (spec 0008) (R30). O rascunho não se
+  perde ao trocar de tela ou de música (R26), e acordes escritos numa seção passam para as outras
+  de mesmo nome (R31).
 
 ## Arquivo de cifra (formato provisório do app)
 
@@ -129,6 +133,12 @@ inicio: 2.5
 | R23 | Montagem mostra a linha do tempo da música: forma de onda da banda, grade de compassos (e de tempos com zoom) pela cifra ou, sem ela, pelo detectado, seções da cifra, o compasso atual destacado e o cursor do que se ouve; zoom de 2 s até a música toda; a onda é lida dos WAVs uma vez, nunca com a música tocando (pedido do Fabiano em 13/12/2026) | Obrigatório |
 | R24 | Palco (pedido do Fabiano em 13/12/2026: "a cifra está muito grande"): a cifra fica num painel com abas Cifras, Vídeo e Lyrics que expande e recolhe. Expandido, ocupa no máximo 200 px de altura; recolhido, no máximo 56 px, e ainda mostra o acorde atual e o próximo numa linha. Cifras é a faixa da R7; Lyrics mostra a linha da letra atual e a próxima; Vídeo fica reservado (issue #13). Aba e expandido/recolhido persistem | Obrigatório |
 | R25 | Palco: as seções viram uma linha do tempo que anda com a música (estilo Playback): o agora fica parado a 20% da largura, a janela mostra 16 compassos à frente, cada seção é um bloco com o nome e o número de compassos, a grade marca cada compasso (com o número a cada 4) e a seção atual fica destacada; uma faixa fina em cima mostra a música inteira com o cursor | Obrigatório |
+| R26 | Montagem: o rascunho (renomear, acordes, letra, seções) continua igual depois de trocar de tela ou de música e voltar, até "Salvar" ou "Descartar"; sair da Montagem com alterações não salvas mostra um aviso com "Salvar", "Sair sem salvar" (o rascunho fica guardado) e "Continuar editando"; renomear uma seção que repete outra, ou que é repetida, não perde os acordes de nenhuma delas (pedido do Fabiano em 13/12/2026) | Obrigatório |
+| R27 | Montagem: cada linha de compassos tem um botão que a tira, com a letra dela, enquanto a seção tiver mais de uma linha | Obrigatório |
+| R28 | Montagem: clicar na linha do tempo, ou voltar e avançar 1 compasso, seleciona na Estrutura a seção daquele compasso e destaca o compasso na grade | Obrigatório |
+| R29 | Montagem: o controle de reprodução tem, nesta ordem, voltar 1 compasso, tocar, pausar e avançar 1 compasso; os botões "-1 compasso" e "+1 compasso" saem | Obrigatório |
+| R30 | Montagem: "Abrir" e "Colar" viram um botão "Gerar cifras" com o menu "Do arquivo", "Colar do site" e "Gerar com IA" (acordes pelo áudio, spec 0008); a opção indisponível fica desligada com o motivo | Obrigatório |
+| R31 | Montagem: seções de mesmo nome (sem diferença de maiúsculas, acentos e espaços) recebem os acordes umas das outras: trocar um compasso numa seção preenche o mesmo compasso nas outras de mesmo nome onde ele está vazio; trocar na primeira seção do nome (o modelo) muda também onde ele ainda está igual ao de antes; trocar numa das outras é edição separada e não mexe nas demais. Uma seção marcada com nome que já tem acordes nasce com eles. "Copiar para as outras" copia a seção inteira (só acordes) para as de mesmo nome | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -301,9 +311,29 @@ inicio: 2.5
   compasso o primeiro bloco fica à direita do agora; o bloco da seção atual fica destacado e
   mostra o nome e os compassos.
 
+- A23 (R26): teste de widget: renomear uma seção, ir ao Palco e voltar mostra o nome novo e
+  "alterações não salvas"; trocar de música e voltar também; "Descartar" volta ao arquivo. Ao
+  sair com alterações aparece o aviso: "Continuar editando" fica na Montagem, "Salvar" grava e
+  sai, "Sair sem salvar" sai e mantém o rascunho; sem alterações, não há aviso.
+  Teste: renomear a segunda "Refrão" (que repete a primeira) a deixa com os acordes da primeira,
+  e renomear a primeira passa os acordes para a seguinte; o arquivo gravado relê sem erro.
+- A24 (R27): teste de widget: tirar a 2ª linha do Verso grava 1 linha e a letra dela some; com
+  uma linha só, o botão não aparece.
+- A25 (R28): teste de widget: clicar na linha do tempo no 6º compasso (Verso, 2º compasso dele)
+  seleciona o Verso na Estrutura e destaca o compasso; avançar 1 compasso destaca o seguinte.
+- A26 (R29): teste de widget: os botões aparecem na ordem voltar, tocar, pausar, avançar; tocar
+  fica desligado tocando e pausar fica desligado parado; "-1 compasso" e "+1 compasso" não
+  existem.
+- A27 (R30): teste de widget: sem "Abrir" e "Colar" soltos; "Gerar cifras" abre as três opções;
+  "Colar do site" e "Gerar com IA" ficam desligados tocando.
+- A28 (R31): testes: com 3 "Refrão" vazios, escrever G no 1º compasso de um muda os outros;
+  editar o 2º Refrão para Am e depois trocar o 1º para C deixa o 2º em Am e muda o 3º; "refrao"
+  casa com "Refrão"; marcar "Refrão" pelo player nasce com os acordes; "Copiar para as outras"
+  sobrescreve os acordes e mantém a letra.
+
 ## Plano de teste
 
-A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A22 no `flutter test` (CI Linux). A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A28 no `flutter test` (CI Linux). A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos

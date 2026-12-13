@@ -230,6 +230,7 @@ class ChordChart {
         }
       }
       sections.add(Section(name, lines: linesOf(empty(4))));
+      _fillFromSameNamed(sections.length - 1);
       return sections.length - 1;
     }
     final e = entryAtBar(bar);
@@ -264,7 +265,161 @@ class ChordChart {
     }
     entry.lines = before;
     sections.insert(e + 1, Section(name, lines: after));
+    _fillFromSameNamed(e + 1);
     return e + 1;
+  }
+
+  // ---------------------------------------------------------------- seções de mesmo nome (R26, R31)
+
+  static const _plain = {
+    'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', //
+    'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i', 'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', //
+    'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ç': 'c', 'ñ': 'n',
+  };
+
+  /// Nome para comparar seções: sem diferença de maiúsculas, acentos e espaços ("refrao" = "Refrão").
+  static String sameNameKey(String name) {
+    final lower = name.toLowerCase().trim().replaceAll(RegExp(r'\s+'), ' ');
+    return lower.split('').map((ch) => _plain[ch] ?? ch).join();
+  }
+
+  /// Seções com compassos próprios e o mesmo nome da seção [entry], sem a que define [entry].
+  List<Section> _sameNamed(int entry) {
+    final def = definitionOf(sections[entry]);
+    final k = sameNameKey(def.name);
+    return [
+      for (final s in sections)
+        if (!identical(s, def) && !s.isReference && sameNameKey(s.name) == k) s
+    ];
+  }
+
+  /// Quantas outras seções de mesmo nome recebem os acordes de [entry] (R31).
+  int sameNamedCount(int entry) => _sameNamed(entry).length;
+
+  static bool _emptyBar(Bar b) => b.slots.every((s) => s.chord == null);
+
+  static bool _sameChords(Bar a, Bar b) {
+    if (a.slots.length != b.slots.length) return false;
+    for (var i = 0; i < a.slots.length; i++) {
+      if (a.slots[i].chord != b.slots[i].chord || a.slots[i].beats != b.slots[i].beats) return false;
+    }
+    return true;
+  }
+
+  /// Compasso [index] (contando todas as linhas) de [s], ou nulo se ela não tem tantos.
+  static Bar? _barAt(Section s, int index) {
+    var at = index;
+    for (final l in s.lines) {
+      if (at < l.bars.length) return at < 0 ? null : l.bars[at];
+      at -= l.bars.length;
+    }
+    return null;
+  }
+
+  static void _putBar(Section s, int index, Bar bar) {
+    var at = index;
+    for (final l in s.lines) {
+      if (at < l.bars.length) {
+        l.bars[at] = bar;
+        return;
+      }
+      at -= l.bars.length;
+    }
+    throw RangeError.index(index, s.bars, 'compasso');
+  }
+
+  static Bar _loose(Bar b) => b.copy()..repeatPrevious = false;
+
+  /// Troca o compasso [index] da seção [entry] (na que ela repete, se for repetição) e leva a
+  /// troca ao mesmo compasso das outras seções de mesmo nome onde ele está vazio (R31). A primeira
+  /// seção do nome é o modelo: a troca nela muda também onde o compasso ainda está igual ao de
+  /// antes; trocar numa das outras deixa as outras como estão (é a edição separada). Devolve
+  /// quantas outras seções mudaram.
+  int setBarChords(int entry, int index, Bar bar) {
+    final def = definitionOf(sections[entry]);
+    final old = _barAt(def, index);
+    if (old == null) throw RangeError.index(index, def.bars, 'compasso');
+    _putBar(def, index, bar);
+    final key = sameNameKey(def.name);
+    final model = sections.firstWhere((s) => !s.isReference && sameNameKey(s.name) == key);
+    final isModel = identical(model, def);
+    var changed = 0;
+    for (final s in _sameNamed(entry)) {
+      final t = _barAt(s, index);
+      if (t == null || _sameChords(t, bar)) continue;
+      if (_emptyBar(t) || (isModel && _sameChords(t, old))) {
+        _putBar(s, index, _loose(bar));
+        changed++;
+      }
+    }
+    return changed;
+  }
+
+  /// "Copiar para as outras": os acordes de [entry], compasso a compasso, vão para as outras
+  /// seções de mesmo nome, até onde elas têm compassos; a letra delas fica. Devolve quantas mudaram.
+  int copyChordsToSameNamed(int entry) {
+    final src = definitionOf(sections[entry]).bars;
+    var changed = 0;
+    for (final s in _sameNamed(entry)) {
+      final n = s.bars.length < src.length ? s.bars.length : src.length;
+      for (var i = 0; i < n; i++) {
+        _putBar(s, i, _loose(src[i]));
+      }
+      if (n > 0) changed++;
+    }
+    return changed;
+  }
+
+  /// Seção nova com nome que já tem acordes: os compassos vazios recebem os da primeira de mesmo
+  /// nome que tenha algum acorde.
+  void _fillFromSameNamed(int entry) {
+    final target = sections[entry];
+    if (target.isReference) return;
+    for (final s in _sameNamed(entry)) {
+      final src = s.bars;
+      if (src.every(_emptyBar)) continue;
+      final mine = target.bars;
+      for (var i = 0; i < mine.length && i < src.length; i++) {
+        if (_emptyBar(mine[i])) _putBar(target, i, _loose(src[i]));
+      }
+      return;
+    }
+  }
+
+  static List<ChordLine> _copyLines(List<ChordLine> lines) => [
+        for (final l in lines) ChordLine([for (final b in l.bars) b.copy()], lyric: l.lyric)
+      ];
+
+  /// Renomeia a seção [i] sem perder acordes (R26): uma repetição vira cópia solta dos compassos
+  /// que repetia; as repetições desta seção passam a ter os compassos na primeira delas.
+  void renameSection(int i, String name) {
+    final s = sections[i];
+    if (s.name == name) return;
+    if (s.isReference) {
+      final def = definitionOf(s);
+      if (!identical(def, s)) {
+        s.lines = _copyLines(def.lines);
+        s.leadLyric = def.leadLyric;
+      }
+      s.name = name;
+      return;
+    }
+    final refs = [
+      for (final r in sections)
+        if (r.isReference && identical(definitionOf(r), s)) r
+    ];
+    s.name = name;
+    if (refs.isEmpty) return;
+    final lines = _copyLines(s.lines);
+    refs.first
+      ..lines = lines
+      ..leadLyric = s.leadLyric;
+    for (final r in refs.skip(1)) {
+      if (!identical(definitionOf(r), refs.first)) {
+        r.lines = _copyLines(s.lines);
+        r.leadLyric = s.leadLyric;
+      }
+    }
   }
 
   // ---------------------------------------------------------------- leitura

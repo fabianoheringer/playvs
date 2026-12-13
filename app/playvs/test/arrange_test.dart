@@ -187,7 +187,7 @@ void main() {
     expect(saved.sections.map((s) => s.name), ['Intro', 'Verso', 'Pré-refrão', 'Refrão']);
 
     // Pausa (botão), 1º compasso aqui.
-    await tester.tap(find.byKey(const Key('arrange-play')));
+    await tester.tap(find.byKey(const Key('arrange-pause')));
     await settle(tester, r);
     expect(r.c.isPlaying, isFalse);
     await tester.tap(find.byKey(const Key('arrange-set-start')));

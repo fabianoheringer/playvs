@@ -36,6 +36,8 @@ Future<void> pumpArrange(WidgetTester tester, Rig r) async {
 }
 
 Future<void> openPaste(WidgetTester tester, String text) async {
+  await tester.tap(find.byKey(const Key('arrange-generate'))); // menu "Gerar cifras" (spec 0004, R30)
+  await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('arrange-paste')));
   await tester.pumpAndSettle();
   await tester.enterText(find.byKey(const Key('paste-text')), text);
@@ -126,7 +128,11 @@ void main() {
     await r.c.play();
     r.c.poll();
     await tester.pump();
-    expect(tester.widget<OutlinedButton>(find.byKey(const Key('arrange-paste'))).onPressed, isNull);
+    await tester.tap(find.byKey(const Key('arrange-generate')));
+    await tester.pump();
+    expect(tester.widget<MenuItemButton>(find.byKey(const Key('arrange-paste'))).onPressed, isNull);
+    await tester.tap(find.byKey(const Key('arrange-generate')));
+    await tester.pump();
   });
 
   testWidgets('texto sem acordes diz o motivo (R10)', (tester) async {

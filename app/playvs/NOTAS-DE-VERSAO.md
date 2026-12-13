@@ -3,6 +3,15 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.5.0 – 13/12/2026
+- Montagem: o botão "Gerar cifras" junta os jeitos de montar a cifra: "Do arquivo", "Colar do site" e o novo "Gerar com IA", que ouve as stems e sugere os acordes da música toda para você conferir e corrigir. Na primeira vez, o app baixa o modelo de IA (cerca de 12 MB) e depois funciona sem internet.
+- Seções de mesmo nome andam juntas: escreva os acordes de um "Refrão" e os outros "Refrão" vazios recebem os mesmos. Trocar um acorde no primeiro Refrão troca nos outros que ainda estavam iguais; quem você editou diferente fica como está. "Copiar para as outras" passa a seção inteira de uma vez (a letra de cada uma fica).
+- O controle de reprodução da Montagem ficou com voltar 1 compasso, tocar, pausar e avançar 1 compasso.
+- Clicar na linha do tempo (ou voltar e avançar 1 compasso) abre a seção daquele compasso na Estrutura e destaca o compasso.
+- Cada linha de compassos tem uma lixeira para tirar a linha.
+- As alterações da Montagem não se perdem mais ao trocar de tela. Ao sair com alterações não salvas, o app pergunta se quer salvar; "Descartar" volta ao que está salvo. Renomear uma seção que se repete não perde mais os acordes.
+- Palco: a cifra fica num painel com abas (Cifras, Vídeo, Lyrics) que recolhe, e as seções andam numa linha do tempo com a música.
+
 ## 0.4.1 – 13/12/2026
 - "Colar de site" agora lê a cifra copiada do navegador mesmo com os espaços e caracteres invisíveis que o site põe no texto. Se ainda não achar acordes, o aviso mostra o caractere estranho (um código U+...): mande o aviso para o suporte.
 - As partes de tablatura do Cifra Club ("[Tab - Intro]", "Parte 1 de 4") ficam de fora e não repetem mais a Intro.

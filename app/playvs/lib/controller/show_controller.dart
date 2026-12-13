@@ -766,6 +766,37 @@ class ShowController extends ChangeNotifier {
 
   // ------------------------------------------------------------ cifra
 
+  /// Rascunhos da Montagem com alterações não salvas, por música (spec 0004, R26): ficam na
+  /// memória ao trocar de tela ou de música, até "Salvar" ou "Descartar".
+  final Map<String, ChordChart> arrangeDrafts = {};
+
+  /// Grava todos os rascunhos da Montagem (aviso ao sair dela); devolve os erros, vazio se gravou
+  /// tudo. O que não gravou continua como rascunho.
+  List<String> saveArrangeDrafts() {
+    final errors = <String>[];
+    for (final id in arrangeDrafts.keys.toList()) {
+      final song = data.songs[id];
+      final d = arrangeDrafts[id]!;
+      if (song == null) {
+        arrangeDrafts.remove(id);
+        continue;
+      }
+      try {
+        ChordChart.parse(d.write());
+      } on ChordChartError catch (e) {
+        errors.add('${song.title}: $e');
+        continue;
+      }
+      final err = saveChart(song, d);
+      if (err != null) {
+        errors.add('${song.title}: $err');
+      } else {
+        arrangeDrafts.remove(id);
+      }
+    }
+    return errors;
+  }
+
   ChordChart? chartFor(Song song) {
     if (_charts.containsKey(song.id)) return _charts[song.id];
     ChordChart? chart;
