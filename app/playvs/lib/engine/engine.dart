@@ -163,7 +163,8 @@ abstract class Engine {
     String logPath = '',
   });
   Future<EngineResult> close();
-  Future<EngineResult> setPlaylist(List<String> manifestPaths);
+  /// Monta a lista parada. [startFrame] > 0 começa a primeira música nesse quadro (spec 0004, R20).
+  Future<EngineResult> setPlaylist(List<String> manifestPaths, {int startFrame = 0});
   Future<EngineResult> setOutputProfile(String name, int clickChannel, int bandChannel, double clickDb, double bandDb);
   Future<EngineResult> play();
   Future<EngineResult> stop();

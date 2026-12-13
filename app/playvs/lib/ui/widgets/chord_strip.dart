@@ -142,10 +142,13 @@ class _ChordStripState extends State<ChordStrip> with SingleTickerProviderStateM
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
           child: Row(children: [
-            Text(state.section?.name ?? (state.beat < 0 ? 'Antes do primeiro compasso' : 'Fim'),
-                key: const Key('chord-section'),
-                style: const TextStyle(fontSize: 18, color: PvColors.textDim, fontWeight: FontWeight.w600)),
-            const Spacer(),
+            Expanded(
+              child: Text(state.section?.name ?? (state.beat < 0 ? 'Antes do primeiro compasso' : 'Fim'),
+                  key: const Key('chord-section'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 18, color: PvColors.textDim, fontWeight: FontWeight.w600)),
+            ),
             if (nextLabel != null)
               Text.rich(
                 TextSpan(children: [

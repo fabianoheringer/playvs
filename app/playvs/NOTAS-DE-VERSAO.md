@@ -3,6 +3,12 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.2.0 – 13/12/2026
+- Barra de espaço pausa e toca na hora, em qualquer tela (antes era preciso segurar). Digitando a letra, o espaço continua sendo espaço.
+- BPM, tom, compasso e início do 1º compasso são detectados sozinhos: o BPM e o início pelo click, o tom pelos instrumentos. Aparecem no Palco e na Setlist mesmo sem cifra. Na Montagem, "Usar o detectado" passa os valores para a cifra.
+- Montagem com player: toque a música, arraste para qualquer ponto (tempo em milissegundos), ande de compasso em compasso e use "Marcar seção aqui" para criar Intro, Verso, Refrão... no compasso certo. "1º compasso aqui" acerta o início e "Tocar desta seção" vai direto para ela.
+- Na Montagem, uma linha nova pode repetir os acordes da anterior, e um compasso novo pode repetir o anterior.
+
 ## 0.1.0 – 13/12/2026
 - Primeira versão para testadores: Palco, Mixer, Setlist, Saídas e Montagem tocando pela interface de áudio (ASIO ou WASAPI).
 - WAV em 44,1 kHz (ou outra taxa) é convertido para 48 kHz uma vez, na importação, sem mexer no original.

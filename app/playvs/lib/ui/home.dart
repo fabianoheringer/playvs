@@ -1,8 +1,7 @@
 // Moldura do app: barra de cima com as abas, faixa de estado em todas as telas e os atalhos de
-// teclado (spec 0004, R10): espaço toca (tocando, segurar 1 s para), → e Page Down próxima,
-// ← e Page Up anterior. Pedais que imitam teclado usam os mesmos atalhos.
-import 'dart:async';
-
+// teclado (spec 0004, R10): espaço toca e pausa, → e Page Down próxima, ← e Page Up anterior.
+// Pedais que imitam teclado usam os mesmos atalhos. Os atalhos valem em qualquer tela, mesmo com
+// um botão focado (o espaço não "aperta" o último botão clicado), menos quando se digita num campo.
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,6 +25,12 @@ class PlayvsApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'playvs',
         debugShowCheckedModeBanner: false,
+        // O espaço é do transporte (HomeShell): não "aperta" o botão ou item focado. Campos de
+        // texto têm os próprios atalhos e continuam recebendo o espaço.
+        shortcuts: {
+          ...WidgetsApp.defaultShortcuts,
+          const SingleActivator(LogicalKeyboardKey.space): const DoNothingAndStopPropagationIntent(),
+        },
         theme: buildTheme(),
         home: HomeShell(controller: controller, updates: updates),
       );
@@ -42,14 +47,14 @@ class HomeShell extends StatefulWidget {
 class HomeShellState extends State<HomeShell> {
   static const tabs = ['Palco', 'Mixer', 'Setlist', 'Saídas', 'Montagem'];
   int tab = 0;
-  Timer? _spaceHold;
-  final FocusNode _focus = FocusNode(debugLabel: 'atalhos');
 
   ShowController get c => widget.controller;
 
   @override
   void initState() {
     super.initState();
+    // Antes do foco: assim o espaço não ativa o botão que ficou focado depois de um clique.
+    HardwareKeyboard.instance.addHandler(_onKey);
     // "O que mudou" na primeira abertura depois de mudar de versão (spec 0005, R10).
     final u = widget.updates;
     if (u != null) {
@@ -62,64 +67,58 @@ class HomeShellState extends State<HomeShell> {
 
   void goTo(int i) => setState(() => tab = i);
 
-  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+  /// Digitando num campo (letra, nome de seção) ou mexendo numa barra com as setas: as teclas são
+  /// dele.
+  static bool _typing() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null ||
+        ctx.findAncestorWidgetOfExactType<Slider>() != null;
+  }
+
+  bool _onKey(KeyEvent e) {
+    if (e is! KeyDownEvent || !mounted || _typing()) return false;
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.space) {
-      if (e is KeyDownEvent) {
-        if (c.isPlaying) {
-          _spaceHold?.cancel();
-          _spaceHold = Timer(const Duration(seconds: 1), () => c.stop());
-        } else {
-          c.play();
-        }
-      } else if (e is KeyUpEvent) {
-        _spaceHold?.cancel();
-        _spaceHold = null;
-      }
-      return KeyEventResult.handled;
+      c.togglePlayPause();
+      return true;
     }
-    if (e is! KeyDownEvent) return KeyEventResult.ignored;
     if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.pageDown) {
       c.next();
-      return KeyEventResult.handled;
+      return true;
     }
     if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.pageUp) {
       c.previous();
-      return KeyEventResult.handled;
+      return true;
     }
-    return KeyEventResult.ignored;
+    return false;
   }
 
   @override
   void dispose() {
-    _spaceHold?.cancel();
-    _focus.dispose();
+    HardwareKeyboard.instance.removeHandler(_onKey);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
-      focusNode: _focus,
-      autofocus: true,
-      onKeyEvent: _onKey,
-      child: Scaffold(
-        body: ListenableBuilder(
-          listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
-          builder: (context, _) => Column(children: [
-            _TopBar(tab: tab, onTab: goTo, c: c, u: widget.updates),
-            StatusStrip(c: c),
-            Expanded(
-              child: switch (tab) {
-                0 => StageScreen(c: c),
-                1 => MixerScreen(c: c),
-                2 => SetlistScreen(c: c, onStage: () => goTo(0), onArrange: () => goTo(4)),
-                3 => OutputsScreen(c: c),
-                _ => ArrangeScreen(c: c),
-              },
-            ),
-          ]),
-        ),
+    return Scaffold(
+      body: ListenableBuilder(
+        listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
+        builder: (context, _) => Column(children: [
+          _TopBar(tab: tab, onTab: goTo, c: c, u: widget.updates),
+          StatusStrip(c: c),
+          Expanded(
+            child: switch (tab) {
+              0 => StageScreen(c: c),
+              1 => MixerScreen(c: c),
+              2 => SetlistScreen(c: c, onStage: () => goTo(0), onArrange: () => goTo(4)),
+              3 => OutputsScreen(c: c),
+              _ => ArrangeScreen(c: c),
+            },
+          ),
+        ]),
       ),
     );
   }

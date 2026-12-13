@@ -46,6 +46,8 @@ PVB_EXPORT char* pvb_close(void);
 
 /* Caminhos dos manifestos separados por '\n', sem repetição (spec 0004, Música atual). */
 PVB_EXPORT char* pvb_set_playlist(const char* manifest_paths);
+/* Igual, mas a primeira música começa no quadro start_sample (48 kHz). Só parado (spec 0004, R20). */
+PVB_EXPORT char* pvb_set_playlist_at(const char* manifest_paths, int64_t start_sample);
 PVB_EXPORT char* pvb_set_output_profile(const char* name, int32_t click_channel, int32_t band_channel,
                                         float click_gain_db, float band_gain_db);
 PVB_EXPORT char* pvb_play(void);

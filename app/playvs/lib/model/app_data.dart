@@ -1,5 +1,6 @@
 // Dados do app (spec 0004, "Dados do app"): músicas, setlists, mix, tom do dia e saída.
 // Gravados em app.json com "format": 1.
+import 'audio_analysis.dart';
 
 class StemInfo {
   StemInfo({required this.id, required this.file, required this.role, required this.bus, this.channels = 1});
@@ -46,6 +47,7 @@ class Song {
     List<StemInfo>? stems,
     Map<String, MixSetting>? mix,
     this.chartPath,
+    this.analysis,
     this.error,
   })  : stems = stems ?? [],
         mix = mix ?? {};
@@ -61,6 +63,9 @@ class Song {
             e.key: MixSetting.fromJson(e.value as Map<String, dynamic>)
         },
         chartPath: j['chartPath'] as String?,
+        analysis: j['analysis'] is Map<String, dynamic>
+            ? SongAnalysis.fromJson(j['analysis'] as Map<String, dynamic>)
+            : null,
       );
 
   final String id;
@@ -71,6 +76,9 @@ class Song {
   List<StemInfo> stems;
   final Map<String, MixSetting> mix;
   String? chartPath;
+
+  /// BPM, tom, compasso e início detectados nos WAVs (spec 0004, R19); nulo antes da análise.
+  SongAnalysis? analysis;
 
   /// Erro da última importação ou montagem da lista (não é gravado).
   String? error;
@@ -88,6 +96,7 @@ class Song {
         'stems': [for (final s in stems) s.toJson()],
         'mix': {for (final e in mix.entries) e.key: e.value.toJson()},
         if (chartPath != null) 'chartPath': chartPath,
+        if (analysis != null) 'analysis': analysis!.toJson(),
       };
 }
 

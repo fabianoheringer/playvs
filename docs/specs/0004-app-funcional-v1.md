@@ -17,8 +17,9 @@ como "depois" na tela, sem botão morto que pareça funcionar.
 - iPad (depende do ADR-003), Mac e Android.
 - Pedal MIDI. Pedais que imitam teclado (Page Up/Page Down, setas, espaço) funcionam pelos
   atalhos de teclado.
-- Salto de seção, loop, contagem e pausa com retomada no meio de um bloco: o motor ainda não
-  muda de posição dentro da música. Parar guarda a posição e tocar retoma dela (spec 0002).
+- Salto de seção, loop e contagem no Palco. Parar guarda a posição e tocar retoma dela (spec
+  0002). Mudar de posição só existe na Montagem (R20): com o transporte parado, o motor remonta a
+  lista começando no ponto pedido; tocando, o app para, posiciona e volta a tocar (há um corte).
 - Vídeo (issue #13): o painel fica reservado e mostra a próxima música.
 - Conversão de taxa durante o show: o motor continua tocando só 48 kHz. WAV em outra taxa é
   convertido uma vez, na importação (R18), nunca durante a execução.
@@ -38,7 +39,7 @@ As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de
   (só mostra), painel da direita com a próxima música e mudos rápidos de click e guia.
   Transporte: anterior, parar (segurar 1 s), tocar (o maior botão; tocando, ele vira "segure
   para parar", com a mesma regra de 1 s, porque parar e pausar são a mesma coisa no motor) e
-  próxima.
+  próxima. A barra de espaço pausa e toca na hora (R10), em qualquer tela.
 - **Mixer:** fader de -60 a +6 dB, mudo e solo por stem, agrupados por bus. Solo vale só entre
   os stems da banda: click e guia seguem só o próprio mudo. A mix é salva por música e
   reaplicada quando a música começa. "Travar mix" desliga os controles.
@@ -51,6 +52,12 @@ As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de
   CPU, memória e o caminho do log JSON Lines.
 - **Montagem da música:** carregar e salvar o arquivo de cifra, ver as seções e a grade de
   compassos, trocar o acorde de um compasso, editar a letra da seção, BPM, compasso e início.
+  Player em cima (R20): tocar e pausar, posição em milissegundos, barra para arrastar, -5 s,
+  ±1 compasso, +5 s, "1º compasso aqui" e "Marcar seção aqui" com o nome escolhido entre Intro,
+  Verso, Pré-refrão, Refrão, Ponte, Solo, Instrumental e Final (R21); "Tocar desta seção" na
+  seção aberta. Nova linha vazia ou repetindo os acordes da anterior, e "mais um compasso com os
+  acordes do anterior" (R22). BPM, tom, compasso e início detectados (R19), com "Usar o
+  detectado" e "Detectar de novo".
 
 ## Arquivo de cifra (formato provisório do app)
 
@@ -106,13 +113,17 @@ inicio: 2.5
 | R7 | Faixa de cifra: acorde atual destacado, os próximos depois dele, e o próximo aparece pelo menos 1 compasso antes; tom do dia transpõe | Obrigatório |
 | R8 | Arquivo de cifra lido e gravado no formato acima, com erro por linha | Obrigatório |
 | R9 | Mix por música salva e reaplicada; mudo e solo | Obrigatório |
-| R10 | Atalhos: espaço tocar/parar (parar segurando 1 s), → e Page Down próxima, ← e Page Up anterior | Obrigatório |
+| R10 | Atalhos em qualquer tela, mesmo com um botão focado, menos digitando num campo: espaço toca e pausa na hora (pedido do Fabiano em 13/12/2026; pausar guarda a posição), → e Page Down próxima, ← e Page Up anterior | Obrigatório |
 | R11 | A tela não apaga nem o Windows dorme com a música tocando | Obrigatório |
 | R12 | Setlists, mix, tom do dia e ajustes de saída persistem entre aberturas do app | Obrigatório |
 | R15 | Travar mix desliga faders, mudos e solos do Mixer e os mudos rápidos do Palco | Obrigatório |
 | R16 | "Gerar músicas de teste" cria N músicas sintéticas de M minutos numa pasta e as põe numa setlist nova, sem travar a tela | Desejável |
 | R17 | Fim da música: com transição "parar" o transporte para e a próxima fica escolhida, na posição 0; com "seguir" a próxima entra com corte seco (spec 0002, R2) | Obrigatório |
 | R18 | WAV em 44,1 kHz (ou outra taxa de 22,05 a 192 kHz) é convertido para 48 kHz na importação, com qualidade de estúdio, sem mudar o arquivo original | Obrigatório |
+| R19 | BPM, início do 1º compasso e compasso detectados no stem de click; tom detectado nos stems tonais (sem click, guia e bateria); nome da pasta ou dos arquivos ("72 BPM", "Tom G") como reserva. Palco e Setlist mostram a cifra e, sem ela, o detectado. Nunca roda com a música tocando | Obrigatório |
+| R20 | Montagem toca a música atual a partir de qualquer ponto, com a posição em milissegundos, barra para arrastar e passos de 5 s e de 1 compasso | Obrigatório |
+| R21 | "Marcar seção aqui" começa uma seção no compasso mais perto do instante ouvido (posição menos a latência de saída do driver); "1º compasso aqui" acerta o início | Obrigatório |
+| R22 | Nova linha de compassos pode repetir os acordes da linha anterior, e um compasso novo pode repetir o anterior | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -160,6 +171,26 @@ inicio: 2.5
   continuam alinhados entre si. A conversão roda em até 4 linhas próprias, fora da linha do
   cliente, com progresso na Setlist. Arquivo já convertido e mais novo que o original é
   reaproveitado. Float de 32 bits evita corte em picos entre amostras.
+- **Posição na Montagem (R20):** `pv_engine_set_playlist_at(..., start_sample)` (e
+  `pvb_set_playlist_at`) é o `set_playlist` com a primeira música começando em `start_sample`:
+  na linha do cliente, com o transporte parado, os leitores posicionam e os buffers enchem a
+  partir dali antes de publicar a lista, como já era com o começo. O callback não muda: só lê a
+  posição inicial da lista ao adotá-la. Posição fora da primeira música é `PV_ERR_INVALID_ARG`.
+  Arrastar a barra junta os pedidos e manda só o último.
+- **Marcação (R21):** o compasso é `round((t - inicio) / (tempos por compasso × 60/BPM))`, com
+  `t` = posição − latência de saída informada pelo driver (parado, a posição). No meio de uma
+  seção, ela é cortada ali e o resto vai para a seção nova; depois do fim da cifra, entram
+  compassos vazios até ali (na última seção, se for simples, ou numa "Instrumental") e a nova
+  ganha 4. Dentro de uma seção que se repete (×2 ou reaproveitada) a marcação é recusada com o
+  motivo, porque cortar mudaria a outra. Sem cifra, a primeira marca cria uma com o detectado.
+- **Detecção (R19):** num isolate do Dart, com a música parada (começar a tocar cancela, e a
+  análise volta depois). Click: pico por milissegundo, batida onde o pico cruza 25% do nível das
+  batidas, reta de mínimos quadrados `batida = início + n × período` sem as que fogem mais de
+  25 ms (BPM arredondado a 0,01; "varia" se o resto passa de 4 ms). Compasso: o acento (volume ou
+  timbre) que se repete a cada N batidas; sem acento claro, 4/4 a partir da primeira. Tom: soma
+  dos stems tonais (até 10, até 6 min) reduzida a 12 kHz, croma por FFT de 8192 pontos entre 55 Hz
+  e 2 kHz, comparado com os perfis de Krumhansl-Kessler das 24 tonalidades. O resultado fica em
+  `analysis` de cada música no `app.json`, com a versão do algoritmo.
 - **Tela acesa:** `SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED |
   ES_SYSTEM_REQUIRED)` enquanto toca, pela ponte.
 - **Distribuição:** o CI compila a ponte (a JUCE entra só pela `engine/device-juce`, ligada à
@@ -190,7 +221,8 @@ inicio: 2.5
 - A2 (R3): teste C++: `pvb_stats_json` e `pvb_poll_events_json` devolvem JSON válido com os
   campos de `pv_stats` e os eventos na ordem.
 - A3 (R4, R10, R17): teste de widget: toque curto em parar não manda comando; segurar 1 s manda
-  `stop`; espaço, →, Page Down, ← e Page Up mandam os comandos certos ao motor falso; com
+  `stop`; espaço pausa na hora e toca de novo da mesma posição, mesmo com um botão ou item
+  focado, e não age digitando num campo; →, Page Down, ← e Page Up mandam os comandos certos; com
   transições "parar" e "seguir", o trecho mandado ao `set_playlist` e o índice mostrado estão
   certos, e no fim da lista a música seguinte fica escolhida.
 - A4 (R5, R6): teste de widget com motor falso que injeta DEVICE_LOST e DISK_UNDERRUN tocando:
@@ -221,10 +253,27 @@ inicio: 2.5
   (ex.: 47999 Hz) é recusada com o motivo. Teste do app: a importação de uma pasta com WAV de
   44,1 kHz grava o manifesto apontando para `playvs-48k/`.
 - A11: o CI compila o app para Windows e publica o .zip.
+- A15 (R20): teste C++ do motor: `set_playlist_at` em 5 s + 123 amostras toca amostra por amostra o
+  arquivo dali em diante (stem mais curto em silêncio), a próxima música começa do zero, com
+  blocos de 64 e 256, sem DISK_UNDERRUN; posição negativa ou no fim é recusada; tocando, recusa.
+  Teste da ponte: a posição aparece nas estatísticas.
+- A16 (R19): testes do app com WAVs sintéticos: click a 72 BPM em 4/4 (acento de volume) começando
+  em 1,25 s dá 72 BPM, início a ±2 ms e 4/4; click a 128,5 BPM em 3/4 com acento só de timbre,
+  float estéreo, começando no 2º tempo, dá 128,5 ±0,01, 3/4 e o primeiro tempo forte; acordes
+  G C D G dão G e Em Am B7 Em dão Em; o nome "Tom A" vale mais que o áudio; músicas sem análise
+  são analisadas sozinhas e nunca tocando; Palco e Setlist mostram o detectado sem cifra.
+- A17 (R20): teste: parado, a posição remonta a lista em `48000 × s`; tocando, manda stop,
+  `set_playlist_at` e play; fora da música fica no limite.
+- A18 (R21): testes: compasso mais perto do instante; corte no meio da seção com a letra na
+  primeira parte; depois do fim completa com vazios; recusas (antes do 1º compasso, onde já começa
+  seção, dentro de repetição) não mudam nada; teste de widget toca, marca "Pré-refrão" no
+  compasso certo sem parar a música, grava e "Tocar desta seção" posiciona no início dela.
+- A19 (R22): teste de widget: "Nova linha repetindo os acordes da anterior" e "mais um compasso
+  com os acordes do anterior" gravam cópias soltas (sem `%`).
 
 ## Plano de teste
 
-A1 e A2 no CTest (CI comum, mais TSan e RTSan). A3 a A9 no `flutter test` (CI Linux). A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A19 no `flutter test` (CI Linux). A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos

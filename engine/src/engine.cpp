@@ -286,7 +286,7 @@ struct pv_engine final : playvs::DeviceCallback {
     songMirror.store(c->song, std::memory_order_release);
   }
 
-  // Lista nova publicada pelo cliente (só com o transporte parado): começa do zero.
+  // Lista nova publicada pelo cliente (só com o transporte parado): começa na posição pedida.
   void adoptPlaylist() noexcept {
     Playlist* p = published.load(std::memory_order_acquire);
     if (p == audioPlaylist) return;
@@ -294,7 +294,7 @@ struct pv_engine final : playvs::DeviceCallback {
     transport = PV_TRANSPORT_STOPPED;
     waitingNext = false;
     playlistEnded = false;
-    songPosition = 0;
+    songPosition = p != nullptr ? p->startFrame : 0;  // set_playlist_at: a primeira começa no meio
     underrunActive.fill(false);
     songMirror.store(-1, std::memory_order_release);
     resetGains();
@@ -1132,14 +1132,19 @@ pv_result pv_engine_close_device(pv_engine* engine) {
 
 pv_result pv_engine_set_playlist(pv_engine* engine, const char* const* manifest_paths, uint32_t count,
                                  int32_t repeat) {
-  if (engine == nullptr || manifest_paths == nullptr || count == 0) return PV_ERR_INVALID_ARG;
+  return pv_engine_set_playlist_at(engine, manifest_paths, count, repeat, 0);
+}
+
+pv_result pv_engine_set_playlist_at(pv_engine* engine, const char* const* manifest_paths, uint32_t count,
+                                    int32_t repeat, int64_t start_sample) {
+  if (engine == nullptr || manifest_paths == nullptr || count == 0 || start_sample < 0) return PV_ERR_INVALID_ARG;
   // Tocando ou preparando: recusa. O espelho vem do fim do último bloco.
   if (engine->transportMirror.load(std::memory_order_acquire) != PV_TRANSPORT_STOPPED) return PV_ERR_STATE;
 
   std::unique_ptr<Playlist> fresh;
   std::string error;
   const pv_result r = playvs::buildPlaylist(manifest_paths, count, repeat != 0, engine->readAheadFrames,
-                                            engine->nextGeneration, fresh, &error);
+                                            engine->nextGeneration, fresh, &error, start_sample);
   if (r != PV_OK) {
     // O motivo vai para o cliente como evento ERROR, com o nome do arquivo.
     pv_event ev{};

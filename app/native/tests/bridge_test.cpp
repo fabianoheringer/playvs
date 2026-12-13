@@ -188,6 +188,22 @@ TEST(Bridge, EstadoEEventosEmJson) {
   EXPECT_EQ(take(pvb_poll_events_json()), "[]");  // já lidos
 }
 
+// A15 (R20): a lista começa na posição pedida, e posição fora da música volta com o motivo.
+TEST(Bridge, ListaComecaNaPosicaoPedida) {
+  Bridge b;
+  TempDir dir;
+  ASSERT_TRUE(ok(take(pvb_open(PV_DEVICE_ASIO, "", 256, -1, ""))));
+  const std::string songs = twoSongs(dir);
+  ASSERT_TRUE(ok(take(pvb_set_playlist_at(songs.c_str(), 24000))));
+  ASSERT_TRUE(waitFor([] { return take(pvb_stats_json()).find("\"song_position_sample\":24000,") != std::string::npos; }, 3s))
+      << take(pvb_stats_json());
+  const std::string bad = take(pvb_set_playlist_at(songs.c_str(), -5));
+  EXPECT_FALSE(ok(bad));
+  EXPECT_NE(bad.find("PV_ERR_INVALID_ARG"), std::string::npos) << bad;
+  ASSERT_TRUE(ok(take(pvb_close())));
+  EXPECT_EQ(playvs::bridge::callsOffClientThread(), 0u);
+}
+
 TEST(Bridge, ErrosVoltamComMotivo) {
   Bridge b;
   EXPECT_NE(take(pvb_set_playlist("x")).find("aparelho fechado"), std::string::npos);

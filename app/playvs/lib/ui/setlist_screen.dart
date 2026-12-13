@@ -279,7 +279,17 @@ class _Row extends StatelessWidget {
             ),
           ]),
         ),
-        SizedBox(width: 70, child: Text(chart == null ? '—' : chart.bpm.toStringAsFixed(chart.bpm % 1 == 0 ? 0 : 1))),
+        SizedBox(
+          width: 70,
+          child: Text(
+            song == null
+                ? '—'
+                : c.bpmOf(song) != null
+                    ? formatBpm(c.bpmOf(song)!)
+                    : (c.analyzingSongId == song.id ? '...' : '—'),
+            key: Key('setlist-bpm-$i'),
+          ),
+        ),
         SizedBox(width: 70, child: Text(song == null ? '—' : formatTime(song.seconds))),
         SizedBox(
           width: 130,
