@@ -15,7 +15,8 @@ rascunho, que vai para o disco ao salvar, como qualquer outra edição.
 
 ## Fora do escopo
 
-- Detectar BPM, compasso, início e tom (outra thread); a análise usa os da cifra.
+- Detectar BPM, compasso e tom (outra thread); a análise usa os da cifra. O início vem da
+  pré-contagem da guia quando ela existe (R10).
 - Acordes pelo áudio (issue #15). As seções novas trazem os acordes da seção de mesmo nome que
   já existia, quando há; as outras vêm sem acorde.
 - Letra pelo áudio da voz principal.
@@ -36,6 +37,7 @@ rascunho, que vai para o disco ao salvar, como qualquer outra edição.
 | R7 | O reconhecimento roda no notebook, sem internet, com o Whisper (whisper.cpp) e o modelo `ggml-base-q5_1.bin`, baixado uma vez para `%LOCALAPPDATA%\playvs\modelos` quando a pessoa pede | Obrigatório |
 | R8 | Sem a biblioteca de fala ou sem o modelo, a análise ainda acha as falas e propõe as seções sem nome, dizendo o motivo | Obrigatório |
 | R9 | Ler a guia e reconhecer as falas não trava a tela (isolates de trabalho) e mostram o progresso | Obrigatório |
+| R10 | A pré-contagem da guia ("1, 2, 3, 4") é achada pelo ritmo, sem o reconhecimento: a primeira sequência de 3 ou mais palavras curtas, uma por tempo do BPM da cifra (até 15% de diferença), nos primeiros 90 s. O 1º compasso fica um tempo depois da última palavra; o diálogo mostra e, marcado (o padrão quando muda mais de 20 ms), o `inicio` da cifra passa a ser esse. Falas antes do 1º compasso que não dizem uma seção saem da proposta. Pedido do Fabiano em 13/12/2026 | Obrigatório |
 
 ## Design
 
@@ -99,6 +101,11 @@ rascunho, que vai para o disco ao salvar, como qualquer outra edição.
   um nome editado, e "Aplicar" muda só o rascunho até salvar.
 - A8 (R7, R8): sem modelo, as seções vêm sem nome e "Baixar modelo" leva ao reconhecimento; sem
   a biblioteca, o aviso aparece e não há download.
+- A10 (R10): "1, 2, 3, 4" a 120 BPM em 0,5–2,0 s dá 1º compasso em 2,5 s (±20 ms); contagem de
+  dois compassos ("1 . 2 . 1 2 3 4") vale a parte em cada tempo; falas fora do ritmo não são
+  contagem; falas antes do 1º compasso saem da proposta, menos as que dizem uma seção.
+- A11 (R10): na Montagem, com a contagem na guia e a cifra com início 0, o diálogo mostra a
+  pré-contagem marcada e, ao aplicar e salvar, a cifra fica com início 2,5 s.
 - A9 (R7): no notebook do Fabiano, com o pacote do CI, uma guia real dá os nomes certos em pelo
   menos 9 de 10 falas de seção e a análise de uma música de 5 min termina em menos de 1 min.
 

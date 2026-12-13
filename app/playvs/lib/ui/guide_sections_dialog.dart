@@ -55,10 +55,17 @@ const List<String> kCommonSectionNames = [
   'Interlúdio', 'Final', 'Tag',
 ];
 
-/// Abre a análise; devolve as seções marcadas para aplicar, ou nulo se cancelou.
-Future<List<SuggestedSection>?> showGuideSectionsDialog(BuildContext context, Song song, ChordChart chart,
+/// O que a pessoa aceitou: as seções e o início do 1º compasso (o da cifra, ou o da pré-contagem).
+class GuideSuggestion {
+  GuideSuggestion(this.rows, this.startSeconds);
+  final List<SuggestedSection> rows;
+  final double startSeconds;
+}
+
+/// Abre a análise; devolve o que aplicar, ou nulo se cancelou.
+Future<GuideSuggestion?> showGuideSectionsDialog(BuildContext context, Song song, ChordChart chart,
     {GuideAnalysisDeps? deps}) {
-  return showDialog<List<SuggestedSection>>(
+  return showDialog<GuideSuggestion>(
     context: context,
     barrierDismissible: false,
     builder: (_) => GuideSectionsDialog(song: song, chart: chart, deps: deps ?? GuideAnalysisDeps.instance),
@@ -86,6 +93,11 @@ class _GuideSectionsDialogState extends State<GuideSectionsDialog> {
   Float32List? audio;
   List<GuideCue> cues = const [];
   List<SuggestedSection> rows = [];
+
+  /// Pré-contagem achada na guia (R10) e se ela define o início do 1º compasso.
+  CountIn? countIn;
+  bool useCountIn = false;
+  List<String?> _heard = const [];
   final Map<SuggestedSection, TextEditingController> _names = {};
   bool _disposed = false;
 
@@ -111,13 +123,20 @@ class _GuideSectionsDialogState extends State<GuideSectionsDialog> {
     if (!_disposed && mounted) setState(f);
   }
 
+  /// Início do 1º compasso em uso: o da pré-contagem, se marcado, ou o da cifra.
+  double get startSeconds => useCountIn && countIn != null ? countIn!.firstBar : chart.startSeconds;
+
   void _propose(List<String?> heard) {
+    _heard = heard;
     for (final c in _names.values) {
       c.dispose();
     }
     _names.clear();
     rows = suggestSections(cues, heard,
-        bpm: chart.bpm, beatsPerBar: chart.beatsPerBar, startSeconds: chart.startSeconds);
+        bpm: chart.bpm,
+        beatsPerBar: chart.beatsPerBar,
+        startSeconds: startSeconds,
+        countIn: countIn);
     for (final r in rows) {
       _names[r] = TextEditingController(text: r.name);
     }
@@ -136,6 +155,8 @@ class _GuideSectionsDialogState extends State<GuideSectionsDialog> {
       final a = await deps.loadAudio(p.join(widget.song.folder, stem.file));
       audio = a;
       cues = detectCues(a);
+      countIn = detectCountIn(a, bpm: chart.bpm);
+      useCountIn = countIn != null && (countIn!.firstBar - chart.startSeconds).abs() > 0.02;
     } catch (e) {
       _set(() {
         busy = false;
@@ -245,6 +266,27 @@ class _GuideSectionsDialogState extends State<GuideSectionsDialog> {
             'e o início (${chart.startSeconds} s) da cifra. A seção começa no compasso seguinte à fala.',
             style: const TextStyle(color: PvColors.textDim),
           ),
+          if (countIn != null)
+            CheckboxListTile(
+              key: const Key('guide-countin'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: useCountIn,
+              onChanged: busy
+                  ? null
+                  : (v) => _set(() {
+                        useCountIn = v ?? false;
+                        if (rows.isNotEmpty) _propose(_heard);
+                      }),
+              title: Text(
+                'Pré-contagem de ${countIn!.words} tempos na guia (${_clock(countIn!.start)}): '
+                '1º compasso em ${countIn!.firstBar.toStringAsFixed(3)} s',
+                key: const Key('guide-countin-text'),
+              ),
+              subtitle: Text('Marcado, o início da cifra muda de ${chart.startSeconds} s para esse valor.',
+                  style: const TextStyle(color: PvColors.textDim)),
+            ),
           const SizedBox(height: 8),
           if (error != null)
             Text(error!, key: const Key('guide-error'), style: const TextStyle(color: PvColors.error)),
@@ -287,7 +329,7 @@ class _GuideSectionsDialogState extends State<GuideSectionsDialog> {
                   for (final r in rows) {
                     r.name = _names[r]!.text.trim();
                   }
-                  Navigator.pop(context, rows);
+                  Navigator.pop(context, GuideSuggestion(rows, startSeconds));
                 },
           child: const Text('Aplicar à cifra'),
         ),
@@ -297,7 +339,7 @@ class _GuideSectionsDialogState extends State<GuideSectionsDialog> {
 
   Widget _row(int i, double barSeconds) {
     final r = rows[i];
-    final at = chart.startSeconds + r.startBar * barSeconds;
+    final at = startSeconds + r.startBar * barSeconds;
     return Padding(
       key: Key('guide-row-$i'),
       padding: const EdgeInsets.symmetric(vertical: 2),

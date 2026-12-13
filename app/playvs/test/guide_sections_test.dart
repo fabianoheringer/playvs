@@ -280,4 +280,37 @@ inicio: 1
       expect(() => readGuideMono16k(path), throwsA(isA<GuideAudioError>()));
     });
   });
+
+  group('A10: pré-contagem', () {
+    test('"1, 2, 3, 4" a 120 BPM: o 1º compasso começa um tempo depois do "4"', () {
+      final g = fakeGuide(20, [(0.5, 0.7), (1.0, 1.2), (1.5, 1.7), (2.0, 2.2), (9.0, 9.6)]);
+      final c = detectCountIn(g, bpm: 120)!;
+      expect(c.words, 4);
+      expect(c.start, closeTo(0.5, 0.02));
+      expect(c.firstBar, closeTo(2.5, 0.02));
+    });
+
+    test('contagem de dois compassos ("1 . 2 . 1 2 3 4"): vale a parte em cada tempo', () {
+      final g = fakeGuide(20, [(0.0, 0.2), (1.0, 1.2), (2.0, 2.2), (2.5, 2.7), (3.0, 3.2), (3.5, 3.7)]);
+      final c = detectCountIn(g, bpm: 120)!;
+      expect(c.firstBar, closeTo(4.0, 0.02));
+    });
+
+    test('sem palavras no ritmo do BPM não há pré-contagem', () {
+      expect(detectCountIn(fakeGuide(20, [(1.0, 1.6), (5.0, 5.5), (9.0, 9.6)]), bpm: 120), isNull);
+      expect(detectCountIn(fakeGuide(20, [(0.5, 0.7), (1.3, 1.5), (2.0, 2.2)]), bpm: 120), isNull);
+    });
+
+    test('falas antes do 1º compasso saem da proposta, a não ser que digam uma seção', () {
+      final count = CountIn([0.5, 1.0, 1.5, 2.0], 0.5);
+      final cues = [GuideCue(0.3, 0.45), GuideCue(0.5, 2.2), GuideCue(6.6, 7.0)];
+      final s = suggestSections(cues, [null, null, null],
+          bpm: 120, beatsPerBar: 4, startSeconds: count.firstBar, countIn: count);
+      expect([for (final x in s) x.name], ['Intro', 'Seção 1']);
+      final t = suggestSections(cues, ['Intro', '1 2 3 4', 'Verso'],
+          bpm: 120, beatsPerBar: 4, startSeconds: count.firstBar, countIn: count);
+      expect([for (final x in t) x.name], ['Intro', 'Verso']);
+      expect(t.last.startBar, 3); // fala em 6,6 s; compassos de 2 s a partir de 2,5 s
+    });
+  });
 }

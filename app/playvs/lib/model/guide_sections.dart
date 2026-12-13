@@ -71,6 +71,45 @@ List<GuideCue> detectCues(
   return cues;
 }
 
+/// Pré-contagem da guia ("1, 2, 3, 4" antes do primeiro compasso), achada pelo ritmo das
+/// palavras (R10).
+class CountIn {
+  CountIn(this.onsets, this.beat);
+
+  /// Começo de cada palavra da contagem, em segundos.
+  final List<double> onsets;
+
+  /// Duração do tempo pela cifra (60 / BPM).
+  final double beat;
+
+  double get start => onsets.first;
+
+  /// O primeiro compasso começa um tempo depois da última palavra da contagem.
+  double get firstBar => onsets.last + beat;
+  int get words => onsets.length;
+}
+
+/// Acha a pré-contagem nos primeiros [searchSeconds] da guia (R10): a primeira sequência de pelo
+/// menos 3 palavras curtas, uma em cada tempo do [bpm] (diferença de até 15% do tempo), sem
+/// precisar do reconhecimento de fala. Nula se não houver.
+CountIn? detectCountIn(Float32List samples, {required double bpm, int rate = kGuideRate, double searchSeconds = 90}) {
+  final n = math.min(samples.length, (searchSeconds * rate).round());
+  final words = detectCues(Float32List.sublistView(samples, 0, n), rate: rate, joinGap: 0.05, minLength: 0.06);
+  final beat = 60.0 / bpm;
+  bool short(GuideCue w) => w.length < beat * 0.9;
+  for (var i = 0; i + 2 < words.length; i++) {
+    if (!short(words[i])) continue;
+    final run = [words[i].start];
+    var j = i + 1;
+    while (j < words.length && short(words[j]) && ((words[j].start - run.last) - beat).abs() <= beat * 0.15) {
+      run.add(words[j].start);
+      j++;
+    }
+    if (run.length >= 3) return CountIn(run, beat);
+  }
+  return null;
+}
+
 /// O que uma fala diz.
 enum CueKind { section, again, count, unknown }
 
@@ -232,12 +271,14 @@ int totalBars(double songSeconds, {required double bpm, required int beatsPerBar
 /// Monta as seções propostas a partir das falas e do texto de cada uma (nulo = sem
 /// reconhecimento) (R4, R5). Contagens são ignoradas; "de novo" repete o nome anterior; fala sem
 /// nome reconhecido usa as palavras ouvidas (até 3) ou vira "Seção N" para a pessoa nomear.
+/// Com [countIn], as falas antes do 1º compasso que não dizem uma seção ficam de fora.
 List<SuggestedSection> suggestSections(
   List<GuideCue> cues,
   List<String?> heard, {
   required double bpm,
   required int beatsPerBar,
   required double startSeconds,
+  CountIn? countIn,
 }) {
   final out = <SuggestedSection>[];
   final named = <bool>[]; // a seção de mesmo índice em out veio de uma palavra de seção
@@ -246,6 +287,10 @@ List<SuggestedSection> suggestSections(
     final text = i < heard.length ? heard[i] : null;
     final label = text == null ? const CueLabel(CueKind.unknown) : classifyCue(text);
     if (label.kind == CueKind.count) continue;
+    // Falas antes do 1º compasso são a contagem (ou conversa), a não ser que digam uma seção.
+    if (countIn != null && label.kind != CueKind.section && cues[i].start < countIn.firstBar) {
+      continue;
+    }
     final bar = cueStartBar(cues[i], bpm: bpm, beatsPerBar: beatsPerBar, startSeconds: startSeconds);
     String name;
     switch (label.kind) {
