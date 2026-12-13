@@ -1,31 +1,33 @@
-# 0007 – Cifra colada de sites (Cifra Club e outros)
+# 0007 – Cifra de sites, colada ou pelo link (Cifra Club e outros)
 
 Status: Rascunho (pedido do Fabiano em 13/12/2026: "buscar cifra nos sites (tipo cifraclub), ou
-então mandar o link da cifra e ele já carregar"). O rumo (colar o texto, link ou busca) aguarda a
-escolha dele; este rascunho segue o recomendado, colar o texto.
+então mandar o link da cifra e ele já carregar"). Ele escolheu, num cartão, colar o texto e também
+o link; a busca dentro do app ficou de fora.
 Fase: exceção do ADR-004 (antes do Portão 1), sobre a tela Montagem da spec 0004
 Relacionadas: spec 0004 (Montagem, arquivo de cifra), spec 0006 (seções pela guia)
 
 ## Objetivo
 
 Na Montagem, a pessoa copia a cifra de um site (Cifra Club, Letras, E-Chords, um bloco de notas)
-e cola no app. O app reconhece seções, acordes e letra, monta o rascunho no formato do playvs
+e cola no app, ou cola o link da página da cifra. O app reconhece seções, acordes e letra, monta o rascunho no formato do playvs
 (compassos) e mostra uma prévia para revisar antes de aplicar.
 
-## Por que colar e não buscar ou baixar pelo link
+## Por que colar e link, e não busca
 
-- Os sites de cifra não têm API pública. Buscar ou baixar exige raspar o HTML, que quebra quando
-  o layout muda e fica numa zona cinzenta dos termos de uso (o E-Chords limita as cifras a
-  estudo; projetos que raspam o Cifra Club avisam que o conteúdo é do site).
-- Copiar e colar é o uso pessoal que o site já permite no navegador, e não precisa de internet
-  no app.
-- O trabalho difícil é o mesmo nos três caminhos: a cifra do site é acorde em cima da letra, sem
-  compassos. Se um dia vier o link, ele só troca a origem do texto.
+- Os sites de cifra não têm API pública. Baixar pelo link exige ler o HTML, que quebra quando o
+  layout muda e fica numa zona cinzenta dos termos de uso (o E-Chords limita as cifras a estudo;
+  projetos que raspam o Cifra Club avisam que o conteúdo é do site). Por isso o link é só um
+  atalho: uma página que a pessoa escolheu, baixada uma vez no notebook dela, como o navegador
+  faria, e colar o texto continua sendo o caminho que sempre funciona.
+- Busca dentro do app faria muitas requisições automáticas ao site; fica fora.
+- O trabalho difícil é o mesmo nos dois caminhos: a cifra do site é acorde em cima da letra, sem
+  compassos. O link só troca a origem do texto.
 
 ## Fora do escopo
 
-- Buscar músicas nos sites ou baixar a página pelo link (ver acima; se o Fabiano escolher, vira
-  uma seção nova desta spec antes do código).
+- Buscar músicas nos sites (ver acima).
+- Páginas que precisam de login, cifras "Pro" pagas e versões simplificadas: o app lê só a
+  página do link como ela vem.
 - Tablaturas (linhas `E|---`): são ignoradas.
 - Saber a duração real de cada acorde: o site não diz; a pessoa ajusta na Montagem.
 - Posicionar as seções no tempo: continua sendo o `inicio` da cifra, a marcação manual ou a
@@ -45,7 +47,9 @@ e cola no app. O app reconhece seções, acordes e letra, monta o rascunho no fo
 | R8 | BPM, compasso e início vêm da cifra atual ou, sem ela, do que foi detectado (spec 0004, R19); sem BPM nenhum, a prévia pede o BPM antes de aplicar | Obrigatório |
 | R9 | Nada muda até "Aplicar"; aplicar troca seções, acordes e letra do rascunho, que vai ao disco ao salvar, como qualquer edição | Obrigatório |
 | R10 | Texto sem nenhuma linha de acordes é recusado com o motivo; linhas não entendidas aparecem na prévia como "ignoradas" | Obrigatório |
-| R11 | Também aceita ChordPro (`[C]letra`, `{title}`, `{key}`, `{start_of_chorus}`) | Desejável |
+| R11 | Colar um link `https://` de host conhecido (cifraclub.com.br, cifraclub.com, letras.mus.br, e-chords.com) baixa aquela página uma vez, extrai o texto da cifra e segue o mesmo caminho da cifra colada, com a prévia | Obrigatório |
+| R12 | O download tem tempo máximo de 15 s e até 2 MB, só HTTPS, redirecionamentos só para os mesmos hosts, sem cookies nem login; falha (sem internet, página mudou, bloqueio) diz o motivo e sugere copiar e colar o texto | Obrigatório |
+| R13 | Também aceita ChordPro (`[C]letra`, `{title}`, `{key}`, `{start_of_chorus}`) | Desejável |
 
 ## Design
 
@@ -53,6 +57,12 @@ e cola no app. O app reconhece seções, acordes e letra, monta o rascunho no fo
   PastedChart` (seções, linhas com acordes e letra, tom, capo, linhas ignoradas). Acorde pelo
   mesmo leitor de `chord_chart.dart`, ampliado para as grafias dos sites (`7M`, `4`, `9`, `(9)`,
   `°`, `º`, `m7(b5)`); o que o leitor do playvs não aceitar é reescrito na grafia dele.
+- **Link (`lib/model/chord_link.dart`):** `isChordLink(texto)` reconhece o link colado no mesmo
+  campo. `fetchChordPage(url)` faz um GET com `HttpClient` do Dart (User-Agent "playvs"), com os
+  limites de R12, num isolate. `extractChordText(html, host)` é pura: no Cifra Club e no Letras
+  pega o `<pre>` da cifra, tira as tags de acorde (`<b>`) e as tablaturas, decodifica entidades
+  HTML e devolve o texto; título e artista do `<h1>`/`<h2>` vão para a prévia. Cada host tem um
+  extrator pequeno; host novo é um extrator novo.
 - **Para compassos:** `PastedChart.toChart(acordesPorCompasso, bpm, compasso, inicio)` →
   `ChordChart` da spec 0004, com o mesmo gravador (`formato: 1`). Seção repetida pelo nome sem
   acordes (o site escreve só "[Refrão]" na segunda vez) repete a primeira, como no formato.
@@ -73,6 +83,9 @@ e cola no app. O app reconhece seções, acordes e letra, monta o rascunho no fo
 | Capotraste | Acordes sobem N semitons; aviso "Capo 2: acordes escritos em G soam em A" |
 | Sem BPM | "Aplicar" desligado até a pessoa digitar o BPM |
 | Música tocando | Botão desligado ("Pare a música para colar a cifra") |
+| Link de host desconhecido | "Este site ainda não é lido pelo link; copie e cole o texto da cifra" |
+| Sem internet ou tempo esgotado | "Não consegui abrir o link (motivo); copie e cole o texto da cifra" |
+| Página sem cifra reconhecível (layout mudou) | "Não achei a cifra nesta página; copie e cole o texto" |
 
 ## Critérios de aceite
 
@@ -89,16 +102,24 @@ e cola no app. O app reconhece seções, acordes e letra, monta o rascunho no fo
 - A6 (R10): texto sem acordes é recusado; acorde desconhecido aparece em "ignoradas".
 - A7 (R1, R9): na Montagem, colar, revisar e aplicar muda só o rascunho até salvar; tocando, o
   botão fica desligado.
-- A8: à mão, no notebook, 5 cifras reais copiadas do Cifra Club pelo Fabiano viram rascunhos que
-  precisam só de ajuste de compassos (sem acorde ou letra perdidos).
+- A8 (R11, R12): páginas HTML de teste no formato do Cifra Club e do Letras (escritas para o teste)
+  dão o mesmo texto que a cifra colada; host desconhecido, `http://`, redirecionamento para outro
+  host, página de 3 MB e tempo esgotado (servidor local) são recusados com o motivo.
+- A9: à mão, no notebook, 5 cifras reais copiadas do Cifra Club pelo Fabiano viram rascunhos que
+  precisam só de ajuste de compassos (sem acorde ou letra perdidos), pelo texto e pelo link.
 
 ## Plano de teste
 
 - A1 a A6: `app/playvs/test/chord_paste_test.dart`, com textos de teste escritos para o teste.
+- A8: `app/playvs/test/chord_link_test.dart`, com HTML de teste e um `HttpServer` local.
 - A7: `app/playvs/test/arrange_test.dart` (widget).
-- A8: à mão; as cifras reais não entram no repositório.
+- A9: à mão; as cifras reais não entram no repositório.
 
 ## Riscos
+
+- O link quebra quando o site muda o HTML ou bloqueia o acesso; a mensagem sempre aponta para
+  copiar e colar, que não depende disso. Os termos de uso do Cifra Club não puderam ser lidos de
+  forma automática; o app baixa só a página que a pessoa colou, para uso dela.
 
 - Os sites mudam a grafia; acorde não reconhecido aparece na prévia em vez de sumir.
 - "1 acorde = 1 compasso" erra em músicas com acordes de 2 tempos; a escolha por seção e a edição
