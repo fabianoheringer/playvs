@@ -1,0 +1,51 @@
+# Pesos do BTC para os acordes pelo áudio (spec 0008, R13; ADR-008). Converte o checkpoint do
+# BTC (versão fixa, SHA-256 conferido) e publica o btc-large-v1.bin no playvs-releases, na versão
+# "modelo-btc-v1", de onde o app baixa. A versão não é marcada como a mais recente, para não
+# atrapalhar o releases/latest das atualizações do app (spec 0005). Se ela já existe, nada muda.
+name: modelos
+
+on:
+  push:
+    branches: [main]
+    paths: ['tools/btc-convert/**', '.github/workflows/modelos.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASES_REPO: fabianoheringer/playvs-releases
+  TAG: modelo-btc-v1
+
+jobs:
+  btc:
+    name: Pesos do BTC
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      - name: Converter
+        run: tools/btc-convert/fetch_and_convert.sh btc-large-v1.bin
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ secrets.PLAYVS_RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::error::falta o segredo PLAYVS_RELEASES_TOKEN"; exit 1; fi
+          cp tools/btc-convert/LICENSE-BTC.txt LICENSE-BTC.txt
+          if gh release view "$TAG" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            # A versão existe: confere se os dois arquivos estão lá (uma publicação pode ter
+            # parado no meio) e manda de novo o que faltar.
+            have=$(gh release view "$TAG" --repo "$RELEASES_REPO" --json assets --jq '.assets[].name')
+            for f in btc-large-v1.bin LICENSE-BTC.txt; do
+              if ! grep -qx "$f" <<<"$have"; then
+                echo "Faltava $f na versão $TAG: enviando."
+                gh release upload "$TAG" "$f" --repo "$RELEASES_REPO" --clobber
+              fi
+            done
+            echo "A versão $TAG está completa no $RELEASES_REPO."
+            exit 0
+          fi
+          gh release create "$TAG" btc-large-v1.bin LICENSE-BTC.txt --repo "$RELEASES_REPO" \
+            --title "Pesos do BTC para os acordes (v1)" --latest=false \
+            --notes "Pesos do BTC (https://github.com/jayg996/BTC-ISMIR19, licença MIT) convertidos para o playvs. SHA-256 92cc037e338bd77b32720768282f694882865f06b44c31cc9d1b047473fcb7d5."
