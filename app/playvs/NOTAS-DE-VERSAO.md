@@ -10,6 +10,8 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 - Segurar: repete a seção até o sinal do líder; toque em Seguir (ou em Segurar de novo) e a música segue para a próxima seção.
 - Pausa fade: segure o botão por 0,7 s e o som cai em 1,5 s até parar, guardando a posição; Tocar continua dali com uma subida rápida.
 - Mudos rápidos: novo botão Banda toda, que muta (ou volta) todos os stems da banda de uma vez, sem mexer no click e na guia.
+- Montagem: botão "Fim aqui" (e o desfazer ao lado). Toque a música, pause onde ela de fato acaba e clique: dali em diante o app trata a música como terminada, e o tempo total, o Palco e o Setlist mostram a duração nova. Serve para multitracks que ficaram gravando depois do fim. Nenhum arquivo é apagado ou alterado; o trecho depois do fim aparece apagado na linha do tempo e dá para mover o fim ou tirar com o botão de desfazer.
+- Montagem: tocando pela linha do tempo, a Estrutura e a letra agora acompanham a música e trocam de seção sozinhas. Antes, depois de editar uma letra e dar play, elas ficavam paradas na seção anterior.
 - Fica para depois: mudar o andamento sem mudar o tom, para ensaio. Precisa de um processamento de áudio que o motor ainda não tem.
 
 ## 0.7.1 – 14/12/2026
