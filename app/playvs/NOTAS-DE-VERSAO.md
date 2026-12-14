@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.11.0 – 14/12/2026
+- Biblioteca no Dropbox: novo botão de nuvem na Montagem ("Enviar para a biblioteca"). Na primeira vez, o app abre o Dropbox no navegador; você permite o PlayTracks, copia o código que ele mostra e cola no app. Depois, "Enviar" manda a pasta da música (stems, cifra, mix e os dados da música) para Apps/PlayTracks, para depois aparecer no iPad. Preencha antes o botão de informação ("Dados da música").
+- O envio retoma de onde parou: o que já subiu igual não sobe de novo, e a música só aparece na biblioteca quando todos os arquivos chegaram.
+- O app não usa a internet com a música tocando: com ela tocando, a janela da biblioteca pede para parar primeiro.
+
 ## 0.10.0 – 14/12/2026
 - O app agora se chama PlayTracks (janela, atalhos, instalador e textos). A atualização continua funcionando e seus dados (setlists, músicas, mix) não mudam de lugar.
 - Dados da música: nova janela "Dados da música" na Montagem, com título, artista, gênero, tom original, BPM, compasso, idioma, etiquetas e observações. O BPM, o tom e o compasso detectados entram como sugestão. Ficam no arquivo playvs-song.json, dentro da pasta da música, e vão junto quando ela for para a biblioteca.
