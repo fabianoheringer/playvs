@@ -146,7 +146,7 @@ inicio: 2.5
 | R34 | Mixer: medidor de nível em cada stem (depois do fader e da soma em mono) e na saída de cada bus (depois do ganho do perfil, antes do limite a ±1), com barra de RMS, traço de pico e o pico em dBFS escrito; escala de -60 a +6 dBFS, verde até -18, amarelo até -6, vermelho acima; a saída que passa de 0 dBFS mostra CORTE até a pessoa tocar nela. O motor calcula no callback (pico com queda de 20 dB/s, RMS de 300 ms) e publica por `pv_engine_get_levels` (pedido do Fabiano em 14/12/2026, para achar por que os stems soam baixos) | Obrigatório |
 | R35 | Mixer: knob de ganho de entrada em cada stem, de -12 a +24 dB em passos de 0,5 dB, somado ao fader (ganho efetivo = ganho de entrada + fader); arrastar para cima ou para baixo muda, a roda do mouse muda 0,5 dB, dois toques voltam a 0 dB; salvo com a mix da música (`trimDb`; mix antiga sem o campo vale 0) e desligado com a mix travada (pedido do Fabiano em 14/12/2026) | Obrigatório |
 | R36 | Mixer: quando as faixas não cabem na largura, uma barra de rolagem horizontal fica sempre visível embaixo e pode ser arrastada; a roda do mouse fora de um knob rola para os lados (no knob, muda o ganho) (pedido do Fabiano em 14/12/2026: com muitos stems as faixas ficavam cortadas) | Obrigatório |
-| R37 | Montagem: "Fim da música aqui" marca o fim no ponto do cursor; a música passa a acabar ali (transição parar ou seguir do R17, pré-carga da próxima 12 s antes, tempo total, Palco e Setlist), o trecho depois aparece apagado na linha do tempo e não toca; o fim pode ser movido, e "Tirar o fim" volta ao fim dos arquivos. Nenhum arquivo muda; o fim é salvo com a música e vale na próxima vez que ela for carregada (pedido do Fabiano em 14/12/2026: multitrack baixada com mais de 20 min gravados depois do fim) | Obrigatório |
+| R37 | Montagem: o botão "Fim aqui" (dica "Fim da música aqui") marca o fim no ponto do cursor; a música passa a acabar ali (transição parar ou seguir do R17, pré-carga da próxima 12 s antes, tempo total, Palco e Setlist), o trecho depois aparece apagado na linha do tempo e não toca; o fim pode ser movido, e o botão de desfazer ao lado ("Tirar o fim") volta ao fim dos arquivos. Nenhum arquivo muda; o fim é salvo com a música e vale na próxima vez que ela for carregada (pedido do Fabiano em 14/12/2026: multitrack baixada com mais de 20 min gravados depois do fim) | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -417,7 +417,7 @@ inicio: 2.5
   5 s mais um bloco; com "seguir", a próxima entra no quadro 240000; `endSample` 0 ou negativo dá
   `PV_ERR_FORMAT` e 20 s toca os 10 s; manifesto sem o campo toca
   os 10 s.
-- A37 (R37): teste de widget: na Montagem, com o cursor em 4:58, "Fim da música aqui" grava
+- A37 (R37): teste de widget: na Montagem, com o cursor em 4:58, "Fim aqui" grava
   `endSample` = 14304000 no manifesto, o tempo total vira 4:58.000 e o trecho depois fica apagado;
   "Tirar o fim" remove o campo e o total volta a 29:58.650; o Palco mostra o total novo.
 

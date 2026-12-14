@@ -67,11 +67,15 @@ struct StemDef {
 };
 
 // Grava a música em dir/<nome>/ e devolve o caminho do manifesto (UTF-8).
-inline std::string writeSong(const fs::path& dir, const std::string& name, const std::vector<StemDef>& stems) {
+// endSample > 0 grava o fim marcado da música (spec 0004, R37); <= 0 deixa o campo de fora.
+inline std::string writeSong(const fs::path& dir, const std::string& name, const std::vector<StemDef>& stems,
+                             int64_t endSample = 0) {
   const fs::path songDir = dir / name;
   fs::create_directories(songDir);
   std::ofstream m(songDir / "poc-manifest.json", std::ios::binary | std::ios::trunc);
-  m << "{\n  \"format\": 0,\n  \"title\": \"" << name << "\",\n  \"sampleRate\": 48000,\n  \"stems\": [\n";
+  m << "{\n  \"format\": 0,\n  \"title\": \"" << name << "\",\n  \"sampleRate\": 48000,\n";
+  if (endSample > 0) m << "  \"endSample\": " << endSample << ",\n";
+  m << "  \"stems\": [\n";
   for (std::size_t i = 0; i < stems.size(); ++i) {
     const StemDef& s = stems[i];
     writeWav16(songDir / (s.id + ".wav"), s.channels, s.frames, s.fn, s.rate);

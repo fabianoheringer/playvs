@@ -539,6 +539,10 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           chart: d ?? (song.analysis?.bpm != null ? _fromAnalysis(song) : null),
           onMark: (t) => _mark(song, t),
           onSetStart: (t) => _setStart(song, t),
+          onSetEnd: (t) async {
+            final msg = await c.setSongEnd(song, t);
+            if (mounted) _say(msg);
+          },
           onJump: _jumped,
         ),
         Padding(

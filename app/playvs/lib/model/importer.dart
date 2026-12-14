@@ -64,6 +64,8 @@ void writeManifest(Song song) {
     'format': 0,
     'title': song.title,
     'sampleRate': 48000,
+    // Fim marcado na Montagem (spec 0004, R37); o motor toca até ele.
+    if (song.endFrame != null) 'endSample': song.endFrame,
     'stems': [
       for (final s in song.stems) {'id': s.id, 'file': s.file, 'role': s.role, 'gainDb': gains[s.id] ?? 0},
     ],

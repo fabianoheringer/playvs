@@ -22,6 +22,8 @@ struct StemManifest {
 struct SongManifest {
   std::string title;
   std::vector<StemManifest> stems;
+  // Fim marcado na Montagem (spec 0004, R37), em quadros a 48 kHz; 0 = fim dos arquivos.
+  int64_t end_sample = 0;
 };
 
 inline constexpr std::size_t kMaxStemsPerSong = 64;

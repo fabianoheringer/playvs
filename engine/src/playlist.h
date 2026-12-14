@@ -44,7 +44,7 @@ struct StemInfo {
 struct SongInfo {
   std::string title;
   std::vector<StemInfo> stems;
-  int64_t frames = 0;  // a música dura o stem mais longo
+  int64_t frames = 0;  // a música dura o stem mais longo, ou até o fim marcado (spec 0004, R37)
 };
 
 enum class SlotState : int32_t { Free = 0, Loading = 1, Ready = 2, Active = 3, Done = 4 };

@@ -320,6 +320,15 @@ pv_result parseManifest(std::string_view text, SongManifest& out, std::string* e
   if (const Json* title = root.get("title"); title != nullptr && title->kind == Json::Kind::String)
     out.title = title->text;
 
+  // Fim marcado (spec 0004, R37): inteiro positivo de quadros a 48 kHz; sem o campo, 0.
+  if (const Json* end = root.get("endSample"); end != nullptr) {
+    constexpr double kMaxEnd = 9.0e15;  // cabe num int64_t e num double sem perder a unidade
+    if (end->kind != Json::Kind::Number || !(end->number >= 1.0 && end->number <= kMaxEnd) ||
+        end->number != std::floor(end->number))
+      return setError(error, PV_ERR_FORMAT, "endSample precisa ser um número inteiro de quadros maior que 0");
+    out.end_sample = static_cast<int64_t>(end->number);
+  }
+
   const Json* stems = root.get("stems");
   if (stems == nullptr || stems->kind != Json::Kind::Array)
     return setError(error, PV_ERR_IO, "manifesto sem a lista stems");
