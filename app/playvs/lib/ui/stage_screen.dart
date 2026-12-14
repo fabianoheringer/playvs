@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
+import '../controller/stage_cues.dart';
 import '../engine/engine.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
@@ -199,6 +200,8 @@ class _Center extends StatelessWidget {
         )
       else
         const Spacer(),
+      const SizedBox(height: 10),
+      _ShowControls(c: c),
       const SizedBox(height: 10),
       _Transport(c: c),
     ]);
@@ -506,6 +509,174 @@ class _Transport extends StatelessWidget {
   }
 }
 
+/// Controles de show: seções para pular, loop, segurar, seguir, Final e pausa com fade. Tudo com
+/// toque simples ou duplo e alvos de pelo menos 64 px, para o iPad e o monitor touch: nada
+/// depende de passar o mouse, de botão direito ou de roda.
+class _ShowControls extends StatelessWidget {
+  const _ShowControls({required this.c});
+  final ShowController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final q = c.cues;
+    final names = q.names;
+    final can = q.available;
+    final current = can ? q.currentName : null;
+    final (loopLabel, loopSub) = q.loopPending
+        ? ('Loop…', 'toque de novo: sem parar')
+        : switch (q.mode) {
+            CueMode.once => ('Loop 1x', 'toque para sair'),
+            CueMode.loop => ('Loop ∞', 'volta ${q.laps + 1} · toque para sair'),
+            CueMode.hold => ('Loop', 'segurando'),
+            CueMode.off => ('Loop', '1 toque: 1x · 2: sempre'),
+          };
+    final holding = q.mode == CueMode.hold;
+    return _Panel(
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          height: 64,
+          child: names.isEmpty
+              ? const Center(
+                  child: Text('Marque as seções na Montagem para pular entre elas',
+                      key: Key('cue-no-sections'), style: TextStyle(fontSize: 14, color: PvColors.textDim)))
+              : ListView.separated(
+                  key: const Key('cue-sections'),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: names.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => _CueButton(
+                    key: Key('cue-section-${names[i]}'),
+                    width: 128,
+                    label: names[i],
+                    sub: q.pendingTarget == names[i] ? 'no fim do compasso' : (names[i] == current ? 'tocando' : null),
+                    highlight: names[i] == current || q.pendingTarget == names[i],
+                    enabled: can && !q.fading,
+                    onTap: () => q.jumpTo(names[i]),
+                  ),
+                ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 64,
+          child: Row(children: [
+            Expanded(
+              child: _CueButton(
+                key: const Key('cue-loop'),
+                icon: Icons.repeat,
+                label: loopLabel,
+                sub: loopSub,
+                highlight: q.mode == CueMode.once || q.mode == CueMode.loop || q.loopPending,
+                enabled: (can && !q.fading) || q.mode != CueMode.off,
+                onTap: q.loopPress,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _CueButton(
+                key: const Key('cue-hold'),
+                icon: Icons.pause_circle_outline,
+                label: 'Segurar',
+                sub: holding ? 'volta ${q.laps + 1}' : 'repete até seguir',
+                highlight: holding,
+                enabled: (can && !q.fading) || holding,
+                onTap: q.holdPress,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _CueButton(
+                key: const Key('cue-release'),
+                icon: Icons.east,
+                label: 'Seguir',
+                sub: q.mode == CueMode.off ? null : 'sai no fim da volta',
+                enabled: q.mode != CueMode.off || q.pendingTarget != null,
+                onTap: q.release,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _CueButton(
+                key: const Key('cue-final'),
+                icon: Icons.flag,
+                label: 'Final',
+                sub: q.pendingTarget != null && q.pendingTarget == q.finalSection()?.name ? 'no fim do compasso' : null,
+                highlight: q.pendingTarget != null && q.pendingTarget == q.finalSection()?.name,
+                enabled: can && !q.fading && names.isNotEmpty,
+                onTap: q.jumpToFinal,
+              ),
+            ),
+            const SizedBox(width: 8),
+            HoldButton(
+              key: const Key('cue-fade'),
+              semanticLabel: 'Pausa com fade (segure)',
+              width: 132,
+              height: 64,
+              hold: const Duration(milliseconds: 700),
+              enabled: c.isPlaying && !q.fading,
+              onHeld: q.fadePause,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(q.fading ? Icons.volume_down : Icons.volume_mute, size: 24),
+                  Text(q.fading ? 'Fade…' : 'Pausa fade',
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  const Text('segure', style: TextStyle(fontSize: 11, color: PvColors.textDim)),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _CueButton extends StatelessWidget {
+  const _CueButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.sub,
+    this.width,
+    this.highlight = false,
+    this.enabled = true,
+  });
+  final String label;
+  final String? sub;
+  final IconData? icon;
+  final double? width;
+  final bool highlight;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(64, 64),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        backgroundColor: highlight ? PvColors.accent.withValues(alpha: 0.22) : null,
+        foregroundColor: highlight ? PvColors.accent : PvColors.text,
+        side: BorderSide(color: highlight ? PvColors.accent : PvColors.line),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      onPressed: enabled ? onTap : null,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[Icon(icon, size: 22), const SizedBox(width: 4)],
+            Text(label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          ]),
+          if (sub != null) Text(sub!, style: const TextStyle(fontSize: 11, color: PvColors.textDim)),
+        ]),
+      ),
+    );
+    return width == null ? b : SizedBox(width: width, child: b);
+  }
+}
+
 class _SquareButton extends StatelessWidget {
   const _SquareButton({super.key, required this.icon, required this.label, required this.onTap, this.enabled = true});
   final IconData icon;
@@ -574,6 +745,19 @@ class _RightPanel extends StatelessWidget {
             if (c.mixLocked) const Icon(Icons.lock, size: 16, color: PvColors.warning),
           ]),
           const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SizedBox(
+              height: 52,
+              child: _MuteToggle(
+                key: const Key('quick-mute-band'),
+                label: 'Banda toda',
+                muted: song != null && c.bandMuted(song),
+                enabled: song != null && !c.mixLocked && song.stems.any((s) => s.bus == 1),
+                onTap: () => c.toggleBandMute(song!),
+              ),
+            ),
+          ),
           for (final (role, label) in [('click', 'Click'), ('guide', 'Guia')])
             Padding(
               padding: const EdgeInsets.only(bottom: 8),

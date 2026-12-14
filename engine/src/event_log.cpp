@@ -66,8 +66,9 @@ const char* eventTypeName(int32_t type) {
       "DEVICE_OPENED",      "DEVICE_LOST",        "DEVICE_REOPENED",      "ROUTE_LOST",          "ROUTE_RESTORED",
       "INTERRUPTION_BEGAN", "INTERRUPTION_ENDED", "MEDIA_SERVICES_RESET", "SONG_STARTED",        "SONG_ENDED",
       "LATE_CALLBACK",      "MISSED_CALLBACK",    "DISK_UNDERRUN",        "LOOPBACK_GLITCH",     "DRIVER_XRUN",
-      "LATE_COMMAND",       "BUFFER_SIZE_CHANGED", "SAMPLE_RATE_CHANGED", "ERROR"};
-  static_assert(std::size(names) == PV_EV_ERROR + 1, "nome faltando para algum PV_EV_*");
+      "LATE_COMMAND",       "BUFFER_SIZE_CHANGED", "SAMPLE_RATE_CHANGED", "ERROR",
+      "JUMP",               "JUMP_MISSED"};
+  static_assert(std::size(names) == PV_EV_JUMP_MISSED + 1, "nome faltando para algum PV_EV_*");
   return type >= 0 && type < static_cast<int32_t>(std::size(names)) ? names[type] : "?";
 }
 

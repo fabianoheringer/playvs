@@ -34,24 +34,58 @@ void assignSlot(Playlist& p, SongSlot& slot, int32_t song, int64_t clock, int64_
   slot.stemCount = static_cast<uint32_t>(info.stems.size());
   slot.frames = info.frames;
   slot.playPosition.store(start, std::memory_order_relaxed);
+  slot.altGen.store(0, std::memory_order_relaxed);
+  slot.altTriedGen = 0;
   for (uint32_t i = 0; i < slot.stemCount; ++i) {
     StemStream& st = slot.stems[i];
     const StemInfo& si = info.stems[i];
-    st.ring.reset(start);
+    st.active.store(0, std::memory_order_release);
+    st.rings[0].reset(start);
+    st.rings[1].reset(start);
+    st.readers[1].close();
+    st.altOpen = false;
     st.gain = si.gain;
     st.bus = si.bus;
     st.failed = false;
-    if (st.reader.open(si.path.c_str()) != PV_OK || st.reader.info().channels != si.channels) {
+    if (st.readers[0].open(si.path.c_str()) != PV_OK || st.readers[0].info().channels != si.channels) {
       // O arquivo mudou depois de set_playlist: o stem sai em silêncio e a música segue.
       st.failed = true;
-      pushDiskError(p, clock, si.id + ": " + st.reader.error());
-    } else if (start > 0 && st.reader.seek(std::min<int64_t>(start, st.reader.info().frames)) != PV_OK) {
+      pushDiskError(p, clock, si.id + ": " + st.readers[0].error());
+    } else if (start > 0 && st.readers[0].seek(std::min<int64_t>(start, st.readers[0].info().frames)) != PV_OK) {
       // Stem mais curto que a posição: fica no fim dele e sai em silêncio, como no fim normal.
       st.failed = true;
-      pushDiskError(p, clock, si.id + ": " + st.reader.error());
+      pushDiskError(p, clock, si.id + ": " + st.readers[0].error());
     }
   }
   setState(slot, SlotState::Loading);
+}
+
+// Escreve em `ring` o que o leitor `reader` tem a partir da posição de escrita, até encher o
+// buffer, o fim da música ou o fim do stem. Só a linha de disco.
+void pumpRing(Playlist& p, const SongSlot& slot, StemStream& st, StemRing& ring, WavReader& reader, int64_t clock) {
+  const uint32_t channels = st.failed ? 1u : reader.info().channels;
+  for (;;) {
+    const int64_t left = slot.frames - ring.writePosition();
+    const uint32_t n = static_cast<uint32_t>(
+        std::min<int64_t>({static_cast<int64_t>(ring.writable()), left, WavReader::kChunkFrames}));
+    if (n == 0) break;
+    float* mono = p.scratchMono.get();
+    if (st.failed) {
+      std::fill_n(mono, n, 0.0f);
+    } else {
+      float* inter = channels == 1 ? mono : p.scratchInterleaved.get();
+      if (reader.read(inter, n, nullptr) != PV_OK) {
+        // Erro no meio da leitura: silêncio no stem e ERROR, sem parar a música.
+        st.failed = true;
+        pushDiskError(p, clock, reader.error());
+      }
+      if (channels == 2) {
+        for (uint32_t k = 0; k < n; ++k)
+          mono[k] = static_cast<float>((static_cast<double>(inter[2 * k]) + inter[2 * k + 1]) * 0.5);
+      }
+    }
+    ring.write(mono, n);
+  }
 }
 
 // Completa os buffers do lugar. Devolve true se todos estão cheios (ou chegaram ao fim).
@@ -61,48 +95,57 @@ bool fillSlot(Playlist& p, SongSlot& slot, int64_t clock) {
   const uint32_t lowWater = p.lowWaterFrames();
   for (uint32_t i = 0; i < slot.stemCount; ++i) {
     StemStream& st = slot.stems[i];
-    const uint32_t channels = st.failed ? 1u : st.reader.info().channels;
+    StemRing& ring = st.ring();
+    WavReader& reader = st.reader();
 
-    int64_t r = st.ring.readPositionForWriter();
-    int64_t w = st.ring.writePosition();
+    int64_t r = ring.readPositionForWriter();
+    int64_t w = ring.writePosition();
     if (r > w) {
       // O callback passou do disco (DISK_UNDERRUN): recomeça na posição dele.
-      st.ring.skipWriterTo(r);
+      ring.skipWriterTo(r);
       w = r;
-      if (!st.failed && st.reader.seek(std::min<int64_t>(r, st.reader.info().frames)) != PV_OK) {
+      if (!st.failed && reader.seek(std::min<int64_t>(r, reader.info().frames)) != PV_OK) {
         st.failed = true;
-        pushDiskError(p, clock, st.reader.error());
+        pushDiskError(p, clock, reader.error());
       }
     }
-    if (w - r < static_cast<int64_t>(lowWater)) {
-      for (;;) {
-        const int64_t left = slot.frames - st.ring.writePosition();
-        const uint32_t n = static_cast<uint32_t>(
-            std::min<int64_t>({static_cast<int64_t>(st.ring.writable()), left, WavReader::kChunkFrames}));
-        if (n == 0) break;
-        float* mono = p.scratchMono.get();
-        if (st.failed) {
-          std::fill_n(mono, n, 0.0f);
-        } else {
-          float* inter = channels == 1 ? mono : p.scratchInterleaved.get();
-          if (st.reader.read(inter, n, nullptr) != PV_OK) {
-            // Erro no meio da leitura: silêncio no stem e ERROR, sem parar a música.
-            st.failed = true;
-            pushDiskError(p, clock, st.reader.error());
-          }
-          if (channels == 2) {
-            for (uint32_t k = 0; k < n; ++k)
-              mono[k] = static_cast<float>((static_cast<double>(inter[2 * k]) + inter[2 * k + 1]) * 0.5);
-          }
-        }
-        st.ring.write(mono, n);
-      }
-    }
-    r = st.ring.readPositionForWriter();
-    w = st.ring.writePosition();
+    if (w - r < static_cast<int64_t>(lowWater)) pumpRing(p, slot, st, ring, reader, clock);
+    r = ring.readPositionForWriter();
+    w = ring.writePosition();
     if (w - r < std::min<int64_t>(cap, slot.frames - r)) full = false;
   }
   return full;
+}
+
+// Prepara o buffer reserva de cada stem para o pulo programado: a partir de `to`, cheio. Só
+// quando o plano mudou desde a última preparação; publica altGen no fim.
+void prepareJump(Playlist& p, SongSlot& slot, int64_t clock) {
+  const JumpPlan plan = p.jump.load();
+  if (plan.from < 0 || plan.song != slot.song || plan.to < 0 || plan.to >= slot.frames) return;
+  if (slot.altTriedGen == plan.gen) return;
+  slot.altTriedGen = plan.gen;
+  const SongInfo& info = p.songs[static_cast<std::size_t>(slot.song)];
+  for (uint32_t i = 0; i < slot.stemCount; ++i) {
+    StemStream& st = slot.stems[i];
+    const int32_t alt = 1 - (st.active.load(std::memory_order_acquire) & 1);
+    StemRing& ring = st.rings[alt];
+    WavReader& reader = st.readers[alt];
+    if (!st.altOpen && !st.failed) {
+      reader.close();
+      if (reader.open(info.stems[i].path.c_str()) != PV_OK) {
+        st.failed = true;
+        pushDiskError(p, clock, info.stems[i].id + ": " + reader.error());
+      }
+      st.altOpen = true;
+    }
+    ring.reset(plan.to);
+    if (!st.failed && reader.seek(std::min<int64_t>(plan.to, reader.info().frames)) != PV_OK) {
+      st.failed = true;
+      pushDiskError(p, clock, reader.error());
+    }
+    pumpRing(p, slot, st, ring, reader, clock);
+  }
+  slot.altGen.store(plan.gen, std::memory_order_release);
 }
 
 void fillAndMaybeReady(Playlist& p, SongSlot& slot, int64_t clock) {
@@ -157,7 +200,10 @@ pv_result buildPlaylist(const char* const* manifestPaths, uint32_t count, bool r
   // Tudo alocado e zerado aqui, para o callback nunca tocar uma página nova.
   for (SongSlot& slot : p->slots) {
     slot.stems = std::make_unique<StemStream[]>(p->maxStems);
-    for (uint32_t i = 0; i < p->maxStems; ++i) slot.stems[i].ring.allocate(readAheadFrames);
+    for (uint32_t i = 0; i < p->maxStems; ++i) {
+      slot.stems[i].rings[0].allocate(readAheadFrames);
+      slot.stems[i].rings[1].allocate(readAheadFrames);
+    }
   }
   p->scratchInterleaved = std::make_unique<float[]>(static_cast<std::size_t>(WavReader::kChunkFrames) * 2);
   p->scratchMono = std::make_unique<float[]>(WavReader::kChunkFrames);
@@ -185,6 +231,7 @@ void fillPlaylist(Playlist& p, int64_t clockNow) {
 
   // A música atual antes da próxima.
   if (cs == SlotState::Loading || cs == SlotState::Ready || cs == SlotState::Active) fillAndMaybeReady(p, c, clockNow);
+  if (cs == SlotState::Active) prepareJump(p, c, clockNow);
 
   const SlotState os = stateOf(o);
   if (os == SlotState::Loading || os == SlotState::Ready) {

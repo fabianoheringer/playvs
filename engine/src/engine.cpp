@@ -58,7 +58,7 @@ constexpr std::size_t kEventQueueSize = 1024;
 
 constexpr uint32_t kMaxBlockFrames = 4096;  // maior buffer_frames aceito em pv_engine_create
 
-enum class CommandType : int32_t { Play, Stop, NextSong, SetStemGain, SetProfile };
+enum class CommandType : int32_t { Play, Stop, NextSong, SetStemGain, SetProfile, SetJump, ClearJump, FadeStop };
 
 struct Command {
   CommandType type;
@@ -68,6 +68,10 @@ struct Command {
   int32_t song;                   // SetStemGain: música para a qual o cliente traduziu o id
   int32_t stem;                   // SetStemGain: índice do stem nessa música
   double gain;                    // SetStemGain: linear, convertido de dB fora do callback
+  int64_t jump_from;              // SetJump
+  int64_t jump_to;
+  int32_t jump_repeat;
+  uint32_t fade_frames;           // FadeStop
 };
 
 // Ganho de um stem no callback (R9): rampa linear de kRampFrames que começa no carimbo.
@@ -257,6 +261,23 @@ struct pv_engine final : playvs::DeviceCallback {
   int64_t clock = 0;
   int64_t songPosition = 0;
   std::array<bool, playvs::kMaxStemsPerSong> underrunActive{};
+  // Ganho final (pausa com fade): rampa linear de mgFrom a mgTo em mgLen amostras desde mgStart.
+  double mgFrom = 1.0, mgTo = 1.0;
+  int64_t mgStart = 0, mgLen = 0;
+  double masterAt(int64_t t) const noexcept {
+    if (mgLen <= 0 || t >= mgStart + mgLen) return mgTo;
+    if (t <= mgStart) return mgFrom;
+    return mgFrom + (mgTo - mgFrom) * static_cast<double>(t - mgStart) / static_cast<double>(mgLen);
+  }
+  void setMaster(double to, int64_t start, int64_t len) noexcept {
+    mgFrom = masterAt(start);
+    mgTo = to;
+    mgStart = start;
+    mgLen = len;
+  }
+  static constexpr int64_t kPlayFadeInFrames = 7200;  // 150 ms
+  playvs::JumpPlan jp{-1, 0, 0, -1, 0, 0};  // pulo programado, do lado do áudio; cópia publicada em Playlist::jump
+  uint32_t jumpGen = 0;
   std::array<StemGain, playvs::kMaxStemsPerSong> stemGain{};
   // Medidores (R34): acumulados do bloco e valores com queda; tudo do callback.
   std::array<double, PV_MAX_STEMS> stemBlockPeak{}, stemBlockSq{}, stemPeak{}, stemMs{};
@@ -320,6 +341,9 @@ struct pv_engine final : playvs::DeviceCallback {
     waitingNext = false;
     playlistEnded = false;
     songPosition = p != nullptr ? p->startFrame : 0;  // set_playlist_at: a primeira começa no meio
+    jp = playvs::JumpPlan{-1, 0, 0, -1, 0, 0};
+    mgFrom = mgTo = 1.0;
+    mgLen = 0;
     underrunActive.fill(false);
     songMirror.store(-1, std::memory_order_release);
     resetGains();
@@ -333,7 +357,7 @@ struct pv_engine final : playvs::DeviceCallback {
     if (c == nullptr) return false;
     const int64_t need = std::min<int64_t>(audioPlaylist->lowWaterFrames(), c->frames - songPosition);
     for (uint32_t i = 0; i < c->stemCount; ++i)
-      if (static_cast<int64_t>(c->stems[i].ring.readable()) < need) return false;
+      if (static_cast<int64_t>(c->stems[i].ring().readable()) < need) return false;
     return true;
   }
 
@@ -357,11 +381,45 @@ struct pv_engine final : playvs::DeviceCallback {
     audioPlaylist->currentSlot.store(other, std::memory_order_release);
     audioPlaylist->nextRequested.store(false, std::memory_order_release);
     songPosition = 0;
+    jp = playvs::JumpPlan{-1, 0, 0, -1, 0, 0};
     o.playPosition.store(0, std::memory_order_release);
     underrunActive.fill(false);
     resetGains();
     waitingNext = false;
     if (transport != PV_TRANSPORT_STOPPED) startPlaying(at);
+  }
+
+  // A posição chegou ao ponto do pulo programado: troca para o buffer reserva de cada stem, que o
+  // disco deixou cheio a partir do destino. Sem ele pronto, o pulo perde a vez e a música segue.
+  void doJump(int64_t at) noexcept {
+    SongSlot* c = currentSlot();
+    if (c == nullptr) return;
+    const int64_t to = jp.to;
+    bool ready = c->altGen.load(std::memory_order_acquire) == jp.gen;
+    const int64_t need = std::min<int64_t>(2048, c->frames - to);
+    for (uint32_t i = 0; ready && i < c->stemCount; ++i) {
+      playvs::StemStream& s = c->stems[i];
+      if (static_cast<int64_t>(s.rings[1 - (s.active.load(std::memory_order_relaxed) & 1)].readable()) < need) ready = false;
+    }
+    if (!ready) {
+      emit(PV_EV_JUMP_MISSED, at, to, c->song);
+      jp = playvs::JumpPlan{-1, 0, 0, -1, ++jumpGen, 0};
+      audioPlaylist->jump.store(jp);
+      return;
+    }
+    for (uint32_t i = 0; i < c->stemCount; ++i) {
+      playvs::StemStream& s = c->stems[i];
+      s.active.store(1 - (s.active.load(std::memory_order_relaxed) & 1), std::memory_order_release);
+    }
+    songPosition = to;
+    underrunActive.fill(false);
+    emit(PV_EV_JUMP, at, to, c->song);
+    if (jp.repeat != 0) {
+      jp.gen = ++jumpGen;  // o disco prepara de novo o buffer reserva para a próxima volta
+    } else {
+      jp = playvs::JumpPlan{-1, 0, 0, -1, ++jumpGen, 0};
+    }
+    audioPlaylist->jump.store(jp);
   }
 
   void endOfSong(int64_t at) noexcept {
@@ -409,7 +467,17 @@ struct pv_engine final : playvs::DeviceCallback {
         SongSlot* cur = currentSlot();
         if (stateOf(*cur) == SlotState::Ready) setState(*cur, SlotState::Active);
         transport = PV_TRANSPORT_PREPARING;
+        if (masterAt(at) < 1.0) setMaster(1.0, at, kPlayFadeInFrames);  // veio de uma pausa com fade
         resolvePending(at);
+        break;
+      }
+      case CommandType::FadeStop: {
+        if (transport == PV_TRANSPORT_STOPPED || pendingCount >= pending.size()) break;
+        setMaster(0.0, at, c.fade_frames);
+        Command stop{};
+        stop.type = CommandType::Stop;
+        stop.at_sample = at + c.fade_frames;
+        pending[pendingCount++] = stop;
         break;
       }
       case CommandType::Stop:
@@ -447,6 +515,22 @@ struct pv_engine final : playvs::DeviceCallback {
         g.ramping = true;
         break;
       }
+      case CommandType::SetJump: {
+        const SongSlot* cur = currentSlot();
+        if (cur == nullptr || c.jump_from < 0 || c.jump_from >= cur->frames || c.jump_to < 0 || c.jump_to >= cur->frames) {
+          emit(PV_EV_ERROR, at, PV_ERR_INVALID_ARG);
+          break;
+        }
+        jp = playvs::JumpPlan{c.jump_from, c.jump_to, c.jump_repeat, cur->song, ++jumpGen, 0};
+        audioPlaylist->jump.store(jp);
+        break;
+      }
+      case CommandType::ClearJump:
+        if (audioPlaylist != nullptr) {
+          jp = playvs::JumpPlan{-1, 0, 0, -1, ++jumpGen, 0};
+          audioPlaylist->jump.store(jp);
+        }
+        break;
       case CommandType::SetProfile:
         profile = c.profile;
         busGain = {c.bus_gain[PV_BUS_CLICK], c.bus_gain[PV_BUS_BAND]};
@@ -468,7 +552,7 @@ struct pv_engine final : playvs::DeviceCallback {
     float* tmp = stemScratch.get();
     for (uint32_t st = 0; st < c->stemCount; ++st) {
       playvs::StemStream& s = c->stems[st];
-      const uint32_t missing = s.ring.read(tmp, n);
+      const uint32_t missing = s.ring().read(tmp, n);
       if (missing > 0) {
         if (!underrunActive[st]) {
           underrunActive[st] = true;
@@ -507,8 +591,12 @@ struct pv_engine final : playvs::DeviceCallback {
       const double* a = acc + b * kMaxBlockFrames;
       float* dst = out[ch] + offset;
       double peak = busBlockPeak[b], sq = busBlockSq[b];
+      const bool fading = mgLen > 0 && at < mgStart + mgLen;
+      const double steady = mgTo;
       for (uint32_t k = 0; k < n; ++k) {
         double v = a[k] * busGain[b];
+        if (fading) v *= masterAt(at + k);
+        else if (steady != 1.0) v *= steady;
         peak = std::max(peak, std::abs(v));
         sq += v * v;
         if (v > 1.0 || v < -1.0) {
@@ -565,9 +653,26 @@ struct pv_engine final : playvs::DeviceCallback {
       const int64_t due = nextDue();
       if (due - s < static_cast<int64_t>(n)) n = static_cast<uint32_t>(due - s);
       if (transport == PV_TRANSPORT_PLAYING) {
-        const int64_t left = currentSlot()->frames - songPosition;
+        const SongSlot* cs = currentSlot();
+        const int64_t left = cs->frames - songPosition;
         if (left < static_cast<int64_t>(n)) n = static_cast<uint32_t>(left);
-        mixSegment(out, numChannels, offset + i, n, s);
+        const bool jumpArmed = jp.from >= 0 && jp.song == cs->song;
+        if (jumpArmed) {
+          const int64_t toJump = jp.from - songPosition;
+          if (toJump < 0) {  // passou do ponto (comando atrasado): cancela
+            emit(PV_EV_JUMP_MISSED, s, jp.to, cs->song);
+            jp = playvs::JumpPlan{-1, 0, 0, -1, ++jumpGen, 0};
+            audioPlaylist->jump.store(jp);
+          } else if (toJump < static_cast<int64_t>(n)) {
+            n = static_cast<uint32_t>(toJump);
+          }
+        }
+        if (n > 0) mixSegment(out, numChannels, offset + i, n, s);
+        i += n;
+        if (transport == PV_TRANSPORT_PLAYING && jp.from >= 0 && jp.song == cs->song && songPosition == jp.from)
+          doJump(blockStart + i);
+        if (transport == PV_TRANSPORT_PLAYING && songPosition >= currentSlot()->frames) endOfSong(blockStart + i);
+        continue;
       }
       i += n;
       if (transport == PV_TRANSPORT_PLAYING && songPosition >= currentSlot()->frames) endOfSong(blockStart + i);
@@ -1004,7 +1109,7 @@ int64_t readyClockOfSong(const pv_engine* engine, int32_t song) {
 std::size_t reservedBytesPerStem(const pv_engine* engine) {
   const Playlist* p = engine->clientPlaylist.get();
   if (p == nullptr || p->maxStems == 0) return 0;
-  return p->slots[0].stems[0].ring.reservedBytes();
+  return p->slots[0].stems[0].ring().reservedBytes();
 }
 
 void setDiskPaused(pv_engine* engine, bool paused) { engine->diskPaused.store(paused, std::memory_order_relaxed); }
@@ -1297,6 +1402,39 @@ pv_result pv_engine_next_song(pv_engine* engine, int64_t at_sample) {
   if (engine->clientPlaylist == nullptr) return PV_ERR_STATE;
   Command c{};
   c.type = CommandType::NextSong;
+  c.at_sample = at_sample;
+  return enqueue(engine, c);
+}
+
+pv_result pv_engine_set_jump(pv_engine* engine, int64_t from_frame, int64_t to_frame, int32_t repeat,
+                             int64_t at_sample) {
+  if (engine == nullptr || from_frame < 0 || to_frame < 0 || from_frame == to_frame) return PV_ERR_INVALID_ARG;
+  const Playlist* p = engine->clientPlaylist.get();
+  const int32_t song = engine->songMirror.load(std::memory_order_acquire);
+  if (p == nullptr || song < 0 || static_cast<std::size_t>(song) >= p->songs.size()) return PV_ERR_STATE;
+  const int64_t frames = p->songs[static_cast<std::size_t>(song)].frames;
+  if (from_frame >= frames || to_frame >= frames) return PV_ERR_INVALID_ARG;
+  Command c{};
+  c.type = CommandType::SetJump;
+  c.at_sample = at_sample;
+  c.jump_from = from_frame;
+  c.jump_to = to_frame;
+  c.jump_repeat = repeat != 0 ? 1 : 0;
+  return enqueue(engine, c);
+}
+
+pv_result pv_engine_fade_stop(pv_engine* engine, uint32_t duration_frames, int64_t at_sample) {
+  if (engine == nullptr || duration_frames == 0) return PV_ERR_INVALID_ARG;
+  Command c{};
+  c.type = CommandType::FadeStop;
+  c.at_sample = at_sample;
+  c.fade_frames = duration_frames;
+  return enqueue(engine, c);
+}
+
+pv_result pv_engine_clear_jump(pv_engine* engine, int64_t at_sample) {
+  Command c{};
+  c.type = CommandType::ClearJump;
   c.at_sample = at_sample;
   return enqueue(engine, c);
 }

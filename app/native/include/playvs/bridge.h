@@ -54,6 +54,12 @@ PVB_EXPORT char* pvb_play(void);
 PVB_EXPORT char* pvb_stop(void);
 PVB_EXPORT char* pvb_next_song(void);
 PVB_EXPORT char* pvb_set_stem_gain(const char* stem_id, float gain_db);
+/* Pulo programado na música atual (loop, troca de seção): ao chegar ao quadro from_frame, segue em
+ * to_frame, sem corte. repeat != 0 repete a cada volta até pvb_clear_jump. Ver pv_engine_set_jump. */
+PVB_EXPORT char* pvb_set_jump(int64_t from_frame, int64_t to_frame, int32_t repeat);
+PVB_EXPORT char* pvb_clear_jump(void);
+/* Pausa com fade: a saída cai a zero em duration_ms e o transporte para, guardando a posição. */
+PVB_EXPORT char* pvb_fade_stop(uint32_t duration_ms);
 /* Mantém a tela acesa e o Windows acordado (1) ou libera (0). */
 PVB_EXPORT char* pvb_keep_awake(int32_t on);
 

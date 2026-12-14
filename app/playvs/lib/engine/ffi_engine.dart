@@ -104,6 +104,18 @@ void _worker(List<Object> init) {
               lib,
               lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>, Float),
                   Pointer<Utf8> Function(Pointer<Utf8>, double)>('pvb_set_stem_gain')(s(0), a[1] as double));
+        case 'fade_stop':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Uint32), Pointer<Utf8> Function(int)>('pvb_fade_stop')(
+                  a[0] as int));
+        case 'clear_jump':
+          return _take(lib, lib.lookupFunction<_StrFn, _StrFn>('pvb_clear_jump')());
+        case 'set_jump':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Int64, Int64, Int32),
+                  Pointer<Utf8> Function(int, int, int)>('pvb_set_jump')(a[0] as int, a[1] as int, a[2] as int));
         case 'song_info':
         case 'scan_folder':
         case 'convert_start':
@@ -274,6 +286,13 @@ class FfiEngine implements Engine {
   Future<EngineResult> nextSong() => _call('next_song');
   @override
   Future<EngineResult> setStemGain(String stemId, double gainDb) => _call('set_stem_gain', [stemId, gainDb]);
+  @override
+  Future<EngineResult> setJump(int fromFrame, int toFrame, {bool repeat = false}) =>
+      _call('set_jump', [fromFrame, toFrame, repeat ? 1 : 0]);
+  @override
+  Future<EngineResult> clearJump() => _call('clear_jump');
+  @override
+  Future<EngineResult> fadeStop(int milliseconds) => _call('fade_stop', [milliseconds]);
 
   @override
   EngineStatus readStatus() => EngineStatus.parse(_take(_lib, _stats()));

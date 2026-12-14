@@ -106,7 +106,9 @@ enum {
   PV_EV_SONG_STARTED, PV_EV_SONG_ENDED,
   PV_EV_LATE_CALLBACK, PV_EV_MISSED_CALLBACK, PV_EV_DISK_UNDERRUN,
   PV_EV_LOOPBACK_GLITCH, PV_EV_DRIVER_XRUN, PV_EV_LATE_COMMAND,
-  PV_EV_BUFFER_SIZE_CHANGED, PV_EV_SAMPLE_RATE_CHANGED, PV_EV_ERROR
+  PV_EV_BUFFER_SIZE_CHANGED, PV_EV_SAMPLE_RATE_CHANGED, PV_EV_ERROR,
+  PV_EV_JUMP,        /* pulo feito: clock_sample = amostra do pulo, value = quadro de destino */
+  PV_EV_JUMP_MISSED  /* pulo programado não feito: o buffer reserva não ficou pronto a tempo */
 };
 
 typedef struct pv_event {
@@ -140,6 +142,23 @@ pv_result pv_engine_next_song(pv_engine* engine, int64_t at_sample);
 /* Rampa linear de 64 amostras que começa exatamente em at_sample. stem_id = "id" do manifesto. */
 pv_result pv_engine_set_stem_gain(pv_engine* engine, const char* stem_id,
                                   float gain_db, int64_t at_sample);
+
+/* Pulo programado dentro da música atual (loop, troca de seção). Quando a posição da música chegar
+ * a from_frame, o som continua em to_frame, na amostra exata e sem corte, porque o disco já
+ * deixou o áudio de to_frame pronto num buffer reserva. Com repeat != 0 o pulo se repete a cada
+ * volta, até pv_engine_clear_jump. Só um pulo vale por vez: um novo troca o anterior. O comando
+ * vale a partir de at_sample; from_frame precisa estar uns 100 ms à frente da posição, senão o
+ * pulo perde a vez (PV_EV_JUMP_MISSED). Frames em 48 kHz da música; to_frame < duração e
+ * from_frame > to_frame - ou qualquer um, desde que dentro da música. */
+pv_result pv_engine_set_jump(pv_engine* engine, int64_t from_frame, int64_t to_frame, int32_t repeat,
+                             int64_t at_sample);
+/* Cancela o pulo programado (e a repetição). O que já está tocando continua normalmente. */
+pv_result pv_engine_clear_jump(pv_engine* engine, int64_t at_sample);
+
+/* Pausa com fade: o som de saída cai a zero em duration_frames a partir de at_sample e o
+ * transporte para ao fim, guardando a posição (play continua dali, com uma subida rápida de
+ * 150 ms). Rampa linear de ganho na soma final, igual em qualquer tamanho de bloco. */
+pv_result pv_engine_fade_stop(pv_engine* engine, uint32_t duration_frames, int64_t at_sample);
 
 pv_result pv_engine_get_stats(const pv_engine* engine, pv_stats* out_stats);
 /* Instantâneo consistente dos medidores (seqlock), como get_stats. */

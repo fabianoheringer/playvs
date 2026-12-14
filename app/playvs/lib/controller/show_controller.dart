@@ -17,6 +17,7 @@ import '../model/importer.dart';
 import '../model/mix.dart';
 import '../model/store.dart';
 import '../model/waveform.dart';
+import 'stage_cues.dart';
 
 enum AlertLevel { info, warning, error }
 
@@ -106,6 +107,9 @@ class ShowController extends ChangeNotifier {
   GenStatus? genStatus;
   Timer? _genTimer;
 
+  /// Controles de show do Palco: loop, pular seção, segurar, pausa com fade.
+  late final StageCues cues = StageCues(this, onChanged: notifyListeners);
+
   bool get isOpen => status.open;
   bool get isPlaying => status.open && status.transport != Transport.stopped;
   bool get mixLocked => data.mixLocked;
@@ -178,7 +182,9 @@ class ShowController extends ChangeNotifier {
     statusAt = DateTime.now();
     for (final e in engine.pollEvents()) {
       _handleEvent(e);
+      cues.onEvent(e);
     }
+    cues.onPoll();
     if (status.open) {
       final f = status.failures;
       if (f > _lastFailureCount) {
@@ -379,6 +385,7 @@ class ShowController extends ChangeNotifier {
 
   Future<bool> _load(int i, {int startFrame = 0}) async {
     loaded = false;
+    cues.reset();
     if (!status.open || entries.isEmpty || i < 0 || i >= entries.length) {
       notifyListeners();
       return false;
@@ -644,6 +651,30 @@ class ShowController extends ChangeNotifier {
     }
     _mixChanged(song);
   }
+
+  /// Mudo rápido da banda toda: todos os stems que saem no bus da banda (tudo menos click e guia).
+  /// Só muta ou desmuta o que é da banda; o mudo de cada stem em separado continua o mesmo para
+  /// quem não foi tocado quando todos já estavam mudos.
+  void toggleBandMute(Song song) {
+    if (mixLocked) return;
+    final ids = _bandIds(song);
+    if (ids.isEmpty) return;
+    final mute = !ids.every((id) => song.mixOf(id).mute);
+    for (final id in ids) {
+      song.mixOf(id).mute = mute;
+    }
+    _mixChanged(song);
+  }
+
+  bool bandMuted(Song song) {
+    final ids = _bandIds(song);
+    return ids.isNotEmpty && ids.every((id) => song.mixOf(id).mute);
+  }
+
+  List<String> _bandIds(Song song) => [
+        for (final s in song.stems)
+          if (s.bus == 1) s.id,
+      ];
 
   bool roleMuted(Song song, String role) {
     final ids = [
@@ -1097,6 +1128,7 @@ class ShowController extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     _genTimer?.cancel();
+    cues.dispose();
     _cancelAnalysis();
     if (_saveTimer?.isActive ?? false) {
       _saveTimer!.cancel();
