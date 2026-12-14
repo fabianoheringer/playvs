@@ -3,9 +3,6 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
-## 0.8.0 – 14/12/2026
-- Montagem: botão "Fim aqui" (e o desfazer ao lado). Toque a música, pause onde ela de fato acaba e clique: dali em diante o app trata a música como terminada, e o tempo total, o Palco e o Setlist mostram a duração nova. Serve para multitracks que ficaram gravando depois do fim. Nenhum arquivo é apagado ou alterado; o trecho depois do fim aparece apagado na linha do tempo e dá para mover o fim ou tirar com o botão de desfazer.
-
 ## 0.7.1 – 14/12/2026
 - Mixer: com muitos stems, as faixas não ficam mais cortadas. Uma barra de rolagem aparece embaixo; arraste a barra ou gire a roda do mouse sobre as faixas para andar para os lados. Sobre um knob, a roda continua mudando o ganho.
 
