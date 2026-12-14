@@ -145,6 +145,7 @@ inicio: 2.5
 | R33 | MP3 (camada III, mono ou estéreo, de 22,05 a 48 kHz, taxa de bits constante ou variável) na pasta da música é importado como os WAVs: vira um WAV de 48 kHz uma vez, na importação, sem mudar o original, sem corte acima de 0 dBFS e, quando tem a marca Info/LAME, alinhado amostra a amostra com os outros stems; extensão `.mp3` sem diferença de maiúsculas; um MP3 com o mesmo nome de um WAV da pasta fica de fora (vale o WAV) (pedido do Fabiano em 13/12/2026: "muitos stems são assim") | Obrigatório |
 | R34 | Mixer: medidor de nível em cada stem (depois do fader e da soma em mono) e na saída de cada bus (depois do ganho do perfil, antes do limite a ±1), com barra de RMS, traço de pico e o pico em dBFS escrito; escala de -60 a +6 dBFS, verde até -18, amarelo até -6, vermelho acima; a saída que passa de 0 dBFS mostra CORTE até a pessoa tocar nela. O motor calcula no callback (pico com queda de 20 dB/s, RMS de 300 ms) e publica por `pv_engine_get_levels` (pedido do Fabiano em 14/12/2026, para achar por que os stems soam baixos) | Obrigatório |
 | R35 | Mixer: knob de ganho de entrada em cada stem, de -12 a +24 dB em passos de 0,5 dB, somado ao fader (ganho efetivo = ganho de entrada + fader); arrastar para cima ou para baixo muda, a roda do mouse muda 0,5 dB, dois toques voltam a 0 dB; salvo com a mix da música (`trimDb`; mix antiga sem o campo vale 0) e desligado com a mix travada (pedido do Fabiano em 14/12/2026) | Obrigatório |
+| R36 | Mixer: quando as faixas não cabem na largura, uma barra de rolagem horizontal fica sempre visível embaixo e pode ser arrastada; a roda do mouse fora de um knob rola para os lados (no knob, muda o ganho) (pedido do Fabiano em 14/12/2026: com muitos stems as faixas ficavam cortadas) | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -397,10 +398,13 @@ inicio: 2.5
   6,5; 40 e -40 ficam em +24 e -12; o valor volta igual do JSON e mix sem `trimDb` vale 0; com a
   mix travada não muda. Teste de widget: tocando, arrastar o knob do baixo 60 px para cima sobe
   de 10 a 15 dB e manda `set_stem_gain` com o novo ganho efetivo; dois toques voltam a 0 dB.
+- A35 (R36): teste de widget a 1366x768 com 16 stems na banda: a barra aparece, a roda do mouse
+  sobre uma faixa rola 300 px para o lado, sobre um knob muda o ganho em 0,5 dB sem rolar, e no
+  fim da rolagem o fader do último stem pode ser tocado.
 
 ## Plano de teste
 
-A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9, A16 a A28, A33 e A34 no `flutter test` (CI Linux); A31 nos dois; A32 no CTest. A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9, A16 a A28, A33 a A35 no `flutter test` (CI Linux); A31 nos dois; A32 no CTest. A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos

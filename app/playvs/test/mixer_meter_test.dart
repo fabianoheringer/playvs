@@ -2,6 +2,7 @@
 // entrada. Com o motor falso.
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:playvs/engine/engine.dart';
@@ -163,6 +164,50 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(song.mixOf('baixo').trimDb, 0);
     expect(r.engine.gains['baixo'], 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('A35: com muitos stems o Mixer tem barra de rolagem e a roda do mouse anda para os lados', (tester) async {
+    final r = makeRig();
+    addTearDown(r.dispose);
+    final song = r.c.data.songs['s1']!;
+    song.stems.addAll([
+      for (var i = 1; i <= 14; i++) StemInfo(id: 'eg$i', file: 'eg$i.wav', role: 'eg$i', bus: 1),
+    ]);
+    await tester.runAsync(() => r.c.openDevice());
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(PlayvsApp(controller: r.c));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tab-Mixer')));
+    await tester.pump();
+    expect(find.byKey(const Key('mixer-scrollbar')), findsOneWidget);
+    final list = find.byKey(const Key('mixer-strips'));
+    ScrollPosition pos() => tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable))).position;
+    expect(pos().maxScrollExtent, greaterThan(0));
+    expect(pos().pixels, 0);
+
+    // Roda do mouse num espaço da faixa (fora do knob): rola para os lados.
+    final at = tester.getCenter(find.byKey(const Key('peak-baixo')));
+    await tester.sendEventToBinding(PointerScrollEvent(position: at, scrollDelta: const Offset(0, 300)));
+    await tester.pump();
+    expect(pos().pixels, 300);
+
+    // Roda no knob: muda o ganho e não rola.
+    final knob = find.byKey(const Key('trim-eg5'));
+    await tester.ensureVisible(knob);
+    await tester.pump();
+    final before = pos().pixels;
+    await tester.sendEventToBinding(PointerScrollEvent(position: tester.getCenter(knob), scrollDelta: const Offset(0, -100)));
+    await tester.pump();
+    expect(pos().pixels, before);
+    expect(song.mixOf('eg5').trimDb, 0.5);
+
+    // A barra chega ao último stem.
+    pos().jumpTo(pos().maxScrollExtent);
+    await tester.pump();
+    expect(find.byKey(const Key('fader-eg14')).hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

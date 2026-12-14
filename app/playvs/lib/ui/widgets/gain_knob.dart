@@ -43,7 +43,10 @@ class _GainKnobState extends State<GainKnob> {
     return Listener(
       onPointerSignal: (e) {
         if (!enabled || e is! PointerScrollEvent) return;
-        _set(widget.value + (e.scrollDelta.dy < 0 ? 0.5 : -0.5));
+        // Pelo resolvedor: com o ponteiro no knob, a roda muda o ganho e não rola o Mixer.
+        GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+          _set(widget.value + (e.scrollDelta.dy < 0 ? 0.5 : -0.5));
+        });
       },
       child: GestureDetector(
         onDoubleTap: enabled ? () => _set(0) : null,
