@@ -71,3 +71,21 @@ TEST(Manifest, ErrosDeFormatoEDeConteudo) {
   // Aninhamento absurdo não derruba o leitor.
   EXPECT_EQ(parseManifest(std::string(10000, '['), m, &err), PV_ERR_IO);
 }
+
+// Spec 0004, R37: fim marcado da música, opcional.
+TEST(Manifest, A36_FimMarcadoOpcional) {
+  const std::string head = "{\"format\":0,\"sampleRate\":48000,";
+  const std::string stems = "\"stems\":[{\"id\":\"a\",\"file\":\"a.wav\"}]}";
+  SongManifest m;
+  std::string err;
+  ASSERT_EQ(parseManifest(head + stems, m, &err), PV_OK) << err;
+  EXPECT_EQ(m.end_sample, 0);  // sem o campo: vale o fim dos arquivos
+  ASSERT_EQ(parseManifest(head + "\"endSample\":240000," + stems, m, &err), PV_OK) << err;
+  EXPECT_EQ(m.end_sample, 240000);
+  ASSERT_EQ(parseManifest(head + "\"endSample\":86400000," + stems, m, &err), PV_OK) << err;  // 30 min
+  EXPECT_EQ(m.end_sample, 86400000);
+  for (const char* bad : {"0", "-5", "1.5", "\"240000\"", "null", "1e300"}) {
+    EXPECT_EQ(parseManifest(head + "\"endSample\":" + bad + "," + stems, m, &err), PV_ERR_FORMAT) << bad;
+    EXPECT_NE(err.find("endSample"), std::string::npos) << err;
+  }
+}

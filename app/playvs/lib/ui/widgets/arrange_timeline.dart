@@ -36,10 +36,14 @@ class ArrangeTimeline extends StatefulWidget {
     required this.waveform,
     required this.waveformNote,
     required this.onSeek,
+    this.endSeconds,
     this.enabled = true,
   });
 
   final double totalSeconds;
+
+  /// Fim marcado da música (spec 0004, R37): o trecho depois fica apagado; nulo = sem fim marcado.
+  final double? endSeconds;
 
   /// O que se ouve agora (segundos).
   final double position;
@@ -161,6 +165,7 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
                         painter: TimelinePainter(
                           view: view,
                           totalSeconds: widget.totalSeconds,
+                          endSeconds: widget.endSeconds,
                           position: widget.position,
                           grid: grid,
                           waveform: widget.waveform,
@@ -244,11 +249,13 @@ class TimelinePainter extends CustomPainter {
     required this.waveform,
     required this.waveformNote,
     required this.currentBar,
+    this.endSeconds,
     this.textStyle = const TextStyle(),
   });
 
   final TimelineView view;
   final double totalSeconds;
+  final double? endSeconds;
   final double position;
   final ChordChart? grid;
   final Waveform? waveform;
@@ -297,6 +304,19 @@ class TimelinePainter extends CustomPainter {
 
     _wave(canvas, w, top, h);
     if (g != null) _grid(canvas, g, w, top, h);
+
+    // Depois do fim marcado (R37): apagado, com a linha do fim.
+    final end = endSeconds;
+    if (end != null) {
+      final ex = view.xOf(end);
+      if (ex < w) {
+        canvas.drawRect(Rect.fromLTRB(math.max(0, ex), 0, w, h), Paint()..color = const Color(0xB30F1216));
+        if (ex >= 0) {
+          canvas.drawRect(Rect.fromLTWH(ex - 1, 0, 2, h), Paint()..color = const Color(0xFFE5484D));
+          _text(canvas, 'Fim', Offset(ex + 4, rulerHeight + 3), maxWidth: 40, size: 12);
+        }
+      }
+    }
 
     // Cursor.
     final px = view.xOf(position);

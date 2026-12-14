@@ -24,6 +24,7 @@ class ArrangePlayer extends StatefulWidget {
     required this.chart,
     required this.onMark,
     required this.onSetStart,
+    this.onSetEnd,
     this.onJump,
   });
   final ShowController c;
@@ -38,6 +39,9 @@ class ArrangePlayer extends StatefulWidget {
   /// "Início aqui": o 1º compasso começa no instante ouvido.
   final void Function(double seconds) onSetStart;
 
+  /// "Fim da música aqui" com o instante ouvido; nulo = "Tirar o fim" (R37).
+  final void Function(double? seconds)? onSetEnd;
+
   /// A música foi levada para [seconds] pela linha do tempo ou por ±1 compasso (R28).
   final void Function(double seconds)? onJump;
 
@@ -45,7 +49,8 @@ class ArrangePlayer extends StatefulWidget {
   State<ArrangePlayer> createState() => _ArrangePlayerState();
 }
 
-class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProviderStateMixin {
+class _ArrangePlayerState extends State<ArrangePlayer>
+    with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker((_) => setState(() {}));
 
   ShowController get c => widget.c;
@@ -110,7 +115,8 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
         : null;
     String where = '';
     if (chart != null) {
-      final bar = (chart.secondsToBeat(c.heardSeconds()) / chart.beatsPerBar).floor();
+      final bar = (chart.secondsToBeat(c.heardSeconds()) / chart.beatsPerBar)
+          .floor();
       final e = chart.entryAtBar(bar);
       final after = e >= 0
           ? ' · ${chart.sections[e].name}'
@@ -129,7 +135,9 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ArrangeTimeline(
-              totalSeconds: total,
+              // A linha do tempo mostra o arquivo todo; depois do fim marcado fica apagado (R37).
+              totalSeconds: song?.fileSeconds ?? 0,
+              endSeconds: song?.endFrame != null ? total : null,
               position: c.heardSeconds(),
               grid: chart,
               waveform: wave,
@@ -150,7 +158,9 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
                 IconButton.filled(
                   key: const Key('arrange-play'),
                   tooltip: 'Tocar (espaço)',
-                  onPressed: open && song != null && !c.isPlaying ? c.play : null,
+                  onPressed: open && song != null && !c.isPlaying
+                      ? c.play
+                      : null,
                   icon: const Icon(Icons.play_arrow),
                 ),
                 const SizedBox(width: 4),
@@ -175,10 +185,15 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
                       Text(
                         '${formatPrecise(pos)} / ${formatPrecise(total)}',
                         key: const Key('arrange-time'),
-                        style: const TextStyle(fontSize: 17, fontFeatures: [FontFeature.tabularFigures()]),
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
                       Text(
-                        open ? where : 'Abra a interface em Saídas para tocar aqui.',
+                        open
+                            ? where
+                            : 'Abra a interface em Saídas para tocar aqui.',
                         key: const Key('arrange-where'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -187,15 +202,44 @@ class _ArrangePlayerState extends State<ArrangePlayer> with SingleTickerProvider
                     ],
                   ),
                 ),
+                if (widget.onSetEnd != null) ...[
+                  Tooltip(
+                    message: 'Fim da música aqui: o áudio depois não toca (nada é apagado)',
+                    child: OutlinedButton.icon(
+                      key: const Key('arrange-set-end'),
+                      onPressed: open && song != null
+                          ? () => widget.onSetEnd!(c.heardSeconds())
+                          : null,
+                      icon: const Icon(Icons.last_page),
+                      label: const Text(
+                        'Fim aqui',
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
+                  ),
+                  if (song?.endFrame != null)
+                    IconButton(
+                      key: const Key('arrange-clear-end'),
+                      tooltip: 'Tirar o fim (tocar até o fim dos arquivos)',
+                      onPressed: () => widget.onSetEnd!(null),
+                      icon: const Icon(Icons.undo),
+                    ),
+                  const SizedBox(width: 8),
+                ],
                 OutlinedButton(
                   key: const Key('arrange-set-start'),
-                  onPressed: open && song != null ? () => widget.onSetStart(c.heardSeconds()) : null,
+                  onPressed: open && song != null
+                      ? () => widget.onSetStart(c.heardSeconds())
+                      : null,
                   child: const Text('1º compasso aqui'),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.icon(
                   key: const Key('arrange-mark'),
-                  onPressed: open && song != null ? () => widget.onMark(c.heardSeconds()) : null,
+                  onPressed: open && song != null
+                      ? () => widget.onMark(c.heardSeconds())
+                      : null,
                   icon: const Icon(Icons.flag),
                   label: const Text('Marcar seção aqui'),
                 ),

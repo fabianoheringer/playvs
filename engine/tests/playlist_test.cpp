@@ -367,3 +367,78 @@ TEST(Playlist, A15_SetPlaylistAtComecaNoQuadroPedido) {
   render(eng.e, 512);
   EXPECT_EQ(pv_engine_set_playlist_at(eng.e, one, 1, 0, kSec), PV_ERR_STATE);
 }
+
+// A36 (spec 0004, R37): com o fim marcado, a música acaba nele. A próxima entra no quadro
+// seguinte, o SONG_ENDED sai no quadro do fim e a próxima fica pronta 10 s antes dele.
+TEST(Playlist, A36_FimMarcadoAcabaAMusicaNoQuadro) {
+  TempDir dir;
+  constexpr int64_t kLen1 = 30 * kSec;
+  constexpr int64_t kEnd = 14 * kSec + 37;
+  const std::string m1 = writeSong(dir.path(), "musica-1", {markerStem(1, kLen1)}, kEnd);
+  const std::string m2 = writeSong(dir.path(), "musica-2", {markerStem(2, 2 * kSec)});
+  for (uint32_t block : {64u, 256u}) {
+    Engine eng(block);
+    ASSERT_EQ(setPlaylist(eng.e, {m1, m2}, 0), PV_OK);
+    ASSERT_EQ(pv_engine_play(eng.e, 0), PV_OK);
+    const Output o = render(eng.e, static_cast<uint32_t>(kEnd + 3 * kSec));
+    for (int64_t k = 0; k < kEnd; ++k)
+      ASSERT_EQ(o.band[static_cast<size_t>(k)], markerFloat(1, k)) << "música 1, amostra " << k;
+    for (int64_t k = 0; k < 2 * kSec; ++k)
+      ASSERT_EQ(o.band[static_cast<size_t>(kEnd + k)], markerFloat(2, k)) << "música 2, amostra " << k;
+    for (int64_t i = kEnd + 2 * kSec; i < static_cast<int64_t>(o.band.size()); ++i)
+      ASSERT_EQ(o.band[static_cast<size_t>(i)], 0.0f) << "amostra " << i;
+    const int64_t ready = playvs::testing_hooks::readyClockOfSong(eng.e, 1);
+    ASSERT_GE(ready, 0);
+    EXPECT_LE(ready, kEnd - 10 * kSec);
+    const auto evs = drainEvents(eng.e);
+    bool sawEnd = false;
+    for (const auto& ev : evs) {
+      if (ev.type == PV_EV_SONG_STARTED && ev.value == 1) {
+        EXPECT_EQ(ev.clock_sample, kEnd);
+      }
+      if (ev.type == PV_EV_SONG_ENDED && ev.value == 0) {
+        EXPECT_EQ(ev.clock_sample, kEnd);
+        sawEnd = true;
+      }
+    }
+    EXPECT_TRUE(sawEnd);
+    EXPECT_EQ(countEvents(evs, PV_EV_DISK_UNDERRUN), 0);
+  }
+}
+
+// A36: sozinha e sem repetição (transição "parar"), o transporte para no fim marcado; depois do
+// fim só silêncio. Fim depois do áudio vale o fim dos arquivos; o começo de set_playlist_at no fim
+// marcado ou depois é recusado.
+TEST(Playlist, A36_FimMarcadoParaEFimDepoisDoAudioValeOArquivo) {
+  TempDir dir;
+  constexpr int64_t kLen = 10 * kSec;
+  const std::string cut = writeSong(dir.path(), "cortada", {markerStem(1, kLen)}, 5 * kSec);
+  const std::string over = writeSong(dir.path(), "fim-longe", {markerStem(1, kLen)}, 20 * kSec);
+  {
+    Engine eng(256);
+    ASSERT_EQ(setPlaylist(eng.e, {cut}, 0), PV_OK);
+    ASSERT_EQ(pv_engine_play(eng.e, 0), PV_OK);
+    const Output o = render(eng.e, static_cast<uint32_t>(7 * kSec));
+    EXPECT_EQ(o.band[5 * kSec - 1], markerFloat(1, 5 * kSec - 1));
+    for (int64_t i = 5 * kSec; i < 7 * kSec; ++i) ASSERT_EQ(o.band[static_cast<size_t>(i)], 0.0f) << "amostra " << i;
+    EXPECT_EQ(stats(eng.e).transport, PV_TRANSPORT_STOPPED);
+    const char* p[] = {cut.c_str()};
+    EXPECT_EQ(pv_engine_set_playlist_at(eng.e, p, 1, 0, 5 * kSec), PV_ERR_INVALID_ARG);
+    EXPECT_EQ(pv_engine_set_playlist_at(eng.e, p, 1, 0, 5 * kSec - 1), PV_OK);
+  }
+  {
+    Engine eng(256);
+    ASSERT_EQ(setPlaylist(eng.e, {over}, 0), PV_OK);
+    ASSERT_EQ(pv_engine_play(eng.e, 0), PV_OK);
+    const Output o = render(eng.e, static_cast<uint32_t>(11 * kSec));
+    EXPECT_EQ(o.band[kLen - 1], markerFloat(1, kLen - 1));
+    EXPECT_EQ(o.band[kLen], 0.0f);
+    int ended = 0;
+    for (const auto& ev : drainEvents(eng.e)) {
+      if (ev.type != PV_EV_SONG_ENDED) continue;
+      EXPECT_EQ(ev.clock_sample, kLen);
+      ++ended;
+    }
+    EXPECT_EQ(ended, 1);
+  }
+}
