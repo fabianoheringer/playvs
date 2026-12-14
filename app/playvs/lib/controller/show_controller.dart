@@ -162,6 +162,16 @@ class ShowController extends ChangeNotifier {
 
   // ------------------------------------------------------------ leitura do motor
 
+  /// Medidores da música [song] (spec 0004, R34): nível por id de stem e os buses (click, banda).
+  /// Vazio quando o motor não está com essa música da setlist (outra tocando, ou a Montagem).
+  ({Map<String, Level> stems, List<Level> bus}) levelsFor(Song song) {
+    const none = (stems: <String, Level>{}, bus: <Level>[]);
+    if (!loaded || !status.open) return none;
+    final l = engine.readLevels();
+    if (l.song < 0 || songAt(segmentStart + l.song) != song || l.stems.length != song.stems.length) return none;
+    return (stems: {for (var i = 0; i < song.stems.length; i++) song.stems[i].id: l.stems[i]}, bus: l.bus);
+  }
+
   void poll() {
     final before = status;
     status = engine.readStatus();

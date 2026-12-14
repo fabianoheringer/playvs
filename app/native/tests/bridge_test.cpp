@@ -160,11 +160,16 @@ TEST(Bridge, TocaAvancaEFechaNaLinhaDoCliente) {
   const std::string stats = take(pvb_stats_json());
   EXPECT_EQ(stats.rfind("{\"open\":true,\"device\":", 0), 0u) << stats;
   EXPECT_NE(stats.find("\"song_index\":1"), std::string::npos) << stats;
+  // R34: medidores da música que toca, um [pico, rms] por stem e por bus.
+  ASSERT_TRUE(waitFor([] { return take(pvb_levels_json()).rfind("{\"song\":1,\"stems\":[[", 0) == 0; }, 3s))
+      << take(pvb_levels_json());
+  EXPECT_NE(take(pvb_levels_json()).find("],\"bus\":[["), std::string::npos);
   EXPECT_GT(gBlocks.load(), 0u);
 
   ASSERT_TRUE(ok(take(pvb_stop())));
   ASSERT_TRUE(ok(take(pvb_close())));
   EXPECT_EQ(take(pvb_stats_json()), "{\"open\":false}");
+  EXPECT_EQ(take(pvb_levels_json()), "{\"song\":-1,\"stems\":[],\"bus\":[]}");
   EXPECT_EQ(playvs::bridge::callsOffClientThread(), 0u);
 }
 

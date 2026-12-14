@@ -40,6 +40,7 @@ namespace playvs::bridge {
 namespace {
 
 constexpr auto kPollPeriod = std::chrono::milliseconds(50);
+constexpr const char* kNoLevels = "{\"song\":-1,\"stems\":[],\"bus\":[]}";
 constexpr std::size_t kMaxCachedEvents = 4096;
 
 struct GenStatus {
@@ -78,6 +79,7 @@ struct State {
   // Cache lido pela tela.
   std::mutex cacheMu;
   std::string statsJson = "{\"open\":false}";
+  std::string levelsJson = kNoLevels;
   std::deque<std::string> events;
   std::string lastError;  // detalhe do último evento ERROR
 
@@ -234,12 +236,29 @@ std::string statsJson(const pv_stats& s) {
   return o;
 }
 
+// Medidores (spec 0004, R34): [pico, rms] lineares por stem, na ordem do manifesto, e por bus.
+std::string levelsJson(const pv_levels& l) {
+  std::string o = "{\"song\":" + std::to_string(l.song_index) + ",\"stems\":[";
+  const uint32_t n = std::min<uint32_t>(l.stem_count, PV_MAX_STEMS);
+  for (uint32_t i = 0; i < n; ++i)
+    o += (i ? ",[" : "[") + num(l.stem_peak[i]) + "," + num(l.stem_rms[i]) + "]";
+  o += "],\"bus\":[";
+  for (int b = 0; b < PV_BUS_COUNT; ++b) o += (b ? ",[" : "[") + num(l.bus_peak[b]) + "," + num(l.bus_rms[b]) + "]";
+  o += "]}";
+  return o;
+}
+
 // Linha do cliente: lê o estado e os eventos do motor para o cache.
 void pollOnClient() {
   State& s = st();
   std::vector<std::string> fresh;
   std::string stats = "{\"open\":false}";
+  std::string levels = kNoLevels;
   if (s.engine != nullptr) {
+    pv_levels pl{};
+    pl.struct_size = sizeof pl;
+    onClient();
+    if (pv_engine_get_levels(s.engine, &pl) == PV_OK) levels = levelsJson(pl);
     pv_stats ps{};
     ps.struct_size = sizeof ps;
     onClient();
@@ -258,6 +277,7 @@ void pollOnClient() {
   }
   std::lock_guard<std::mutex> lock(s.cacheMu);
   s.statsJson = std::move(stats);
+  s.levelsJson = std::move(levels);
   s.lastPollUs.store(nowUs());
   for (auto& e : fresh) {
     if (s.events.size() >= kMaxCachedEvents) s.events.pop_front();
@@ -327,6 +347,7 @@ std::string closeOnClient() {
   setKeepAwake(false);
   std::lock_guard<std::mutex> lock(s.cacheMu);
   s.statsJson = "{\"open\":false}";
+  s.levelsJson = kNoLevels;
   return okJson();
 }
 
@@ -397,6 +418,7 @@ bool start(std::unique_ptr<Executor> executor, DeviceLister lister) {
   {
     std::lock_guard<std::mutex> lock(s.cacheMu);
     s.statsJson = "{\"open\":false}";
+    s.levelsJson = kNoLevels;
     s.events.clear();
   }
   std::promise<std::thread::id> id;
@@ -491,6 +513,7 @@ char* pvb_open(int32_t device_type, const char* name, uint32_t buffer_frames, in
       s.engine = nullptr;
       std::lock_guard<std::mutex> lock(s.cacheMu);
       s.statsJson = "{\"open\":false}";
+      s.levelsJson = kNoLevels;
       return errJson(r, why.empty() ? std::string("o aparelho não abriu: ") + pv_result_name(r) : why);
     }
     s.deviceName = dev;
@@ -594,6 +617,12 @@ char* pvb_stats_json(void) {
   const bool stale = s.started.load() && nowUs() - last > 1000000;
   if (!stale || s.statsJson.size() < 2) return dup(s.statsJson);
   return dup(s.statsJson.substr(0, s.statsJson.size() - 1) + ",\"stale\":true}");
+}
+
+char* pvb_levels_json(void) {
+  State& s = st();
+  std::lock_guard<std::mutex> lock(s.cacheMu);
+  return dup(s.levelsJson);
 }
 
 char* pvb_poll_events_json(void) {

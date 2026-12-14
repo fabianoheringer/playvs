@@ -42,7 +42,7 @@ As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de
   Transporte: anterior, parar (segurar 1 s), tocar (o maior botão; tocando, ele vira "segure
   para parar", com a mesma regra de 1 s, porque parar e pausar são a mesma coisa no motor) e
   próxima. A barra de espaço pausa e toca na hora (R10), em qualquer tela.
-- **Mixer:** fader de -60 a +6 dB, mudo e solo por stem, agrupados por bus. Solo vale só entre
+- **Mixer:** fader de -60 a +6 dB, mudo, solo e medidor de nível por stem, agrupados por bus, com o medidor da saída de cada bus (R34). Solo vale só entre
   os stems da banda: click e guia seguem só o próprio mudo. A mix é salva por música e
   reaplicada quando a música começa. "Travar mix" desliga os controles.
 - **Setlist:** setlists com nome; adicionar música (pasta de WAVs), tirar, reordenar, tom do dia,
@@ -143,6 +143,7 @@ inicio: 2.5
 | R30 | Montagem: "Abrir" e "Colar" viram um botão "Gerar cifras" com o menu "Do arquivo", "Colar do site" e "Gerar com IA" (acordes pelo áudio, spec 0008); a opção indisponível fica desligada com o motivo | Obrigatório |
 | R31 | Montagem: seções de mesmo nome (sem diferença de maiúsculas, acentos, espaços e hífen; spec 0009, R3) recebem os acordes umas das outras: trocar um compasso numa seção preenche o mesmo compasso nas outras de mesmo nome onde ele está vazio; trocar na primeira seção do nome (o modelo) muda também onde ele ainda está igual ao de antes; trocar numa das outras é edição separada e não mexe nas demais. Uma seção marcada com nome que já tem acordes nasce com eles. "Copiar para as outras" copia a seção inteira (só acordes) para as de mesmo nome | Obrigatório |
 | R33 | MP3 (camada III, mono ou estéreo, de 22,05 a 48 kHz, taxa de bits constante ou variável) na pasta da música é importado como os WAVs: vira um WAV de 48 kHz uma vez, na importação, sem mudar o original, sem corte acima de 0 dBFS e, quando tem a marca Info/LAME, alinhado amostra a amostra com os outros stems; extensão `.mp3` sem diferença de maiúsculas; um MP3 com o mesmo nome de um WAV da pasta fica de fora (vale o WAV) (pedido do Fabiano em 13/12/2026: "muitos stems são assim") | Obrigatório |
+| R34 | Mixer: medidor de nível em cada stem (depois do fader e da soma em mono) e na saída de cada bus (depois do ganho do perfil, antes do limite a ±1), com barra de RMS, traço de pico e o pico em dBFS escrito; escala de -60 a +6 dBFS, verde até -18, amarelo até -6, vermelho acima; a saída que passa de 0 dBFS mostra CORTE até a pessoa tocar nela. O motor calcula no callback (pico com queda de 20 dB/s, RMS de 300 ms) e publica por `pv_engine_get_levels` (pedido do Fabiano em 14/12/2026, para achar por que os stems soam baixos) | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -168,6 +169,14 @@ inicio: 2.5
   "anterior" não faz nada (voltar exige parar). "Próxima" tocando usa `next_song` (corte no
   primeiro buffer pronto, spec 0002); parada, escolhe `i+1`. Quando a lista do motor termina
   (SONG_ENDED da última e transporte parado), o app escolhe a música seguinte.
+- **Medidores (R34):** no fim de cada bloco o callback atualiza, por stem e por bus, o pico
+  (maior entre o pico do bloco e o anterior com queda de 20 dB/s) e o RMS (média exponencial dos
+  quadrados, 300 ms), sem alocar nem travar, e publica num seqlock, como as estatísticas. Os
+  acumulados do stem são somados no mesmo laço da mixagem, sem mudar a ordem da soma. A ponte lê
+  `pv_engine_get_levels` a cada 50 ms junto com `get_stats` e guarda o JSON no cache
+  (`pvb_levels_json`); o Mixer lê o cache a cada 50 ms e só mostra os níveis quando a música do
+  motor é a que está na tela. O motor não normaliza nem atenua nada: com fader e perfil em 0 dB,
+  a amostra do arquivo sai igual (stem estéreo vira (E+D)/2, spec 0002).
 - **Mix:** ganho efetivo = fader, ou -120 dB com mudo, ou com solo em outro stem da banda.
   Antes de cada `set_playlist`, o app grava a mix de cada música no `gainDb` do manifesto dela,
   então a música já começa com a mix certa. Mexer na mix tocando manda `set_stem_gain` com
@@ -373,10 +382,20 @@ inicio: 2.5
   `Click.MP3` e `Teclado.mp3` para `playvs-48k/<nome>.mp3.wav`, deixa `baixo.mp3` de fora com o
   motivo, os ids são `Click`, `Teclado` e `baixo`, os papéis `click`, `teclado` e `baixo`, o click
   vai para o bus de click e na segunda importação nada é convertido de novo.
+- A32 (R34): teste do motor: com um seno de 1 kHz de pico -12 dBFS no click, -6 dBFS no baixo e
+  -20 dBFS no teclado (estéreo igual nos dois lados), depois de 1 s tocando com blocos de 64 e
+  256, o pico de cada stem e do bus de click fica a ±0,1 dB do arquivo, o RMS do baixo a ±0,2 dB
+  de -9 dBFS e o pico da saída da banda é o do arquivo somado (-4,4 dBFS), igual ao medidor do
+  bus. Fader em -12 dB baixa o pico do stem 12 dB; dois stems de 0,9 mostram o bus acima de 1,7
+  com corte contado; parado 1 s, o pico cai 20 dB. Teste da ponte: tocando, `pvb_levels_json`
+  traz a música atual com um par por stem e por bus; fechado, a lista vazia.
+- A33 (R34): teste de widget: tocando a música 1, o Mixer mostra -20.0, -3.5 e -∞ nos stems
+  conforme os níveis do motor, +2.0 e CORTE na saída da banda; o CORTE continua com o nível
+  caindo e some ao tocar na saída; níveis de outra música da lista não aparecem.
 
 ## Plano de teste
 
-A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9 e A16 a A28 no `flutter test` (CI Linux); A31 nos dois. A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9, A16 a A28 e A33 no `flutter test` (CI Linux); A31 nos dois; A32 no CTest. A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos

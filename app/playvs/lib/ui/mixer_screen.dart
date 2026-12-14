@@ -1,10 +1,17 @@
-// Tela Mixer (spec 0003, tela 2; spec 0004, R9 e R15): fader, mudo e solo por stem, agrupados
-// por bus. A mix é da música atual e fica salva com ela.
+// Tela Mixer (spec 0003, tela 2; spec 0004, R9, R15 e R34): fader, mudo, solo e medidor por stem,
+// agrupados por bus, e o medidor da saída de cada bus. A mix é da música atual e fica salva com ela.
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
+import '../engine/engine.dart';
 import '../model/app_data.dart';
 import 'theme.dart';
+import 'widgets/level_meter.dart';
+
+/// Intervalo de leitura dos medidores (a ponte atualiza o cache a cada 50 ms).
+const Duration kMeterPeriod = Duration(milliseconds: 50);
 
 class MixerScreen extends StatelessWidget {
   const MixerScreen({super.key, required this.c});
@@ -32,23 +39,114 @@ class MixerScreen extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Expanded(
-          child: ListView(scrollDirection: Axis.horizontal, children: [
-            if (click.isNotEmpty) _Group(title: 'Click e guia', color: PvColors.click, stems: click, song: song, c: c),
-            if (band.isNotEmpty) _Group(title: 'Banda', color: PvColors.chordNext, stems: band, song: song, c: c),
-          ]),
+          child: _Meters(
+            c: c,
+            song: song,
+            builder: (levels, clipped, resetClip) => ListView(scrollDirection: Axis.horizontal, children: [
+              if (click.isNotEmpty)
+                _Group(
+                  title: 'Click e guia',
+                  color: PvColors.click,
+                  stems: click,
+                  song: song,
+                  c: c,
+                  levels: levels.stems,
+                  bus: _BusStrip(
+                    key: const Key('meter-bus-click'),
+                    level: levels.bus.isNotEmpty ? levels.bus[0] : Level.silent,
+                    clipped: clipped[0],
+                    onReset: () => resetClip(0),
+                  ),
+                ),
+              if (band.isNotEmpty)
+                _Group(
+                  title: 'Banda',
+                  color: PvColors.chordNext,
+                  stems: band,
+                  song: song,
+                  c: c,
+                  levels: levels.stems,
+                  bus: _BusStrip(
+                    key: const Key('meter-bus-band'),
+                    level: levels.bus.length > 1 ? levels.bus[1] : Level.silent,
+                    clipped: clipped[1],
+                    onReset: () => resetClip(1),
+                  ),
+                ),
+            ]),
+          ),
         ),
       ]),
     );
   }
 }
 
+typedef _Levels = ({Map<String, Level> stems, List<Level> bus});
+
+/// Lê os medidores a cada [kMeterPeriod] com o aparelho aberto e guarda o aviso de corte de cada
+/// bus até a pessoa tocar nele.
+class _Meters extends StatefulWidget {
+  const _Meters({required this.c, required this.song, required this.builder});
+  final ShowController c;
+  final Song song;
+  final Widget Function(_Levels levels, List<bool> clipped, void Function(int bus) resetClip) builder;
+
+  @override
+  State<_Meters> createState() => _MetersState();
+}
+
+class _MetersState extends State<_Meters> {
+  Timer? _timer;
+  _Levels _levels = (stems: const {}, bus: const []);
+  final List<bool> _clipped = [false, false];
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+    _timer = Timer.periodic(kMeterPeriod, (_) => _read());
+  }
+
+  void _read() {
+    if (!mounted) return;
+    final l = widget.c.levelsFor(widget.song);
+    if (l.stems.isEmpty && l.bus.isEmpty && _levels.stems.isEmpty && _levels.bus.isEmpty) return;
+    setState(() {
+      _levels = l;
+      for (var b = 0; b < l.bus.length && b < _clipped.length; b++) {
+        if (l.bus[b].peak > 1.0) _clipped[b] = true;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_levels, _clipped, (b) => setState(() => _clipped[b] = false));
+}
+
 class _Group extends StatelessWidget {
-  const _Group({required this.title, required this.color, required this.stems, required this.song, required this.c});
+  const _Group({
+    required this.title,
+    required this.color,
+    required this.stems,
+    required this.song,
+    required this.c,
+    required this.levels,
+    required this.bus,
+  });
   final String title;
   final Color color;
   final List<StemInfo> stems;
   final Song song;
   final ShowController c;
+  final Map<String, Level> levels;
+  final Widget bus;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -63,24 +161,28 @@ class _Group extends StatelessWidget {
           Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 15)),
           const SizedBox(height: 6),
           Expanded(
-            child: Row(children: [for (final s in stems) _Strip(stem: s, song: song, c: c)]),
+            child: Row(children: [
+              for (final s in stems) _Strip(stem: s, song: song, c: c, level: levels[s.id] ?? Level.silent),
+              bus,
+            ]),
           ),
         ]),
       );
 }
 
 class _Strip extends StatelessWidget {
-  const _Strip({required this.stem, required this.song, required this.c});
+  const _Strip({required this.stem, required this.song, required this.c, required this.level});
   final StemInfo stem;
   final Song song;
   final ShowController c;
+  final Level level;
 
   @override
   Widget build(BuildContext context) {
     final m = song.mixOf(stem.id);
     final locked = c.mixLocked;
     return Container(
-      width: 84,
+      width: 100,
       margin: const EdgeInsets.only(right: 6),
       padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(color: PvColors.surfaceHigh, borderRadius: BorderRadius.circular(10)),
@@ -88,17 +190,28 @@ class _Strip extends StatelessWidget {
         Text(m.mute ? 'mudo' : '${m.gainDb >= 0 ? '+' : ''}${m.gainDb.toStringAsFixed(1)} dB',
             style: TextStyle(fontSize: 13, color: m.mute ? PvColors.error : PvColors.textDim)),
         Expanded(
-          child: RotatedBox(
-            quarterTurns: 3,
-            child: Slider(
-              key: Key('fader-${stem.id}'),
-              min: -60,
-              max: 6,
-              value: m.gainDb.clamp(-60, 6),
-              onChanged: locked ? null : (v) => c.setGain(song, stem.id, (v * 2).round() / 2),
+          child: Row(children: [
+            Expanded(
+              child: RotatedBox(
+                quarterTurns: 3,
+                child: Slider(
+                  key: Key('fader-${stem.id}'),
+                  min: -60,
+                  max: 6,
+                  value: m.gainDb.clamp(-60, 6),
+                  onChanged: locked ? null : (v) => c.setGain(song, stem.id, (v * 2).round() / 2),
+                ),
+              ),
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.only(right: 8, top: 10, bottom: 10),
+              child: LevelMeter(key: Key('meter-${stem.id}'), level: level),
+            ),
+          ]),
         ),
+        Text(peakText(level),
+            key: Key('peak-${stem.id}'),
+            style: TextStyle(fontSize: 12, color: level.peak > 1.0 ? PvColors.error : PvColors.textDim)),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           _Toggle(
             key: Key('mute-${stem.id}'),
@@ -150,6 +263,46 @@ class _Toggle extends StatelessWidget {
           ),
           onPressed: onTap,
           child: Text(text, style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+      );
+}
+
+/// Medidor da saída do bus (depois do ganho do perfil, antes do limite): fica vermelho e marca
+/// CORTE quando passou de 0 dBFS, até a pessoa tocar.
+class _BusStrip extends StatelessWidget {
+  const _BusStrip({super.key, required this.level, required this.clipped, required this.onReset});
+  final Level level;
+  final bool clipped;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: 'Nível na saída deste bus, em dBFS. Toque para apagar o aviso de corte.',
+        child: InkWell(
+          onTap: onReset,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            width: 64,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              color: PvColors.background,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: clipped ? PvColors.error : PvColors.line),
+            ),
+            child: Column(children: [
+              Text(clipped ? 'CORTE' : ' ',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: PvColors.error)),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: LevelMeter(level: level, width: 20),
+                ),
+              ),
+              Text(peakText(level), style: const TextStyle(fontSize: 12, color: PvColors.textDim)),
+              const SizedBox(height: 6),
+              const Text('Saída', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            ]),
+          ),
         ),
       );
 }
