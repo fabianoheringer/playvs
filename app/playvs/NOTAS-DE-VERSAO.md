@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.7.1 – 14/12/2026
+- Mixer: com muitos stems, as faixas não ficam mais cortadas. Uma barra de rolagem aparece embaixo; arraste a barra ou gire a roda do mouse sobre as faixas para andar para os lados. Sobre um knob, a roda continua mudando o ganho.
+
 ## 0.7.0 – 14/12/2026
 - Mixer: cada stem ganhou um medidor de nível ao lado do fader, com o pico em dBFS escrito embaixo. A barra mostra o volume médio e o traço mostra o pico; verde até -18, amarelo até -6 e vermelho acima.
 - Cada grupo (Click e guia, Banda) tem também o medidor da saída, que é o que vai para a interface. Se a saída passar de 0 dBFS, aparece CORTE até você tocar no medidor.

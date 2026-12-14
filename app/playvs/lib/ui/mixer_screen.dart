@@ -2,6 +2,7 @@
 // agrupados por bus, e o medidor da saída de cada bus. A mix é da música atual e fica salva com ela.
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
@@ -44,7 +45,7 @@ class MixerScreen extends StatelessWidget {
           child: _Meters(
             c: c,
             song: song,
-            builder: (levels, clipped, resetClip) => ListView(scrollDirection: Axis.horizontal, children: [
+            builder: (levels, clipped, resetClip) => _StripScroller(children: [
               if (click.isNotEmpty)
                 _Group(
                   title: 'Click e guia',
@@ -81,6 +82,59 @@ class MixerScreen extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Faixas lado a lado com barra de rolagem sempre visível (spec 0004, R36): arrastar a barra ou
+/// girar a roda do mouse (fora de um knob) anda para os lados quando os stems não cabem.
+class _StripScroller extends StatefulWidget {
+  const _StripScroller({required this.children});
+  final List<Widget> children;
+
+  @override
+  State<_StripScroller> createState() => _StripScrollerState();
+}
+
+class _StripScrollerState extends State<_StripScroller> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _wheel(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent || !_controller.hasClients) return;
+    final delta = e.scrollDelta.dx != 0 ? e.scrollDelta.dx : e.scrollDelta.dy;
+    if (delta == 0) return;
+    // O knob registra antes (está por dentro) e fica com a roda quando o ponteiro está nele.
+    GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+      final pos = _controller.position;
+      _controller.jumpTo((pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+        onPointerSignal: _wheel,
+        child: Scrollbar(
+          key: const Key('mixer-scrollbar'),
+          controller: _controller,
+          thumbVisibility: true,
+          trackVisibility: true,
+          interactive: true,
+          thickness: 12,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: ListView(
+              key: const Key('mixer-strips'),
+              controller: _controller,
+              scrollDirection: Axis.horizontal,
+              children: widget.children,
+            ),
+          ),
+        ),
+      );
 }
 
 typedef _Levels = ({Map<String, Level> stems, List<Level> bus});
