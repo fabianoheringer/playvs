@@ -221,6 +221,7 @@ class FfiEngine implements Engine {
 
   late final _stats = _lib.lookupFunction<_StrFn, _StrFn>('pvb_stats_json');
   late final _events = _lib.lookupFunction<_StrFn, _StrFn>('pvb_poll_events_json');
+  late final _levels = _lib.lookupFunction<_StrFn, _StrFn>('pvb_levels_json');
   late final _gen = _lib.lookupFunction<_StrFn, _StrFn>('pvb_gen_stems_status');
   late final _conv = _lib.lookupFunction<_StrFn, _StrFn>('pvb_convert_status');
 
@@ -278,6 +279,8 @@ class FfiEngine implements Engine {
   EngineStatus readStatus() => EngineStatus.parse(_take(_lib, _stats()));
   @override
   List<EngineEvent> pollEvents() => EngineEvent.parseList(_take(_lib, _events()));
+  @override
+  EngineLevels readLevels() => EngineLevels.parse(_take(_lib, _levels()));
 
   @override
   Future<EngineResult> songInfo(String manifestPath) => _call('song_info', [manifestPath]);

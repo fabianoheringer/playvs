@@ -1,6 +1,7 @@
 // Interface do motor vista pelo app (spec 0004, Design). Duas implementações: a ponte nativa
 // (FfiEngine, com áudio) e o motor falso (FakeEngine, para testes e modo de demonstração).
 import 'dart:convert';
+import 'dart:math' as math;
 
 /// Tipos de aparelho (PV_DEVICE_* de engine.h).
 class DeviceType {
@@ -83,6 +84,38 @@ class EngineStatus {
   /// Falhas de áudio que contam no contador do palco (spec 0003, R6).
   int get failures =>
       lateCallbacks + missedCallbacks + diskUnderruns + loopbackGlitches + (driverXruns > 0 ? driverXruns : 0);
+}
+
+/// Nível de um medidor (spec 0004, R34): pico e RMS lineares (1 = 0 dBFS).
+class Level {
+  const Level(this.peak, this.rms);
+  static const silent = Level(0, 0);
+  final double peak;
+  final double rms;
+
+  /// Em dBFS; -inf no silêncio.
+  double get peakDb => toDb(peak);
+  double get rmsDb => toDb(rms);
+  static double toDb(double v) => v > 0 ? 20 * math.log(v) / math.ln10 : double.negativeInfinity;
+}
+
+/// Medidores do motor, do cache da ponte: um nível por stem, na ordem do manifesto da música
+/// [song] da lista, e um por bus (click, banda).
+class EngineLevels {
+  const EngineLevels(this.song, this.stems, this.bus);
+  factory EngineLevels.parse(String text) {
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    Level lv(dynamic e) => Level(((e as List)[0] as num).toDouble(), (e[1] as num).toDouble());
+    return EngineLevels(
+      (j['song'] as num?)?.toInt() ?? -1,
+      [for (final e in (j['stems'] as List?) ?? const []) lv(e)],
+      [for (final e in (j['bus'] as List?) ?? const []) lv(e)],
+    );
+  }
+  static const none = EngineLevels(-1, [], []);
+  final int song;
+  final List<Level> stems;
+  final List<Level> bus;
 }
 
 class EngineEvent {
@@ -174,6 +207,9 @@ abstract class Engine {
   /// Sem esperar: lê o cache.
   EngineStatus readStatus();
   List<EngineEvent> pollEvents();
+
+  /// Sem esperar: medidores do cache (spec 0004, R34).
+  EngineLevels readLevels();
 
   Future<EngineResult> songInfo(String manifestPath);
   Future<EngineResult> scanFolder(String folder);

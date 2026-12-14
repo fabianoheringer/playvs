@@ -141,6 +141,19 @@ struct AudioSnapshot {
   int32_t song;
 };
 
+// Medidores de nível (spec 0004, R34): o callback publica no fim de cada bloco (seqlock).
+static_assert(playvs::kMaxStemsPerSong == PV_MAX_STEMS, "PV_MAX_STEMS diferente do limite do manifesto");
+struct LevelsSnapshot {
+  int32_t song;
+  uint32_t stemCount;
+  float stemPeak[PV_MAX_STEMS];
+  float stemRms[PV_MAX_STEMS];
+  float busPeak[PV_BUS_COUNT];
+  float busRms[PV_BUS_COUNT];
+};
+constexpr double kPeakFallDbPerSecond = 20.0;
+constexpr double kRmsTimeConstantSeconds = 0.3;
+
 // O que a linha de controle publica a cada janela de 10 s.
 struct ControlSnapshot {
   uint64_t missedCallbacks;
@@ -169,6 +182,9 @@ struct pv_engine final : playvs::DeviceCallback {
     profile = defaultProfile();
     busGain.fill(1.0);
     underrunActive.fill(false);
+    LevelsSnapshot none{};
+    none.song = -1;
+    levels.store(none);
   }
 
   pv_config config;
@@ -242,6 +258,10 @@ struct pv_engine final : playvs::DeviceCallback {
   int64_t songPosition = 0;
   std::array<bool, playvs::kMaxStemsPerSong> underrunActive{};
   std::array<StemGain, playvs::kMaxStemsPerSong> stemGain{};
+  // Medidores (R34): acumulados do bloco e valores com queda; tudo do callback.
+  std::array<double, PV_MAX_STEMS> stemBlockPeak{}, stemBlockSq{}, stemPeak{}, stemMs{};
+  std::array<double, PV_BUS_COUNT> busBlockPeak{}, busBlockSq{}, busPeak{}, busMs{};
+  playvs::Seqlock<LevelsSnapshot> levels;
   std::unique_ptr<float[]> stemScratch;  // um stem, um trecho
   std::unique_ptr<double[]> busAcc;      // soma por bus, um trecho
 
@@ -284,6 +304,10 @@ struct pv_engine final : playvs::DeviceCallback {
     const SongSlot* c = currentSlot();
     if (c == nullptr) return;
     for (uint32_t i = 0; i < c->stemCount; ++i) stemGain[i].set(c->stems[i].gain);
+    stemPeak.fill(0.0);  // os medidores da música anterior não passam para esta
+    stemMs.fill(0.0);
+    stemBlockPeak.fill(0.0);
+    stemBlockSq.fill(0.0);
     songMirror.store(c->song, std::memory_order_release);
   }
 
@@ -456,27 +480,45 @@ struct pv_engine final : playvs::DeviceCallback {
       }
       double* a = acc + static_cast<std::size_t>(s.bus) * kMaxBlockFrames;
       StemGain& g = stemGain[st];
+      double peak = stemBlockPeak[st], sq = stemBlockSq[st];
       if (!g.ramping || g.start + kRampFrames <= at) {
         g.ramping = false;
         const double gain = g.to;
-        for (uint32_t k = 0; k < n; ++k) a[k] += static_cast<double>(tmp[k]) * gain;
+        for (uint32_t k = 0; k < n; ++k) {
+          const double v = static_cast<double>(tmp[k]) * gain;
+          a[k] += v;
+          peak = std::max(peak, std::abs(v));
+          sq += v * v;
+        }
       } else {
-        for (uint32_t k = 0; k < n; ++k) a[k] += static_cast<double>(tmp[k]) * g.at(at + k);
+        for (uint32_t k = 0; k < n; ++k) {
+          const double v = static_cast<double>(tmp[k]) * g.at(at + k);
+          a[k] += v;
+          peak = std::max(peak, std::abs(v));
+          sq += v * v;
+        }
       }
+      stemBlockPeak[st] = peak;
+      stemBlockSq[st] = sq;
     }
     for (std::size_t b = 0; b < PV_BUS_COUNT; ++b) {
       const int32_t ch = profile.channel_for_bus[b];
       if (ch < 0 || static_cast<uint32_t>(ch) >= numChannels) continue;
       const double* a = acc + b * kMaxBlockFrames;
       float* dst = out[ch] + offset;
+      double peak = busBlockPeak[b], sq = busBlockSq[b];
       for (uint32_t k = 0; k < n; ++k) {
         double v = a[k] * busGain[b];
+        peak = std::max(peak, std::abs(v));
+        sq += v * v;
         if (v > 1.0 || v < -1.0) {
           ++clipped[b];
           v = std::clamp(v, -1.0, 1.0);
         }
         dst[k] += static_cast<float>(v);
       }
+      busBlockPeak[b] = peak;
+      busBlockSq[b] = sq;
     }
     songPosition += n;
   }
@@ -506,6 +548,10 @@ struct pv_engine final : playvs::DeviceCallback {
 
     for (uint32_t ch = 0; ch < numChannels; ++ch)
       std::fill_n(out[ch] + offset, frames, 0.0f);
+    stemBlockPeak.fill(0.0);
+    stemBlockSq.fill(0.0);
+    busBlockPeak.fill(0.0);
+    busBlockSq.fill(0.0);
 
     // O bloco é dividido em trechos nos carimbos dos comandos e no fim da música, para o
     // corte e os comandos caírem na amostra exata com qualquer tamanho de bloco.
@@ -534,6 +580,37 @@ struct pv_engine final : playvs::DeviceCallback {
     transportMirror.store(transport, std::memory_order_release);
     clockMirror.store(clock, std::memory_order_release);
     publishAudioStats();
+    publishLevels(frames);
+  }
+
+  // Medidores (R34): pico com queda fixa em dB por segundo e RMS exponencial, por bloco. Um
+  // trecho parado conta como silêncio, então tudo cai até zero com o transporte parado.
+  void publishLevels(uint32_t frames) noexcept {
+    const double seconds = static_cast<double>(frames) / kSampleRate;
+    const double fall = std::pow(10.0, -kPeakFallDbPerSecond * seconds / 20.0);
+    const double keep = std::exp(-seconds / kRmsTimeConstantSeconds);
+    const double inv = frames > 0 ? 1.0 / frames : 0.0;
+    auto update = [&](double& peak, double& ms, double blockPeak, double blockSq) {
+      peak = std::max(blockPeak, peak * fall);
+      ms = ms * keep + blockSq * inv * (1.0 - keep);
+      if (peak < 1e-9) peak = 0.0;  // abaixo de -180 dBFS: zero, sem subnormais
+      if (ms < 1e-18) ms = 0.0;
+    };
+    LevelsSnapshot l{};
+    const SongSlot* cur = currentSlot();
+    l.song = cur != nullptr ? cur->song : -1;
+    l.stemCount = cur != nullptr ? cur->stemCount : 0;
+    for (std::size_t i = 0; i < PV_MAX_STEMS; ++i) {
+      update(stemPeak[i], stemMs[i], stemBlockPeak[i], stemBlockSq[i]);
+      l.stemPeak[i] = static_cast<float>(stemPeak[i]);
+      l.stemRms[i] = static_cast<float>(std::sqrt(stemMs[i]));
+    }
+    for (std::size_t b = 0; b < PV_BUS_COUNT; ++b) {
+      update(busPeak[b], busMs[b], busBlockPeak[b], busBlockSq[b]);
+      l.busPeak[b] = static_cast<float>(busPeak[b]);
+      l.busRms[b] = static_cast<float>(std::sqrt(busMs[b]));
+    }
+    levels.store(l);
   }
 
   void publishAudioStats() noexcept {
@@ -1281,6 +1358,25 @@ pv_result pv_engine_get_stats(const pv_engine* engine, pv_stats* out) {
   s.cpu_peak_total = engine->cpu.peakTotal();
   s.private_bytes = c.privateBytes;
   *out = s;
+  return PV_OK;
+}
+
+pv_result pv_engine_get_levels(const pv_engine* engine, pv_levels* out) {
+  if (engine == nullptr || out == nullptr || out->struct_size < sizeof(pv_levels)) return PV_ERR_INVALID_ARG;
+  const LevelsSnapshot l = engine->levels.load();
+  pv_levels v{};
+  v.struct_size = sizeof(pv_levels);
+  v.song_index = l.song;
+  v.stem_count = l.stemCount;
+  for (std::size_t i = 0; i < PV_MAX_STEMS; ++i) {
+    v.stem_peak[i] = l.stemPeak[i];
+    v.stem_rms[i] = l.stemRms[i];
+  }
+  for (std::size_t b = 0; b < PV_BUS_COUNT; ++b) {
+    v.bus_peak[b] = l.busPeak[b];
+    v.bus_rms[b] = l.busRms[b];
+  }
+  *out = v;
   return PV_OK;
 }
 

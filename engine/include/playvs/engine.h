@@ -81,6 +81,24 @@ typedef struct pv_stats {
   uint64_t private_bytes;               /* Windows: bytes privados; iOS: phys_footprint */
 } pv_stats;
 
+#define PV_MAX_STEMS 64 /* stems por música */
+
+/* Medidores de nível (spec 0004, R34), lineares (1 = 0 dBFS). Pico com queda de 20 dB/s e RMS
+ * com constante de tempo de 300 ms, calculados no callback a cada bloco. Stem: depois do fader e
+ * da soma estéreo para mono, ou seja, o que ele entrega ao bus. Bus: depois do ganho do perfil e
+ * antes de limitar a ±1 (pico acima de 1 = corte). Parado, tudo cai até zero.
+ * Os índices dos stems seguem a ordem do manifesto da música song_index. */
+typedef struct pv_levels {
+  uint32_t struct_size;
+  int32_t song_index;  /* -1 = nenhuma */
+  uint32_t stem_count;
+  uint32_t reserved;
+  float stem_peak[PV_MAX_STEMS];
+  float stem_rms[PV_MAX_STEMS];
+  float bus_peak[PV_BUS_COUNT];
+  float bus_rms[PV_BUS_COUNT];
+} pv_levels;
+
 enum {
   PV_EV_DEVICE_OPENED = 0, PV_EV_DEVICE_LOST, PV_EV_DEVICE_REOPENED,
   PV_EV_ROUTE_LOST, PV_EV_ROUTE_RESTORED,
@@ -124,6 +142,8 @@ pv_result pv_engine_set_stem_gain(pv_engine* engine, const char* stem_id,
                                   float gain_db, int64_t at_sample);
 
 pv_result pv_engine_get_stats(const pv_engine* engine, pv_stats* out_stats);
+/* Instantâneo consistente dos medidores (seqlock), como get_stats. */
+pv_result pv_engine_get_levels(const pv_engine* engine, pv_levels* out_levels);
 int32_t pv_engine_poll_event(pv_engine* engine, pv_event* out_event); /* 1 = leu, 0 = vazia */
 
 /* Só com PV_DEVICE_NULL: renderiza em blocos de buffer_frames, com o disco síncrono,

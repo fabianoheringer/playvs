@@ -3,6 +3,12 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.7.0 – 14/12/2026
+- Mixer: cada stem ganhou um medidor de nível ao lado do fader, com o pico em dBFS escrito embaixo. A barra mostra o volume médio e o traço mostra o pico; verde até -18, amarelo até -6 e vermelho acima.
+- Cada grupo (Click e guia, Banda) tem também o medidor da saída, que é o que vai para a interface. Se a saída passar de 0 dBFS, aparece CORTE até você tocar no medidor.
+- O medidor mostra o nível depois do fader: com o fader em 0 dB, é o nível do próprio arquivo. Use para ver se o stem já veio baixo da gravação.
+- Mixer: cada stem ganhou um knob de ganho de entrada, de -12 a +24 dB, que soma ao fader. Arraste para cima ou para baixo (ou use a roda do mouse); dois toques voltam a 0 dB. Fica salvo com a mix da música. Com o ganho alto, fique de olho no CORTE da saída.
+
 ## 0.6.1 – 13/12/2026
 - Importar música: a pasta agora pode ter stems em MP3 (.mp3 ou .MP3), sozinhos ou misturados com WAV. Na importação, cada MP3 vira uma vez um WAV de 48 kHz na subpasta playvs-48k, alinhado com os outros stems; o arquivo original não muda.
 - Se a pasta tiver o mesmo stem em WAV e em MP3 (baixo.wav e baixo.mp3), entra só o WAV, para não tocar em dobro, e a importação avisa.

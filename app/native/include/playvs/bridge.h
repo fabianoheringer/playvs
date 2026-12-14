@@ -3,7 +3,7 @@
  * Provisória: o contrato definitivo da ponte é da fase 3 (ADR-004).
  * - Toda chamada pv_* acontece numa só linha, a linha do cliente (no app, a linha de mensagens
  *   da JUCE). As funções abaixo levam o trabalho até lá e esperam a resposta, exceto
- *   pvb_stats_json e pvb_poll_events_json, que leem um cache e voltam na hora.
+ *   pvb_stats_json, pvb_levels_json e pvb_poll_events_json, que leem um cache e voltam na hora.
  * - Por isso o app chama as funções que esperam num isolate de trabalho, nunca no da tela.
  * - Textos de entrada e saída em UTF-8. Toda função que devolve char* devolve um JSON alocado
  *   pela ponte, que o chamador libera com pvb_free. Resposta de comando:
@@ -59,6 +59,10 @@ PVB_EXPORT char* pvb_keep_awake(int32_t on);
 
 /* Do cache, sem esperar: {"open":false} ou {"open":true,"device":"...","stats":{...}}. */
 PVB_EXPORT char* pvb_stats_json(void);
+/* Do cache, sem esperar: medidores (spec 0004, R34), [pico, rms] lineares (1 = 0 dBFS) por stem
+ * na ordem do manifesto da música "song" e por bus (click, banda):
+ * {"song":0,"stems":[[0.5,0.35],...],"bus":[[...],[...]]}; fechado: {"song":-1,"stems":[],"bus":[]}. */
+PVB_EXPORT char* pvb_levels_json(void);
 /* Do cache, sem esperar: [{"type":"SONG_STARTED","clock":...,"wall_us":...,"value":...,"detail":"..."}]. */
 PVB_EXPORT char* pvb_poll_events_json(void);
 

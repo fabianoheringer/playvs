@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'engine.dart';
 
@@ -251,6 +252,27 @@ class FakeEngine implements Engine {
       'cpu_peak_total': 0.03,
       'private_bytes': 26 * 1024 * 1024,
     }}));
+  }
+
+  /// Medidores que os testes impõem; sem eles, tocando, cada stem da música (de [FakeSong.stems])
+  /// mostra pico de -12 dBFS mais o ganho pedido, e parado, nada.
+  EngineLevels? levels;
+
+  @override
+  EngineLevels readLevels() {
+    if (levels != null) return levels!;
+    if (!_open || _transport != Transport.playing || _playlist.isEmpty) return EngineLevels.none;
+    final stems = songs[_playlist[_song]]?.stems ?? const [];
+    final bus = [0.0, 0.0];
+    final out = <Level>[];
+    for (final s in stems) {
+      final g = gains[s['id']] ?? 0;
+      final peak = 0.25 * math.pow(10, g / 20).toDouble();
+      out.add(Level(peak, peak * 0.5));
+      final b = (s['bus'] as int?) ?? 1;
+      if (b >= 0 && b < 2) bus[b] += peak;
+    }
+    return EngineLevels(_song, out, [for (final b in bus) Level(b, b * 0.5)]);
   }
 
   @override

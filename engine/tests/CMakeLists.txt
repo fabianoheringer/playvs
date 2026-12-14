@@ -17,6 +17,7 @@ add_executable(playvs_engine_tests
   playlist_test.cpp
   render_offline_test.cpp
   spsc_queue_test.cpp
+  levels_test.cpp
   stem_gain_test.cpp
   stem_ring_test.cpp
   wav_reader_test.cpp
