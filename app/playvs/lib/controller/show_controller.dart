@@ -475,6 +475,47 @@ class ShowController extends ChangeNotifier {
     }
   }
 
+  /// "Fim da música aqui" (spec 0004, R37): a música [song] passa a acabar em [seconds]; nulo
+  /// ("Tirar o fim") volta ao fim dos arquivos. Só o manifesto e o app.json mudam. Tocando, para
+  /// antes (o fim é ali). Se a música está no motor, recarrega já, com o cursor antes do fim.
+  /// Devolve o texto para a Montagem mostrar.
+  Future<String> setSongEnd(Song song, double? seconds) async {
+    int? frame;
+    if (seconds != null) {
+      frame = (seconds * rate).round();
+      if (frame <= 0) return 'O fim precisa ficar depois do começo da música.';
+      if (frame >= song.frames) frame = null; // no fim dos arquivos ou depois: é o mesmo que não ter
+    }
+    final isCurrent = currentSong == song;
+    var pos = isCurrent ? positionSeconds() : 0.0;
+    if (isCurrent && isPlaying) {
+      pos = heardSeconds();
+      final r = await engine.stop();
+      if (!r.ok || !await _waitStopped()) {
+        poll();
+        return 'Não consegui parar a música para marcar o fim${r.ok ? '' : ': ${r.error}'}.';
+      }
+    }
+    song.endFrame = frame;
+    save();
+    try {
+      writeManifest(song);
+    } catch (e) {
+      song.error = 'não consegui gravar o manifesto: $e';
+    }
+    if (isCurrent && status.open) await _seekOnce(math.min(pos, (song.playFrames - 1) / rate));
+    notifyListeners();
+    final at = song.seconds;
+    return frame == null
+        ? 'Fim tirado: a música toca até o fim dos arquivos.'
+        : 'Fim da música em ${_precise(at)}. O áudio depois dele não toca; nada foi apagado.';
+  }
+
+  static String _precise(double seconds) {
+    final ms = (seconds * 1000).round();
+    return '${ms ~/ 60000}:${((ms ~/ 1000) % 60).toString().padLeft(2, '0')}.${(ms % 1000).toString().padLeft(3, '0')}';
+  }
+
   Future<void> _seekOnce(double seconds) async {
     if (!status.open) {
       alert = StatusAlert(AlertLevel.warning, 'Abra a interface em Saídas para tocar');
@@ -484,7 +525,7 @@ class ShowController extends ChangeNotifier {
     final i = currentIndex;
     final song = songAt(i);
     if (song == null) return;
-    final last = song.frames > 0 ? song.frames - 1 : 0;
+    final last = song.playFrames > 0 ? song.playFrames - 1 : 0;
     final frame = (seconds * rate).round().clamp(0, last);
     final wasPlaying = isPlaying;
     if (wasPlaying) {
@@ -764,7 +805,11 @@ class ShowController extends ChangeNotifier {
       problems.addAll(r.problems.map((x) => '${p.basename(f)}: $x'));
       final song = r.song;
       if (song == null) continue;
-      if (existing.isNotEmpty) song.mix.addAll(existing.first.mix);
+      if (existing.isNotEmpty) {
+        song.mix.addAll(existing.first.mix);
+        // O fim marcado (R37) vale para a pasta reimportada; o manifesto é regravado ao carregar.
+        song.endFrame = existing.first.endFrame;
+      }
       data.songs[song.id] = song;
       _charts.remove(song.id);
       s.entries.add(SetlistEntry(songId: song.id));

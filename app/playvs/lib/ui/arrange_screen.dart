@@ -101,6 +101,9 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Último compasso que a Estrutura acompanhou tocando (R32).
   int? _followBar;
 
+  /// Última edição digitada no rascunho: o campo só segura o acompanhamento enquanto se digita.
+  DateTime? _lastEdit;
+
   /// O painel de letras (spec 0009) está no lugar da área de compassos.
   bool lyricsMode = false;
 
@@ -128,7 +131,9 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     final focus = FocusManager.instance.primaryFocus?.context;
     if (focus != null && focus.mounted && (focus.widget is EditableText || focus.findAncestorStateOfType<EditableTextState>() != null)) {
       // No campo do painel de letras nada troca sob o cursor: acompanha mesmo digitando (spec 0009, R10).
-      if (focus.findAncestorWidgetOfExactType<LyricsPanel>() == null) return;
+      // Campo em foco sem digitar há alguns segundos (ficou focado ao dar play) não segura a Estrutura.
+      final typing = _lastEdit != null && DateTime.now().difference(_lastEdit!) < const Duration(seconds: 3);
+      if (typing && focus.findAncestorWidgetOfExactType<LyricsPanel>() == null) return;
     }
     final seconds = c.heardSeconds();
     final bar = (d.secondsToBeat(seconds) / d.beatsPerBar + 1e-9).floor();
@@ -161,6 +166,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
 
   void _edit(VoidCallback change) => setState(() {
         change();
+        _lastEdit = DateTime.now();
         dirty = true;
         final id = songId;
         final d = draft;
@@ -539,6 +545,10 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           chart: d ?? (song.analysis?.bpm != null ? _fromAnalysis(song) : null),
           onMark: (t) => _mark(song, t),
           onSetStart: (t) => _setStart(song, t),
+          onSetEnd: (t) async {
+            final msg = await c.setSongEnd(song, t);
+            if (mounted) _say(msg);
+          },
           onJump: _jumped,
         ),
         Padding(

@@ -190,6 +190,9 @@ pv_result buildPlaylist(const char* const* manifestPaths, uint32_t count, bool r
       reader.close();
     }
     if (song.frames == 0) return setError(error, PV_ERR_FORMAT, std::string(manifestPaths[i]) + ": música sem áudio");
+    // Fim marcado na Montagem (spec 0004, R37): a música acaba nele; depois do áudio, vale o fim
+    // dos arquivos.
+    if (m.end_sample > 0) song.frames = std::min(song.frames, m.end_sample);
     p->maxStems = std::max(p->maxStems, static_cast<uint32_t>(song.stems.size()));
     p->songs.push_back(std::move(song));
   }

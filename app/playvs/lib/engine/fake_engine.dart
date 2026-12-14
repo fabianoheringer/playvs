@@ -80,7 +80,24 @@ class FakeEngine implements Engine {
   bool get isDemo => true;
 
   int framesOf(int i) => framesOfManifest(_playlist[i]);
-  int framesOfManifest(String manifest) => songs[manifest]?.frames ?? 48000 * 180;
+  /// Como o motor (spec 0004, R37): o `endSample` do manifesto, se houver, encurta a música.
+  int framesOfManifest(String manifest) {
+    final files = songs[manifest]?.frames ?? 48000 * 180;
+    final end = _endOf.putIfAbsent(manifest, () => _readEnd(manifest));
+    return end != null && end < files ? end : files;
+  }
+
+  final Map<String, int?> _endOf = {};
+
+  static int? _readEnd(String manifest) {
+    try {
+      final f = File(manifest);
+      if (!f.existsSync()) return null;
+      return ((jsonDecode(f.readAsStringSync()) as Map<String, dynamic>)['endSample'] as num?)?.toInt();
+    } catch (_) {
+      return null;
+    }
+  }
 
   void _emit(String type, {int value = 0, String detail = ''}) {
     _events.add(EngineEvent(type,
@@ -188,6 +205,8 @@ class FakeEngine implements Engine {
   @override
   Future<EngineResult> setPlaylist(List<String> manifestPaths, {int startFrame = 0}) async {
     calls.add('set_playlist:${manifestPaths.join('|')}${startFrame > 0 ? '@$startFrame' : ''}');
+    // O motor lê os manifestos de novo a cada lista.
+    _endOf.clear();
     if (!_open) return EngineResult.error('PV_ERR_STATE', 'aparelho fechado');
     if (_transport != Transport.stopped) return EngineResult.error('PV_ERR_STATE', 'tocando');
     for (final p in manifestPaths) {

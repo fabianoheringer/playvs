@@ -48,6 +48,7 @@ class Song {
     required this.folder,
     required this.manifestPath,
     this.frames = 0,
+    this.endFrame,
     List<StemInfo>? stems,
     Map<String, MixSetting>? mix,
     this.chartPath,
@@ -61,6 +62,7 @@ class Song {
         folder: j['folder'] as String,
         manifestPath: j['manifestPath'] as String,
         frames: (j['frames'] as num?)?.toInt() ?? 0,
+        endFrame: (j['endFrame'] as num?)?.toInt(),
         stems: [for (final s in (j['stems'] as List? ?? const [])) StemInfo.fromJson(s as Map<String, dynamic>)],
         mix: {
           for (final e in (j['mix'] as Map<String, dynamic>? ?? const {}).entries)
@@ -76,7 +78,12 @@ class Song {
   String title;
   final String folder;
   final String manifestPath;
+  /// Duração dos arquivos (o stem mais longo), em quadros a 48 kHz.
   int frames;
+
+  /// Fim marcado na Montagem (spec 0004, R37), em quadros a 48 kHz; nulo = fim dos arquivos.
+  /// Vai para o manifesto como `endSample`; nenhum arquivo de áudio muda.
+  int? endFrame;
   List<StemInfo> stems;
   final Map<String, MixSetting> mix;
   String? chartPath;
@@ -87,7 +94,17 @@ class Song {
   /// Erro da última importação ou montagem da lista (não é gravado).
   String? error;
 
-  double get seconds => frames / 48000.0;
+  /// Quadros que tocam: até o fim marcado, ou o fim dos arquivos se ele vem antes.
+  int get playFrames {
+    final e = endFrame;
+    return e != null && e > 0 && e < frames ? e : frames;
+  }
+
+  /// Duração que toca (Palco, Setlist, transporte), em segundos.
+  double get seconds => playFrames / 48000.0;
+
+  /// Duração dos arquivos, em segundos (linha do tempo da Montagem, que mostra o depois do fim).
+  double get fileSeconds => frames / 48000.0;
 
   MixSetting mixOf(String stemId) => mix.putIfAbsent(stemId, MixSetting.new);
 
@@ -97,6 +114,7 @@ class Song {
         'folder': folder,
         'manifestPath': manifestPath,
         'frames': frames,
+        if (endFrame != null) 'endFrame': endFrame,
         'stems': [for (final s in stems) s.toJson()],
         'mix': {for (final e in mix.entries) e.key: e.value.toJson()},
         if (chartPath != null) 'chartPath': chartPath,
