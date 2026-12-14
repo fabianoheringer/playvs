@@ -31,7 +31,7 @@ show **nunca** se toca da nuvem e nada depende de internet.
 - Sincronizar `app.json` inteiro ou setlists entre aparelhos: cada aparelho tem a sua setlist
   (R13). Só a biblioteca de músicas é compartilhada.
 - Licença comercial, contas de usuário, setlist por usuário, músicas compartilhadas entre
-  usuários e armazenamento profissional: **só se projeta o caminho** (§4, camada de armazenamento),
+  usuários e armazenamento profissional: **só se projeta o caminho** (§3, camada de armazenamento),
   nada disso é implementado agora.
 - Vídeo (issue #13), pedal MIDI, App Store pública, assinatura de atualização própria.
 - Atualização pelo app: no iPad quem atualiza é o TestFlight (R17).
@@ -57,7 +57,7 @@ show **nunca** se toca da nuvem e nada depende de internet.
 | R10 | Acordes pelo áudio (spec 0008): o modelo roda em Dart no iPad; conferir o tempo de uma música de 5 min no iPad do Fabiano e, se passar de 2 min, rodar em isolate com progresso. Pesos do modelo vão como asset | Obrigatório |
 | R11 | Toque: alvos de pelo menos 44 pt; sem dica de passar o mouse; faders e knobs do Mixer por arrastar; segurar 1 s para parar continua igual. Os controles do Palco (loop, seção, Final, segurar, fade, banda toda, 0.9.0) são a base: só se confere o tamanho e se não escapam com a mão no vidro. Layout fixo em paisagem, sem rolagem no Palco | Obrigatório |
 | R12 | Código só de Windows isolado: `window_close.dart` e `update/platform_io.dart` (instalador Inno) ficam atrás de `Platform.isWindows`; no iOS a tela de versão mostra só o número e as notas, sem "procurar atualização" | Obrigatório |
-| R13 | Setlist: fica no aparelho (`app.json`), montada com músicas da biblioteca. Não se grava setlist no Dropbox (cada usuário terá a sua, §4). Cifra, seções e letra moram na pasta de cada música (`poc-manifest.json`, arquivo de cifra), então vêm junto | Obrigatório |
+| R13 | Setlist: fica no aparelho (`app.json`), montada com músicas da biblioteca. Não se grava setlist no Dropbox (cada usuário terá a sua, §3). Cifra, seções e letra moram na pasta de cada música (`poc-manifest.json`, arquivo de cifra), então vêm junto | Obrigatório |
 
 ## 3. Dropbox
 
@@ -140,7 +140,7 @@ compartilhadas entram na spec dessa fase.
    `engine/`, para a regra 4 do `CLAUDE.md` não deixar o iOS quebrar sem ninguém ver. O pull
    request que inclui isso muda a regra 4.
 4. Testes: tudo que não toca CoreAudio roda no CI como hoje (Dart e C++). A ponte sobre CoreAudio
-   só se prova no iPad real (critérios do §4), registrado no relatório do teste de retorno.
+   só se prova no iPad real (critérios do §5), registrado no relatório do teste de retorno.
 
 ## O que o Fabiano precisa fazer
 
@@ -192,7 +192,7 @@ compartilhadas entram na spec dessa fase.
 - A9 (R9, R10): Whisper e acordes rodam no iPad real; tempos e pico de memória anotados.
 - A10 (R11): teste de widget com tela de 1180×820 pt: Palco, Setlist, Mixer e Montagem sem
   overflow e com alvos de 44 pt nos controles do Palco.
-- A11 (§5): o TestFlight entrega um build que abre no iPad e o número de versão bate com o do
+- A11 (§6): o TestFlight entrega um build que abre no iPad e o número de versão bate com o do
   Windows.
 
 ## Ordem proposta (pull requests pequenos, só depois da aprovação)
