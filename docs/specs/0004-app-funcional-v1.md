@@ -146,6 +146,7 @@ inicio: 2.5
 | R34 | Mixer: medidor de nível em cada stem (depois do fader e da soma em mono) e na saída de cada bus (depois do ganho do perfil, antes do limite a ±1), com barra de RMS, traço de pico e o pico em dBFS escrito; escala de -60 a +6 dBFS, verde até -18, amarelo até -6, vermelho acima; a saída que passa de 0 dBFS mostra CORTE até a pessoa tocar nela. O motor calcula no callback (pico com queda de 20 dB/s, RMS de 300 ms) e publica por `pv_engine_get_levels` (pedido do Fabiano em 14/12/2026, para achar por que os stems soam baixos) | Obrigatório |
 | R35 | Mixer: knob de ganho de entrada em cada stem, de -12 a +24 dB em passos de 0,5 dB, somado ao fader (ganho efetivo = ganho de entrada + fader); arrastar para cima ou para baixo muda, a roda do mouse muda 0,5 dB, dois toques voltam a 0 dB; salvo com a mix da música (`trimDb`; mix antiga sem o campo vale 0) e desligado com a mix travada (pedido do Fabiano em 14/12/2026) | Obrigatório |
 | R36 | Mixer: quando as faixas não cabem na largura, uma barra de rolagem horizontal fica sempre visível embaixo e pode ser arrastada; a roda do mouse fora de um knob rola para os lados (no knob, muda o ganho) (pedido do Fabiano em 14/12/2026: com muitos stems as faixas ficavam cortadas) | Obrigatório |
+| R37 | Montagem: "Fim da música aqui" marca o fim no ponto do cursor; a música passa a acabar ali (transição parar ou seguir do R17, pré-carga da próxima 12 s antes, tempo total, Palco e Setlist), o trecho depois aparece apagado na linha do tempo e não toca; o fim pode ser movido, e "Tirar o fim" volta ao fim dos arquivos. Nenhum arquivo muda; o fim é salvo com a música e vale na próxima vez que ela for carregada (pedido do Fabiano em 14/12/2026: multitrack baixada com mais de 20 min gravados depois do fim) | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -201,6 +202,15 @@ inicio: 2.5
   continuam alinhados entre si. A conversão roda em até 4 linhas próprias, fora da linha do
   cliente, com progresso na Setlist. Arquivo já convertido e mais novo que o original é
   reaproveitado. Float de 32 bits evita corte em picos entre amostras.
+- **Fim da música (R37):** o manifesto ganha o campo opcional `endSample` (quadro a 48 kHz, maior
+  que 0); sem ele, vale o fim do stem mais curto, como antes, então manifestos antigos seguem
+  iguais e o `format` continua 0 (o manifesto da prova de conceito é descartável, spec 0002). O
+  motor lê o campo fora do callback e usa `min(endSample, stem mais curto)` como duração da música:
+  a linha de disco não lê além dele, o callback toca silêncio depois e manda `SONG_ENDED` no
+  quadro do fim, e a pré-carga da próxima conta a partir dele. `endSample` zero, negativo ou não
+  inteiro é erro do manifesto (`PV_ERR_FORMAT`); maior que o stem mais curto fica limitado a ele. Na Montagem o fim vale para o próximo carregamento (o
+  `set_playlist_at` só roda parado); a onda continua mostrando o trecho depois, mais escuro, para
+  o fim poder ser movido.
 - **MP3 (R33):** a importação lista `.mp3` junto com `.wav` e manda todo MP3 para a mesma
   conversão do R18, que grava `<pasta da música>/playvs-48k/<nome>.mp3.wav` (o `.wav` no fim evita
   colidir com um `baixo.wav` ao lado de um `baixo.mp3`). O id do stem e o papel saem do nome do
@@ -269,6 +279,7 @@ inicio: 2.5
 | Disco cheio ou pasta sem permissão na conversão | A música não entra; a Setlist mostra o arquivo e o motivo; o original fica intacto e o convertido pela metade é apagado |
 | MP3 corrompido, sem áudio ou truncado | O arquivo fica de fora com o nome e o motivo na Setlist; um MP3 com marca Info/LAME que acaba antes do que ela promete falha na conversão sem deixar arquivo pela metade; sem a marca, um MP3 cortado entra mais curto, sem aviso; os outros stems entram |
 | WAV ilegível para a onda | A linha do tempo diz "Sem forma de onda" com o motivo; grade, seções, clique e passos continuam |
+| Fim marcado depois do fim dos arquivos (stem trocado por um mais curto) | Vale o fim dos arquivos; a Montagem mostra "Fim depois do áudio: usando o fim dos arquivos" |
 | Disco lento | Contador de falhas sobe, faixa mostra DISK_UNDERRUN com o stem; a música segue |
 
 ## Critérios de aceite
@@ -401,10 +412,18 @@ inicio: 2.5
 - A35 (R36): teste de widget a 1366x768 com 16 stems na banda: a barra aparece, a roda do mouse
   sobre uma faixa rola 300 px para o lado, sobre um knob muda o ganho em 0,5 dB sem rolar, e no
   fim da rolagem o fader do último stem pode ser tocado.
+- A36 (R37): teste do motor: música de 10 s com `endSample` = 240000 (5 s), transição parar:
+  `SONG_ENDED` chega no quadro 240000, nada depois dele soa e a linha de disco não lê além de
+  5 s mais um bloco; com "seguir", a próxima entra no quadro 240000; `endSample` 0 ou negativo dá
+  `PV_ERR_FORMAT` e 20 s toca os 10 s; manifesto sem o campo toca
+  os 10 s.
+- A37 (R37): teste de widget: na Montagem, com o cursor em 4:58, "Fim da música aqui" grava
+  `endSample` = 14304000 no manifesto, o tempo total vira 4:58.000 e o trecho depois fica apagado;
+  "Tirar o fim" remove o campo e o total volta a 29:58.650; o Palco mostra o total novo.
 
 ## Plano de teste
 
-A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9, A16 a A28, A33 a A35 no `flutter test` (CI Linux); A31 nos dois; A32 no CTest. A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9, A16 a A28, A33 a A35 e A37 no `flutter test` (CI Linux); A31 nos dois; A32 e A36 no CTest. A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos
