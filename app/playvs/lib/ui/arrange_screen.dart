@@ -17,6 +17,7 @@ import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
 import 'lyrics_panel.dart';
+import 'song_info_dialog.dart';
 import 'theme.dart';
 import 'widgets/arrange_player.dart';
 
@@ -486,6 +487,15 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: PvColors.warning)),
             ),
           _generateMenu(song, d),
+          const SizedBox(width: 8),
+          IconButton(
+            key: const Key('arrange-song-info'),
+            tooltip: 'Dados da música (artista, gênero, tom, BPM...)',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () async {
+              if (await showSongInfoDialog(context, song) && mounted) _say('Dados da música salvos.');
+            },
+          ),
           const SizedBox(width: 8),
           Tooltip(
             message: d == null ? 'Comece a cifra (com o BPM) antes' : 'Letra da música inteira, por seção',

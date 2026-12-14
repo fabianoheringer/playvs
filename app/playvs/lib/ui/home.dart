@@ -23,7 +23,7 @@ class PlayvsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'playvs',
+        title: 'PlayTracks',
         debugShowCheckedModeBanner: false,
         // O espaço é do transporte (HomeShell): não "aperta" o botão ou item focado. Campos de
         // texto têm os próprios atalhos e continuam recebendo o espaço.
@@ -149,7 +149,7 @@ class _TopBar extends StatelessWidget {
         color: PvColors.background,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(children: [
-          const Text('playvs', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+          const Text('PlayTracks', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
           const SizedBox(width: 24),
           for (var i = 0; i < HomeShellState.tabs.length; i++)
             Padding(

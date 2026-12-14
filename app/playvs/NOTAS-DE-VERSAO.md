@@ -1,7 +1,12 @@
-# Notas de versão do playvs
+# Notas de versão do PlayTracks
 
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
+
+## 0.10.0 – 14/12/2026
+- O app agora se chama PlayTracks (janela, atalhos, instalador e textos). A atualização continua funcionando e seus dados (setlists, músicas, mix) não mudam de lugar.
+- Dados da música: nova janela "Dados da música" na Montagem, com título, artista, gênero, tom original, BPM, compasso, idioma, etiquetas e observações. O BPM, o tom e o compasso detectados entram como sugestão. Ficam no arquivo playvs-song.json, dentro da pasta da música, e vão junto quando ela for para a biblioteca.
+- Por baixo: a biblioteca de músicas (que no futuro fica no Dropbox e aparece também no iPad) já tem a camada de armazenamento pronta. O login e o envio ao Dropbox chegam na próxima versão.
 
 ## 0.9.0 – 14/12/2026
 - Palco: controles para a hora do show, todos com botões grandes e feitos para toque (iPad, monitor touch): nada precisa de mouse, botão direito ou roda. Valem com a cifra da música marcada na Montagem.

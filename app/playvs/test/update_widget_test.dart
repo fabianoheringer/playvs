@@ -82,7 +82,7 @@ void main() {
     await pumpWithUpdates(tester, r, FakeHttp(manifestFor(fakeInstaller())));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('update-dialog')), findsOneWidget);
-    expect(find.text('O que mudou no playvs 0.1.0'), findsOneWidget);
+    expect(find.text('O que mudou no PlayTracks 0.1.0'), findsOneWidget);
     expect(find.text('Primeira versão para testadores'), findsOneWidget);
     expect(find.text('Protótipo'), findsNothing);
     expect(r.c.data.lastSeenVersion, '0.1.0');
