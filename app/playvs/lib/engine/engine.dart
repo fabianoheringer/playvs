@@ -204,6 +204,15 @@ abstract class Engine {
   Future<EngineResult> nextSong();
   Future<EngineResult> setStemGain(String stemId, double gainDb);
 
+  /// Pulo programado na música atual, sem corte: ao chegar ao quadro [fromFrame], segue em
+  /// [toFrame]. Com [repeat], repete a cada volta até [clearJump]. O motor manda o evento JUMP
+  /// (value = destino) a cada pulo e JUMP_MISSED se o pulo não deu tempo.
+  Future<EngineResult> setJump(int fromFrame, int toFrame, {bool repeat = false});
+  Future<EngineResult> clearJump();
+
+  /// Pausa com fade: a saída cai a zero em [milliseconds] e o transporte para na posição.
+  Future<EngineResult> fadeStop(int milliseconds);
+
   /// Sem esperar: lê o cache.
   EngineStatus readStatus();
   List<EngineEvent> pollEvents();

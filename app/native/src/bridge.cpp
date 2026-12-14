@@ -184,6 +184,8 @@ const char* eventName(int32_t type) {
     case PV_EV_BUFFER_SIZE_CHANGED: return "BUFFER_SIZE_CHANGED";
     case PV_EV_SAMPLE_RATE_CHANGED: return "SAMPLE_RATE_CHANGED";
     case PV_EV_ERROR: return "ERROR";
+    case PV_EV_JUMP: return "JUMP";
+    case PV_EV_JUMP_MISSED: return "JUMP_MISSED";
     default: return "UNKNOWN";
   }
 }
@@ -601,6 +603,28 @@ char* pvb_set_stem_gain(const char* stem_id, float gain_db) {
     return commandResult(pv_engine_set_stem_gain(s.engine, id.c_str(), gain_db, PV_NOW));
   }));
 }
+
+char* pvb_set_jump(int64_t from_frame, int64_t to_frame, int32_t repeat) {
+  return dup(onClientThread([=]() -> std::string {
+    State& s = st();
+    if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
+    onClient();
+    return commandResult(pv_engine_set_jump(s.engine, from_frame, to_frame, repeat, PV_NOW));
+  }));
+}
+
+char* pvb_fade_stop(uint32_t duration_ms) {
+  return dup(onClientThread([=]() -> std::string {
+    State& s = st();
+    if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
+    onClient();
+    const pv_result r = pv_engine_fade_stop(s.engine, duration_ms * 48u, PV_NOW);
+    if (r == PV_OK) setKeepAwake(false);
+    return commandResult(r);
+  }));
+}
+
+char* pvb_clear_jump(void) { return transportCommand(&pv_engine_clear_jump, true); }
 
 char* pvb_keep_awake(int32_t on) {
   return dup(onClientThread([on]() -> std::string {

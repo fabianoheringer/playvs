@@ -24,6 +24,7 @@
 
 #include "manifest.h"
 #include "playvs/engine.h"
+#include "seqlock.h"
 #include "spsc_queue.h"
 #include "stem_ring.h"
 #include "wav_reader.h"
@@ -49,9 +50,28 @@ struct SongInfo {
 
 enum class SlotState : int32_t { Free = 0, Loading = 1, Ready = 2, Active = 3, Done = 4 };
 
+// Pulo programado (loop e troca de seção): quando a posição da música chegar a `from`, o callback
+// continua em `to`. `gen` muda a cada alteração; o disco prepara o buffer reserva de cada stem
+// com o áudio a partir de `to` e só então publica `altGen == gen`, e o callback só pula assim.
+struct JumpPlan {
+  int64_t from;  // -1 = nenhum pulo
+  int64_t to;
+  int32_t repeat;
+  int32_t song;
+  uint32_t gen;
+  uint32_t pad;
+};
+
 struct StemStream {
-  StemRing ring;
-  WavReader reader;     // só a linha de disco
+  // Dois buffers por stem: o ativo (lido pelo callback) e o reserva (preparado pelo disco para o
+  // próximo pulo). O callback troca os papéis na amostra do pulo.
+  StemRing rings[2];
+  WavReader readers[2];  // só a linha de disco; o [1] abre na primeira preparação de pulo
+  std::atomic<int32_t> active{0};
+  bool altOpen = false;  // só a linha de disco
+  StemRing& ring() noexcept { return rings[active.load(std::memory_order_acquire) & 1]; }
+  const StemRing& ring() const noexcept { return rings[active.load(std::memory_order_acquire) & 1]; }
+  WavReader& reader() noexcept { return readers[active.load(std::memory_order_acquire) & 1]; }
   bool failed = false;  // só a linha de disco; erro de leitura: o resto do stem sai em silêncio
   // Escritos pela linha de disco antes de publicar Loading; lidos pelo callback depois.
   double gain = 1.0;
@@ -67,6 +87,9 @@ struct SongSlot {
   std::unique_ptr<StemStream[]> stems;
   // Posição da música publicada pelo callback, para o disco saber quanto falta.
   std::atomic<int64_t> playPosition{0};
+  // Pulo para o qual o buffer reserva está pronto (JumpPlan::gen); só o disco escreve.
+  std::atomic<uint32_t> altGen{0};
+  uint32_t altTriedGen = 0;  // só o disco: última geração já preparada (ou tentada)
 };
 
 // Evento gerado pela linha de disco (ERROR de leitura); o controle põe o horário.
@@ -87,6 +110,7 @@ struct Playlist {
   std::array<SongSlot, 2> slots;
   std::atomic<int32_t> currentSlot{0};      // do callback
   std::atomic<bool> nextRequested{false};   // callback pede a próxima já (next_song)
+  Seqlock<JumpPlan> jump;  // escrito pelo callback, lido pelo disco
   std::unique_ptr<std::atomic<int64_t>[]> readyClock;  // por música: clock em que ficou pronta
   SpscQueue<DiskEvent> diskEvents{kDiskEventQueueSize};  // disco -> controle
 

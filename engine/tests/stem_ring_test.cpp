@@ -75,13 +75,13 @@ TEST(StemRing, LinhaDeDiscoDeVerdadeComConsumidor) {
       const uint32_t n = static_cast<uint32_t>(std::min<int64_t>(256, kFrames - pos));
       bool ready = true;
       for (uint32_t s = 0; s < slot.stemCount; ++s)
-        if (slot.stems[s].ring.readable() < n) ready = false;
+        if (slot.stems[s].ring().readable() < n) ready = false;
       if (!ready) {
         std::this_thread::yield();
         continue;
       }
       for (uint32_t s = 0; s < slot.stemCount; ++s) {
-        if (slot.stems[s].ring.read(buf.data(), n) != 0) ++mismatches;
+        if (slot.stems[s].ring().read(buf.data(), n) != 0) ++mismatches;
         for (uint32_t k = 0; k < n; ++k) {
           const int64_t f = pos + k;
           const float want = s == 0 ? markerFloat(1, f)

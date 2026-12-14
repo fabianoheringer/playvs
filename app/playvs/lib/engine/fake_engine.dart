@@ -66,6 +66,13 @@ class FakeEngine implements Engine {
     'loopback_glitches': 0,
   };
   final Map<String, double> gains = {};
+
+  /// Pulo programado (setJump) e os comandos recebidos, para os testes.
+  int _jumpFrom = -1;
+  int _jumpTo = 0;
+  bool _jumpRepeat = false;
+  final List<String> jumpCalls = [];
+  int jumpsDone = 0;
   Timer? _timer;
   DateTime? _lastTick;
 
@@ -104,7 +111,19 @@ class FakeEngine implements Engine {
     if (_transport != Transport.playing) return;
     var left = frames;
     while (left > 0 && _transport == Transport.playing) {
-      final room = framesOf(_song) - _position;
+      var room = framesOf(_song) - _position;
+      if (_jumpFrom >= 0 && _jumpFrom >= _position && _jumpFrom - _position < room) {
+        final toJump = _jumpFrom - _position;
+        if (left >= toJump) {
+          _position = _jumpTo;
+          left -= toJump;
+          jumpsDone++;
+          _emit('JUMP', value: _jumpTo);
+          if (!_jumpRepeat) _jumpFrom = -1;
+          continue;
+        }
+        room = toJump + 1;
+      }
       if (left < room) {
         _position += left;
         left = 0;
@@ -183,6 +202,7 @@ class FakeEngine implements Engine {
     _playlist = List.of(manifestPaths);
     _song = 0;
     _position = startFrame;
+    _jumpFrom = -1;
     _ended = false;
     return EngineResult.ok();
   }
@@ -229,6 +249,34 @@ class FakeEngine implements Engine {
   Future<EngineResult> setStemGain(String stemId, double gainDb) async {
     gainCalls.add('$stemId:${gainDb.toStringAsFixed(1)}');
     gains[stemId] = gainDb;
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> setJump(int fromFrame, int toFrame, {bool repeat = false}) async {
+    jumpCalls.add('set:$fromFrame>$toFrame${repeat ? ':repeat' : ''}');
+    if (!_open) return EngineResult.error('PV_ERR_STATE', 'aparelho fechado');
+    if (fromFrame == toFrame || fromFrame < 0 || toFrame < 0) {
+      return EngineResult.error('PV_ERR_INVALID_ARG', 'pulo inválido');
+    }
+    _jumpFrom = fromFrame;
+    _jumpTo = toFrame;
+    _jumpRepeat = repeat;
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> fadeStop(int milliseconds) async {
+    calls.add('fade_stop:$milliseconds');
+    if (!_open) return EngineResult.error('PV_ERR_STATE', 'aparelho fechado');
+    _transport = Transport.stopped;
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> clearJump() async {
+    jumpCalls.add('clear');
+    _jumpFrom = -1;
     return EngineResult.ok();
   }
 

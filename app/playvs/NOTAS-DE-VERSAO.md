@@ -3,6 +3,15 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.9.0 – 14/12/2026
+- Palco: controles para a hora do show, todos com botões grandes e feitos para toque (iPad, monitor touch): nada precisa de mouse, botão direito ou roda. Valem com a cifra da música marcada na Montagem.
+- Botões com o nome de cada seção (Verso, Refrão, Ponte...): um toque troca para a seção no fim do compasso, no tempo certo e sem corte. O botão Final vai direto para a seção de final.
+- Loop: um toque repete a seção atual uma vez; dois toques seguidos repetem sem parar; outro toque sai do loop. Ao sair, a volta que está tocando termina e a música entra sozinha na próxima seção, sem corte seco.
+- Segurar: repete a seção até o sinal do líder; toque em Seguir (ou em Segurar de novo) e a música segue para a próxima seção.
+- Pausa fade: segure o botão por 0,7 s e o som cai em 1,5 s até parar, guardando a posição; Tocar continua dali com uma subida rápida.
+- Mudos rápidos: novo botão Banda toda, que muta (ou volta) todos os stems da banda de uma vez, sem mexer no click e na guia.
+- Fica para depois: mudar o andamento sem mudar o tom, para ensaio. Precisa de um processamento de áudio que o motor ainda não tem.
+
 ## 0.7.1 – 14/12/2026
 - Mixer: com muitos stems, as faixas não ficam mais cortadas. Uma barra de rolagem aparece embaixo; arraste a barra ou gire a roda do mouse sobre as faixas para andar para os lados. Sobre um knob, a roda continua mudando o ganho.
 
