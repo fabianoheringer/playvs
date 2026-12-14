@@ -61,7 +61,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       key: const Key('update-dialog'),
       backgroundColor: PvColors.surface,
       title: Text(
-        whatsNew != null ? 'O que mudou no playvs ${u.current}' : 'playvs ${u.current}',
+        whatsNew != null ? 'O que mudou no PlayTracks ${u.current}' : 'PlayTracks ${u.current}',
         style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
       ),
       content: SizedBox(
@@ -152,7 +152,7 @@ class _UpdateBox extends StatelessWidget {
         ));
       case UpdateState.ready:
         rows.add(Text(
-          'Pronto para instalar a versão ${m?.version}. O playvs vai fechar a interface de áudio, '
+          'Pronto para instalar a versão ${m?.version}. O PlayTracks vai fechar a interface de áudio, '
           'fechar e abrir de novo já atualizado. Suas setlists e mixes ficam como estão.',
         ));
         rows.add(button('update-install', 'Instalar e reabrir', u.install, icon: Icons.restart_alt));

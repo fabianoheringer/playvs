@@ -1,4 +1,7 @@
-# 0010 – App para iPad (TestFlight) com músicas no Dropbox
+# 0010 – App PlayTracks para iPad (TestFlight) com músicas no Dropbox
+
+Nome (14/12/2026): o app passa a se chamar **PlayTracks** (o repositório, o `playvs.exe`, o AppId do
+instalador e `%APPDATA%\playvs` mantêm o nome antigo por compatibilidade com a atualização).
 
 Status: Aprovada em 14/12/2026 pelo Fabiano ("Spec aprovado"), com os ajustes do mesmo dia:
 biblioteca compartilhada, camada de armazenamento e iPad de 6ª geração (§0)
@@ -10,7 +13,7 @@ ADR-003 (build do iPad, hoje "em aberto"; esta spec propõe a decisão), ADR-005
 
 O mesmo app Flutter rodando no iPad, tocando pela UMC202HD por USB com o motor C++ e CoreAudio,
 distribuído pelo TestFlight. As músicas ficam no Dropbox Business (acesso "App folder": o app só
-enxerga `Apps/<nome do app>`). O Dropbox é uma **biblioteca de músicas** compartilhada entre
+enxerga `Apps/PlayTracks`). O Dropbox é uma **biblioteca de músicas** compartilhada entre
 Windows e iPad: a música carregada no Windows (com os dados dela: artista, gênero, tom original,
 BPM etc., como no MultiTracks) aparece no iPad para entrar na setlist. Antes do show o Fabiano baixa o setlist para o disco do iPad; no
 show **nunca** se toca da nuvem e nada depende de internet.
@@ -82,7 +85,7 @@ Chip A10 Fusion, 2 GB de RAM, tela de 9,7" (1024×768 pt), porta **Lightning** (
 Estrutura no Dropbox (dentro do App folder), uma pasta por música:
 
 ```text
-Apps/PlayVS/
+Apps/PlayTracks/
   Nome da música/  (playvs-song.json, stems .wav/.mp3, poc-manifest.json, cifra)
 ```
 

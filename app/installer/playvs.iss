@@ -14,9 +14,9 @@
 [Setup]
 ; Nunca mude o AppId: é por ele que o Windows reconhece a instalação para atualizar e desinstalar.
 AppId={{6F1B2C9E-4D7A-4E61-9C3B-8A5F0D2E7B14}
-AppName=playvs
+AppName=PlayTracks
 AppVersion={#AppVersion}
-AppVerName=playvs {#AppVersion}
+AppVerName=PlayTracks {#AppVersion}
 AppPublisher=Fabiano Heringer
 AppPublisherURL=https://github.com/fabianoheringer/playvs-releases
 AppUpdatesURL=https://github.com/fabianoheringer/playvs-releases/releases/latest
@@ -24,7 +24,7 @@ VersionInfoVersion={#AppVersion}
 DefaultDirName={localappdata}\Programs\playvs
 DisableDirPage=auto
 DisableProgramGroupPage=yes
-DefaultGroupName=playvs
+DefaultGroupName=PlayTracks
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -35,7 +35,7 @@ WizardStyle=modern
 CloseApplications=force
 RestartApplications=no
 UninstallDisplayIcon={app}\playvs.exe
-UninstallDisplayName=playvs
+UninstallDisplayName=PlayTracks
 SetupLogging=yes
 
 [Languages]
@@ -47,10 +47,16 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; Nome novo (PlayTracks): tira os atalhos antigos "playvs" na atualização. A pasta de instalação,
+; o playvs.exe, o AppId e %APPDATA%\playvs continuam como eram, para a atualização não quebrar.
+[InstallDelete]
+Type: files; Name: "{autoprograms}\playvs.lnk"
+Type: files; Name: "{autodesktop}\playvs.lnk"
+
 [Icons]
-Name: "{autoprograms}\playvs"; Filename: "{app}\playvs.exe"
-Name: "{autodesktop}\playvs"; Filename: "{app}\playvs.exe"; Tasks: desktopicon
+Name: "{autoprograms}\PlayTracks"; Filename: "{app}\playvs.exe"
+Name: "{autodesktop}\PlayTracks"; Filename: "{app}\playvs.exe"; Tasks: desktopicon
 
 [Run]
 ; Também roda no modo silencioso (sem skipifsilent): é o que reabre o app depois da atualização.
-Filename: "{app}\playvs.exe"; Description: "{cm:LaunchProgram,playvs}"; Flags: nowait postinstall
+Filename: "{app}\playvs.exe"; Description: "{cm:LaunchProgram,PlayTracks}"; Flags: nowait postinstall
