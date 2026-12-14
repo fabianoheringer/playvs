@@ -1,7 +1,7 @@
 # 0010 – App para iPad (TestFlight) com músicas no Dropbox
 
-Status: Rascunho, espera a aprovação do Fabiano (pedido em 14/12/2026; revisado no mesmo dia com a
-biblioteca compartilhada e a camada de armazenamento)
+Status: Aprovada em 14/12/2026 pelo Fabiano ("Spec aprovado"), com os ajustes do mesmo dia:
+biblioteca compartilhada, camada de armazenamento e iPad de 6ª geração (§0)
 Fase: exceção do ADR-004 (antes do Portão 1), sobre o app da spec 0004
 Relacionadas: spec 0002 (motor), 0004 (app), 0005 (versões), 0006 (Whisper), 0008 (acordes),
 ADR-003 (build do iPad, hoje "em aberto"; esta spec propõe a decisão), ADR-005
@@ -15,16 +15,34 @@ Windows e iPad: a música carregada no Windows (com os dados dela: artista, gên
 BPM etc., como no MultiTracks) aparece no iPad para entrar na setlist. Antes do show o Fabiano baixa o setlist para o disco do iPad; no
 show **nunca** se toca da nuvem e nada depende de internet.
 
+## 0. O aparelho: iPad 6ª geração (2018)
+
+Chip A10 Fusion, 2 GB de RAM, tela de 9,7" (1024×768 pt), porta **Lightning** (não USB-C) e
+**iPadOS 17 como última versão** (não recebe a 18). Consequências, valendo em todo o resto:
+
+- **Cabo:** a UMC202HD liga pelo adaptador "Lightning para USB 3 Câmera" da Apple (o de carregador, que
+  alimenta a interface) ou por hub USB com alimentação própria. Sem isso a UMC não liga.
+- **iOS mínimo:** 16.0 (cobre iPadOS 16 e 17; confirmar o mínimo da versão do Flutter fixada).
+- **Memória:** 2 GB de RAM; o iOS costuma matar o app perto de 1 a 1,4 GB. Meta de pico: abaixo de
+  600 MB tocando, com a próxima música em pré-carga.
+- **Música pesada:** o iPad só toca. Whisper e acordes pelo áudio (R9 e R10) **não rodam no iPad**;
+  rodam no Windows e o resultado (seções, cifra) vai na pasta da música. O iPad usa o que veio.
+- **Layout:** 1024×768 pt em paisagem (não 1180×820); todas as telas precisam caber sem rolagem
+  no Palco. Pode haver stems demais para o disco: 32 GB é comum nesse modelo, então o espaço livre
+  é checado antes de baixar (R15).
+- **Plano B:** se a latência ou a memória não passarem nos critérios do §5 neste iPad, a spec
+  volta ao Fabiano antes de qualquer otimização grande.
+
 ## Decisões do Fabiano (14/12/2026)
 
 - Dropbox com "App folder", não "Full Dropbox".
 - Música sempre baixada para o disco do iPad antes de tocar.
 - TestFlight; Xcode Cloud preferido, GitHub Actions com macOS como alternativa (repo público,
-  então os minutos são grátis).
+  então os minutos são grátis). Sem Mac disponível (14/12/2026): vale a alternativa (§6).
 
 ## Fora do escopo
 
-- iPhone, Mac, Android. Só iPad com USB-C, em paisagem.
+- iPhone, Mac, Android. Só o iPad 6ª geração (e iPads mais novos, sem garantia), em paisagem.
 - Tocar com a música em streaming, e baixar com o app em segundo plano ou com a tela apagada (v1:
   baixar com o app aberto e a tela ligada).
 - Enviar músicas **do iPad** para a biblioteca (quem envia é o Windows; o iPad só lê e baixa).
@@ -53,8 +71,8 @@ show **nunca** se toca da nuvem e nada depende de internet.
 |---|---|---|
 | R7 | Pastas: dados do app em `Application Support` (`store.dart`, `speech_model.dart`, hoje com `%APPDATA%`); músicas em `Documents/PlayVS/`, visível no app Arquivos (`UIFileSharingEnabled`). `path_provider` entra no pubspec | Obrigatório |
 | R8 | Seletor de pasta/arquivo: o `file_selector` serve para importar do app Arquivos; conferir se escolher pasta funciona no iOS e, se não, importar arquivo a arquivo | Obrigatório |
-| R9 | Whisper (spec 0006): o mesmo `whisper.cpp` compilado para iOS (Accelerate; Metal só se medir ganho). Modelo `ggml-base-q5_1` (57 MB) baixado uma vez do Hugging Face, como no Windows, e marcado para não entrar no backup do iCloud. Só roda parado, com o botão cancelar, e avisa se o iPad esquentar (tempo medido no A12 do iPad real) | Obrigatório |
-| R10 | Acordes pelo áudio (spec 0008): o modelo roda em Dart no iPad; conferir o tempo de uma música de 5 min no iPad do Fabiano e, se passar de 2 min, rodar em isolate com progresso. Pesos do modelo vão como asset | Obrigatório |
+| R9 | Whisper (spec 0006): **não roda no iPad 6ª geração** (A10, 2 GB). O botão de gerar seções fica escondido no iPad, que usa as seções vindas da pasta da música. Compilar o `whisper.cpp` para iOS fica para um iPad mais forte | Obrigatório |
+| R10 | Acordes pelo áudio (spec 0008): também só no Windows; no iPad o botão fica escondido e a cifra vem da pasta da música | Obrigatório |
 | R11 | Toque: alvos de pelo menos 44 pt; sem dica de passar o mouse; faders e knobs do Mixer por arrastar; segurar 1 s para parar continua igual. Os controles do Palco (loop, seção, Final, segurar, fade, banda toda, 0.9.0) são a base: só se confere o tamanho e se não escapam com a mão no vidro. Layout fixo em paisagem, sem rolagem no Palco | Obrigatório |
 | R12 | Código só de Windows isolado: `window_close.dart` e `update/platform_io.dart` (instalador Inno) ficam atrás de `Platform.isWindows`; no iOS a tela de versão mostra só o número e as notas, sem "procurar atualização" | Obrigatório |
 | R13 | Setlist: fica no aparelho (`app.json`), montada com músicas da biblioteca. Não se grava setlist no Dropbox (cada usuário terá a sua, §3). Cifra, seções e letra moram na pasta de cada música (`poc-manifest.json`, arquivo de cifra), então vêm junto | Obrigatório |
@@ -111,29 +129,31 @@ compartilhadas entram na spec dessa fase.
 - **Memória.** O iOS mata o app que passa do limite (em iPads com 4 GB, algo em torno de 2 GB).
   O motor lê do disco em fluxo, mas a pré-carga da próxima música, a forma de onda e a análise de
   acordes somam. Medir o pico com uma música de 16 stems e a próxima carregando; critério: abaixo
-  de 40% da RAM do iPad.
+  de 600 MB (iPad de 2 GB). Se 16 stems não couberem, a spec volta ao Fabiano (§0).
 - **Energia da UMC.** A UMC202HD é alimentada pelo USB; o iPad pode não aguentar com phantom power.
-  Usar um hub USB-C com alimentação própria. O app mostra o erro de rota se ela cair (R4).
+  Usar o adaptador Lightning para USB 3 Câmera ligado ao carregador, ou um hub com alimentação própria. O app mostra o erro de rota se ela cair (R4).
 - **Vídeo e tela.** Vídeo já fez perder buffer no notebook (A1). No iPad, nada além do app
   roda durante o show (modo Não Perturbe ligado pelo Fabiano); o vídeo (issue #13) é outra spec.
 - **Download grande.** Multitrack com stems WAV passa de 1 GB por música. Com o app aberto e a
   tela ligada (R15, v1) baixar uma setlist inteira pode levar vários minutos em Wi-Fi bom; se for
   um problema real, a v2 usa `URLSession` em segundo plano.
-- **Build sem Mac.** O Xcode Cloud só cria o primeiro fluxo de um app no Xcode de um Mac
-  (ADR-003). Se o Fabiano não tiver acesso a um Mac por uma tarde, vale a rota 2 do ADR-003 (ver §6).
+- **Build sem Mac.** A documentação da Apple diz que o primeiro fluxo do Xcode Cloud se configura
+  no Xcode (a API do App Store Connect só cria fluxo para um produto que o Xcode já criou). Sem Mac:
+  rota 2 do ADR-003, GitHub Actions com macOS (§6).
 - **Dropbox Business.** O administrador do time pode exigir aprovar o app; o app folder fica no
   espaço do próprio membro, não no espaço do time. Conferir no primeiro login.
-- **Nome do app.** O nome do app no Dropbox e na App Store Connect precisa ser único; o nome da
+- **Nome do app e marca.** "PLAYVS" é marca registrada nos EUA (registro de 03/09/2019, classes 41 e 42, software) da Play Versus Inc., empresa de esportes eletrônicos escolares (playvs.com). Para teste interno no TestFlight o risco é baixo, mas o nome exato pode já estar em uso na App Store; antes de licenciar comercialmente é preciso outro nome ou parecer de advogado de marcas (e olhar o INPI no Brasil). Proposta: nome do app no TestFlight "PlayVS Palco" (ou outro que o Fabiano prefira) e o nome na loja só depois dessa checagem.
+- **Nome no Dropbox/App Store Connect.** O nome do app no Dropbox e na App Store Connect precisa ser único; o nome da
   pasta no Dropbox é o do app.
 
 ## 6. Build e distribuição (proposta para o ADR-003)
 
-1. **Rota principal: Xcode Cloud.** Projeto iOS commitado em `app/playvs/ios/`. O
+1. **Rota recomendada sem Mac: GitHub Actions em `macos-latest`** (item 2). **Xcode Cloud** só se algum dia houver um Mac para criar o primeiro fluxo: Projeto iOS commitado em `app/playvs/ios/`. O
    `ci_post_clone.sh` (em `ios/ci_scripts/`) instala o Flutter fixo na versão do projeto, roda
    `flutter pub get`, `flutter build ios --config-only` e `pod install`; o `ci_pre_xcodebuild.sh`
    compila a ponte e o Whisper para iOS com CMake (gerador Xcode, JUCE 9.0.7 fixa). O número do
    build vem do `CI_BUILD_NUMBER` e o da versão do `pubspec.yaml`, o mesmo do Windows.
-2. **Alternativa: GitHub Actions em `macos-latest`** (grátis, repo público): `xcodebuild archive`
+2. **GitHub Actions em `macos-latest`** (grátis, repo público): `xcodebuild archive`
    com assinatura automática e chave da API do App Store Connect em segredos; o envio ao
    TestFlight por `xcrun altool` ou `fastlane pilot`. Não precisa de Mac.
 3. O CI passa a ter um job "iOS compila" (sem assinar) em todo pull request que toque `app/` ou
@@ -159,14 +179,11 @@ compartilhadas entram na spec dessa fase.
    `br.com.fabianoheringer.playvs`), sem capacidades extras.
 2. Em App Store Connect → Apps → novo app (iOS, nome único na loja, idioma português Brasil,
    o Bundle ID acima, SKU livre).
-3. Em Usuários e acesso → Integrações: gerar uma **chave da API** (papel *App Manager*) se for pela
-   rota 2; guardar o `.p8`, o Key ID e o Issuer ID (não colar no chat: vão para os segredos do
+3. Em Usuários e acesso → Integrações: gerar uma **chave da API** (papel *App Manager*; é o caminho sem Mac); guardar o `.p8`, o Key ID e o Issuer ID (não colar no chat: vão para os segredos do
    GitHub por ele mesmo).
 4. TestFlight → Testadores internos: ele e quem mais tiver conta no App Store Connect (sem revisão
    da Apple; testador externo exige a Revisão de Beta, fora do escopo).
-5. Rota 1: com o Xcode num Mac, abrir `app/playvs/ios/Runner.xcworkspace`, criar o fluxo no Xcode
-   Cloud (ramo `main`, ação *Archive iOS*, pós-ação TestFlight interno). Depois disso tudo se
-   edita no App Store Connect pela web.
+5. Só se houver Mac (rota Xcode Cloud): abrir `app/playvs/ios/Runner.xcworkspace`, criar o fluxo (ramo `main`, ação *Archive iOS*, pós-ação TestFlight interno). Sem Mac, pule este passo.
 6. Responder a pergunta de criptografia como "só HTTPS padrão" (já vai no `Info.plist`).
 
 ## Critérios de aceite
@@ -189,8 +206,8 @@ compartilhadas entram na spec dessa fase.
 - A7 (R16, R17): teste de widget: música ausente/incompleta/desatualizada aparecem marcadas
   sem rede; com o motor tocando, o botão de baixar fica desligado e o download pausa.
 - A8 (R18): testes para os cinco erros do R18.
-- A9 (R9, R10): Whisper e acordes rodam no iPad real; tempos e pico de memória anotados.
-- A10 (R11): teste de widget com tela de 1180×820 pt: Palco, Setlist, Mixer e Montagem sem
+- A9 (R9, R10): no iPad, os botões de Whisper e de acordes não aparecem e a cifra e as seções vindas da pasta aparecem; pico de memória anotado.
+- A10 (R11): teste de widget com tela de 1024×768 pt: Palco, Setlist, Mixer e Montagem sem
   overflow e com alvos de 44 pt nos controles do Palco.
 - A11 (§6): o TestFlight entrega um build que abre no iPad e o número de versão bate com o do
   Windows.
