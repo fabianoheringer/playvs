@@ -25,16 +25,20 @@ class StemInfo {
 }
 
 class MixSetting {
-  MixSetting({this.gainDb = 0, this.mute = false, this.solo = false});
+  MixSetting({this.gainDb = 0, this.trimDb = 0, this.mute = false, this.solo = false});
   factory MixSetting.fromJson(Map<String, dynamic> j) => MixSetting(
         gainDb: (j['gainDb'] as num?)?.toDouble() ?? 0,
+        trimDb: (j['trimDb'] as num?)?.toDouble() ?? 0,
         mute: j['mute'] == true,
         solo: j['solo'] == true,
       );
   double gainDb;
+
+  /// Ganho de entrada do stem (knob, spec 0004, R35), somado ao fader.
+  double trimDb;
   bool mute;
   bool solo;
-  Map<String, dynamic> toJson() => {'gainDb': gainDb, 'mute': mute, 'solo': solo};
+  Map<String, dynamic> toJson() => {'gainDb': gainDb, 'trimDb': trimDb, 'mute': mute, 'solo': solo};
 }
 
 class Song {

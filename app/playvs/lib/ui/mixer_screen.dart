@@ -1,4 +1,4 @@
-// Tela Mixer (spec 0003, tela 2; spec 0004, R9, R15 e R34): fader, mudo, solo e medidor por stem,
+// Tela Mixer (spec 0003, tela 2; spec 0004, R9, R15, R34 e R35): ganho de entrada, fader, mudo, solo e medidor por stem,
 // agrupados por bus, e o medidor da saída de cada bus. A mix é da música atual e fica salva com ela.
 import 'dart:async';
 
@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import '../controller/show_controller.dart';
 import '../engine/engine.dart';
 import '../model/app_data.dart';
+import '../model/mix.dart';
 import 'theme.dart';
+import 'widgets/gain_knob.dart';
 import 'widgets/level_meter.dart';
 
 /// Intervalo de leitura dos medidores (a ponte atualiza o cache a cada 50 ms).
@@ -187,6 +189,20 @@ class _Strip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(color: PvColors.surfaceHigh, borderRadius: BorderRadius.circular(10)),
       child: Column(children: [
+        Tooltip(
+          message: 'Ganho de entrada: arraste para cima ou para baixo; dois toques voltam a 0 dB',
+          child: GainKnob(
+            key: Key('trim-${stem.id}'),
+            value: m.trimDb,
+            min: kTrimMinDb,
+            max: kTrimMaxDb,
+            onChanged: locked ? null : (v) => c.setTrim(song, stem.id, v),
+          ),
+        ),
+        Text('ganho ${m.trimDb > 0 ? '+' : ''}${m.trimDb.toStringAsFixed(1)}',
+            key: Key('trim-text-${stem.id}'),
+            style: TextStyle(fontSize: 12, color: m.trimDb != 0 ? PvColors.warning : PvColors.textDim)),
+        const SizedBox(height: 4),
         Text(m.mute ? 'mudo' : '${m.gainDb >= 0 ? '+' : ''}${m.gainDb.toStringAsFixed(1)} dB',
             style: TextStyle(fontSize: 13, color: m.mute ? PvColors.error : PvColors.textDim)),
         Expanded(

@@ -1,10 +1,13 @@
-// Spec 0004, R34/A33: medidor de nível por stem e por saída no Mixer, com o motor falso.
+// Spec 0004, R34/A33: medidor de nível por stem e por saída no Mixer; R35/A34: knob de ganho de
+// entrada. Com o motor falso.
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:playvs/engine/engine.dart';
 import 'package:playvs/engine/fake_engine.dart';
+import 'package:playvs/model/app_data.dart';
+import 'package:playvs/model/mix.dart';
 import 'package:playvs/ui/home.dart';
 import 'package:playvs/ui/mixer_screen.dart';
 import 'package:playvs/ui/widgets/level_meter.dart';
@@ -103,6 +106,63 @@ void main() {
     r.c.setGain(r.c.currentSong!, 'baixo', -6);
     await tester.pump(kMeterPeriod * 2);
     expect(tester.widget<Text>(find.byKey(const Key('peak-baixo'))).data, '-18.0');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('A34: ganho de entrada soma ao fader, fica entre -12 e +24 dB e é salvo com a mix', () {
+    final r = makeRig();
+    addTearDown(r.dispose);
+    final song = r.c.data.songs['s1']!;
+    r.c.setGain(song, 'baixo', -3);
+    r.c.setTrim(song, 'baixo', 9.3);
+    expect(song.mixOf('baixo').trimDb, 9.5);
+    expect(effectiveGains(song)['baixo'], 6.5);
+    r.c.setTrim(song, 'baixo', 40);
+    expect(song.mixOf('baixo').trimDb, kTrimMaxDb);
+    r.c.setTrim(song, 'baixo', -40);
+    expect(song.mixOf('baixo').trimDb, kTrimMinDb);
+    final back = MixSetting.fromJson(song.mixOf('baixo').toJson());
+    expect(back.trimDb, kTrimMinDb);
+    expect(MixSetting.fromJson(const {'gainDb': -2}).trimDb, 0, reason: 'mix antiga sem trimDb');
+    r.c.setMixLocked(true);
+    r.c.setTrim(song, 'baixo', 3);
+    expect(song.mixOf('baixo').trimDb, kTrimMinDb);
+  });
+
+  testWidgets('A34: arrastar o knob sobe o ganho tocando, e dois toques voltam a 0 dB', (tester) async {
+    final r = makeRig();
+    addTearDown(r.dispose);
+    await tester.runAsync(() => r.c.openDevice());
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(PlayvsApp(controller: r.c));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('btn-play')));
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+      r.c.poll();
+    }
+    await tester.tap(find.byKey(const Key('tab-Mixer')));
+    await tester.pump();
+    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('trim-baixo'))));
+    for (var i = 0; i < 6; i++) {
+      await g.moveBy(const Offset(0, -10));
+      await tester.pump();
+    }
+    await g.up();
+    await tester.pump();
+    final song = r.c.currentSong!;
+    expect(song.mixOf('baixo').trimDb, inInclusiveRange(10, 15));
+    expect(tester.widget<Text>(find.byKey(const Key('trim-text-baixo'))).data, startsWith('ganho +'));
+    expect(r.engine.gainCalls.last, startsWith('baixo:'));
+    expect(r.engine.gains['baixo'], closeTo(song.mixOf('baixo').trimDb, 1e-9));
+    await tester.tap(find.byKey(const Key('trim-baixo')));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.byKey(const Key('trim-baixo')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(song.mixOf('baixo').trimDb, 0);
+    expect(r.engine.gains['baixo'], 0);
     await tester.pumpWidget(const SizedBox());
   });
 }

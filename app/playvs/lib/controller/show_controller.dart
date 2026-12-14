@@ -568,6 +568,13 @@ class ShowController extends ChangeNotifier {
     _mixChanged(song);
   }
 
+  /// Knob de ganho de entrada do stem (R35), somado ao fader; passos de 0,5 dB.
+  void setTrim(Song song, String stemId, double db) {
+    if (mixLocked) return;
+    song.mixOf(stemId).trimDb = ((db.clamp(kTrimMinDb, kTrimMaxDb)) * 2).round() / 2;
+    _mixChanged(song);
+  }
+
   void toggleMute(Song song, String stemId) {
     if (mixLocked) return;
     final m = song.mixOf(stemId);

@@ -42,7 +42,7 @@ As cinco da spec 0003 (Palco, Mixer, Setlist, Saídas, Montagem), com a faixa de
   Transporte: anterior, parar (segurar 1 s), tocar (o maior botão; tocando, ele vira "segure
   para parar", com a mesma regra de 1 s, porque parar e pausar são a mesma coisa no motor) e
   próxima. A barra de espaço pausa e toca na hora (R10), em qualquer tela.
-- **Mixer:** fader de -60 a +6 dB, mudo, solo e medidor de nível por stem, agrupados por bus, com o medidor da saída de cada bus (R34). Solo vale só entre
+- **Mixer:** knob de ganho de entrada (R35), fader de -60 a +6 dB, mudo, solo e medidor de nível por stem, agrupados por bus, com o medidor da saída de cada bus (R34). Solo vale só entre
   os stems da banda: click e guia seguem só o próprio mudo. A mix é salva por música e
   reaplicada quando a música começa. "Travar mix" desliga os controles.
 - **Setlist:** setlists com nome; adicionar música (pasta de WAVs), tirar, reordenar, tom do dia,
@@ -144,6 +144,7 @@ inicio: 2.5
 | R31 | Montagem: seções de mesmo nome (sem diferença de maiúsculas, acentos, espaços e hífen; spec 0009, R3) recebem os acordes umas das outras: trocar um compasso numa seção preenche o mesmo compasso nas outras de mesmo nome onde ele está vazio; trocar na primeira seção do nome (o modelo) muda também onde ele ainda está igual ao de antes; trocar numa das outras é edição separada e não mexe nas demais. Uma seção marcada com nome que já tem acordes nasce com eles. "Copiar para as outras" copia a seção inteira (só acordes) para as de mesmo nome | Obrigatório |
 | R33 | MP3 (camada III, mono ou estéreo, de 22,05 a 48 kHz, taxa de bits constante ou variável) na pasta da música é importado como os WAVs: vira um WAV de 48 kHz uma vez, na importação, sem mudar o original, sem corte acima de 0 dBFS e, quando tem a marca Info/LAME, alinhado amostra a amostra com os outros stems; extensão `.mp3` sem diferença de maiúsculas; um MP3 com o mesmo nome de um WAV da pasta fica de fora (vale o WAV) (pedido do Fabiano em 13/12/2026: "muitos stems são assim") | Obrigatório |
 | R34 | Mixer: medidor de nível em cada stem (depois do fader e da soma em mono) e na saída de cada bus (depois do ganho do perfil, antes do limite a ±1), com barra de RMS, traço de pico e o pico em dBFS escrito; escala de -60 a +6 dBFS, verde até -18, amarelo até -6, vermelho acima; a saída que passa de 0 dBFS mostra CORTE até a pessoa tocar nela. O motor calcula no callback (pico com queda de 20 dB/s, RMS de 300 ms) e publica por `pv_engine_get_levels` (pedido do Fabiano em 14/12/2026, para achar por que os stems soam baixos) | Obrigatório |
+| R35 | Mixer: knob de ganho de entrada em cada stem, de -12 a +24 dB em passos de 0,5 dB, somado ao fader (ganho efetivo = ganho de entrada + fader); arrastar para cima ou para baixo muda, a roda do mouse muda 0,5 dB, dois toques voltam a 0 dB; salvo com a mix da música (`trimDb`; mix antiga sem o campo vale 0) e desligado com a mix travada (pedido do Fabiano em 14/12/2026) | Obrigatório |
 | R13 | Sem a DLL ou sem aparelho, o app abre em modo de demonstração (motor falso), com a faixa de estado dizendo isso | Desejável |
 | R14 | Tudo funciona sem internet: nenhuma fonte, ícone ou pacote buscado da rede (fonte do sistema, ícones embutidos) | Obrigatório |
 
@@ -177,7 +178,7 @@ inicio: 2.5
   (`pvb_levels_json`); o Mixer lê o cache a cada 50 ms e só mostra os níveis quando a música do
   motor é a que está na tela. O motor não normaliza nem atenua nada: com fader e perfil em 0 dB,
   a amostra do arquivo sai igual (stem estéreo vira (E+D)/2, spec 0002).
-- **Mix:** ganho efetivo = fader, ou -120 dB com mudo, ou com solo em outro stem da banda.
+- **Mix:** ganho efetivo = ganho de entrada (knob, R35) + fader, ou -120 dB com mudo, ou com solo em outro stem da banda.
   Antes de cada `set_playlist`, o app grava a mix de cada música no `gainDb` do manifesto dela,
   então a música já começa com a mix certa. Mexer na mix tocando manda `set_stem_gain` com
   `PV_NOW` para a música atual (rampa de 64 amostras do motor).
@@ -392,10 +393,14 @@ inicio: 2.5
 - A33 (R34): teste de widget: tocando a música 1, o Mixer mostra -20.0, -3.5 e -∞ nos stems
   conforme os níveis do motor, +2.0 e CORTE na saída da banda; o CORTE continua com o nível
   caindo e some ao tocar na saída; níveis de outra música da lista não aparecem.
+- A34 (R35): teste do controlador: ganho de entrada 9,3 vira 9,5, com fader -3 o ganho efetivo é
+  6,5; 40 e -40 ficam em +24 e -12; o valor volta igual do JSON e mix sem `trimDb` vale 0; com a
+  mix travada não muda. Teste de widget: tocando, arrastar o knob do baixo 60 px para cima sobe
+  de 10 a 15 dB e manda `set_stem_gain` com o novo ganho efetivo; dois toques voltam a 0 dB.
 
 ## Plano de teste
 
-A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9, A16 a A28 e A33 no `flutter test` (CI Linux); A31 nos dois; A32 no CTest. A11 no CI
+A1, A2 e A15 no CTest (CI comum, mais TSan e RTSan). A3 a A9, A16 a A28, A33 e A34 no `flutter test` (CI Linux); A31 nos dois; A32 no CTest. A11 no CI
 Windows. A10 no notebook do Fabiano, quando o hardware voltar.
 
 ## Riscos
