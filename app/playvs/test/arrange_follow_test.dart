@@ -72,7 +72,7 @@ void main() {
     expect(find.byKey(const Key('arrange-bar-selected-1-0')), findsOneWidget);
 
     // Digitando a letra, a seção que se edita não muda.
-    await tester.tap(find.byKey(const Key('arrange-lyric-0')));
+    await tester.enterText(find.byKey(const Key('arrange-lyric-0')), 'digitando');
     await tester.pump();
     await playTo(tester, r, 51);
     expect(selected(tester, 1), isTrue, reason: 'não troca a seção com o campo em foco');
@@ -83,5 +83,22 @@ void main() {
     await playTo(tester, r, 52);
     expect(selected(tester, 2), isTrue);
     expect(find.byKey(const Key('arrange-bar-selected-0-0')), findsOneWidget);
+  });
+
+  // Defeito: o campo de letra ficava em foco ao dar play e a Estrutura/letras nunca trocavam de seção.
+  testWidgets('campo de letra em foco sem digitar não impede de acompanhar a música', (tester) async {
+    final r = makeRig(seconds: 90);
+    addTearDown(r.dispose);
+    await tester.runAsync(() => r.c.openDevice());
+    r.c.saveChart(r.c.currentSong!, chart());
+    await pumpArrange(tester, r);
+    await tester.tap(find.byKey(const Key('arrange-lyric-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('arrange-play')));
+    await settle(tester, r);
+    await playTo(tester, r, 19);
+    expect(selected(tester, 1), isTrue);
+    await playTo(tester, r, 51);
+    expect(selected(tester, 2), isTrue);
   });
 }
