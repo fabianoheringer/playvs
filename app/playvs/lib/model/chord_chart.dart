@@ -269,6 +269,26 @@ class ChordChart {
     return e + 1;
   }
 
+  /// Tira a marca de início da seção que começa em [bar]: os compassos dela passam para o fim da
+  /// seção anterior. Devolve o índice da seção anterior, ou lança [ChordChartError].
+  int removeSectionStartAt(int bar) {
+    final e = entryAtBar(bar);
+    if (e < 0) throw ChordChartError(0, 'não há seção nesse compasso');
+    if (barOfEntry(e) != bar) throw ChordChartError(0, 'nenhuma seção começa nesse compasso');
+    if (e == 0) throw ChordChartError(0, 'é a primeira seção; não há anterior para receber os compassos');
+    final entry = sections[e];
+    final prev = sections[e - 1];
+    if (entry.isReference || entry.repeat > 1 || prev.isReference || prev.repeat > 1) {
+      throw ChordChartError(0, 'uma das seções se repete; junte-as manualmente');
+    }
+    if (sections.any((s) => s != entry && s.isReference && s.name == entry.name)) {
+      throw ChordChartError(0, 'outra seção repete "${entry.name}"; tirar a marca mudaria as duas');
+    }
+    prev.lines.addAll(entry.lines);
+    sections.removeAt(e);
+    return e - 1;
+  }
+
   // ---------------------------------------------------------------- seções de mesmo nome (R26, R31)
 
   static const _plain = {

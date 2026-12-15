@@ -409,6 +409,21 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     }
   }
 
+  /// "Tirar marca aqui": a seção que começa no compasso ouvido volta a ser parte da anterior.
+  void _unmark(ChordChart d, double seconds) {
+    final bar = d.barNearest(seconds);
+    try {
+      final i = d.removeSectionStartAt(bar);
+      _edit(() {
+        section = i;
+        selectedBar = null;
+      });
+      _say('Tirei a marca do compasso ${bar + 1}: ele voltou para a seção anterior.');
+    } on ChordChartError catch (e) {
+      _say('Não tirei: ${e.message}', error: true);
+    }
+  }
+
   void _setStart(Song song, double seconds) {
     final d = draft ?? _fromAnalysis(song);
     _edit(() {
@@ -562,6 +577,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           // Sem cifra, a grade vem do detectado (BPM, compasso e início).
           chart: d ?? (song.analysis?.bpm != null ? _fromAnalysis(song) : null),
           onMark: (t) => _mark(song, t),
+          onUnmark: d == null ? null : (t) => _unmark(d, t),
           onSetStart: (t) => _setStart(song, t),
           onSetEnd: (t) async {
             final msg = await c.setSongEnd(song, t);
