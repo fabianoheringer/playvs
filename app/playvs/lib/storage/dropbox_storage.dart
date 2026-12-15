@@ -11,6 +11,8 @@ import 'package:path/path.dart' as p;
 
 import '../model/song_info.dart';
 import 'dropbox_auth.dart';
+import '../model/importer.dart' show kManifestName;
+import 'library_files.dart';
 import 'library_storage.dart';
 
 const int _kBlock = 4 * 1024 * 1024;
@@ -207,7 +209,15 @@ class DropboxStorage implements LibraryStorage {
       }
     }
     if (folder == null) throw DropboxException('A música não está mais na biblioteca.');
-    final files = [...folders[folder]!]..sort((a, b) {
+    // Só o que o manifesto da música usa (versões antigas subiam os originais também).
+    final dir = folder; // sem nulo, para valer dentro dos fechamentos
+    var remote = folders[dir]!;
+    final man = remote.where((f) => f.path == '/$dir/$kManifestName');
+    if (man.isNotEmpty) {
+      final keep = publishedPaths(utf8.decode(await _downloadBytes(man.first.path)));
+      if (keep != null) remote = remote.where((f) => keep.contains(f.path.substring(dir.length + 2))).toList();
+    }
+    final files = [...remote]..sort((a, b) {
         final ai = p.posix.basename(a.path) == kSongInfoName ? 1 : 0;
         final bi = p.posix.basename(b.path) == kSongInfoName ? 1 : 0;
         return ai != bi ? ai - bi : a.path.compareTo(b.path);
@@ -278,10 +288,9 @@ class DropboxStorage implements LibraryStorage {
     final name = p.basename(folder);
     final remote = (_byFolder(await _listAll())[name] ?? const <_Remote>[]);
     final remoteHash = {for (final r in remote) r.path.substring(name.length + 2): r.hash};
-    final files = Directory(folder).listSync(recursive: true).whereType<File>().where((f) {
-      final b = p.basename(f.path);
-      return !b.endsWith('.part') && !b.endsWith('.tmp');
-    }).toList()
+    final published = localPublishedFiles(folder);
+    if (published == null) throw DropboxException('A música ainda não foi montada no app (sem manifesto). Abra-a na Montagem antes.');
+    final files = published.toList()
       ..sort((a, b) {
         final ai = p.basename(a.path) == kSongInfoName ? 1 : 0;
         final bi = p.basename(b.path) == kSongInfoName ? 1 : 0;

@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../model/song_info.dart';
+import 'library_files.dart';
 
 /// Resumo de uma música da biblioteca.
 class LibrarySong {
@@ -55,8 +56,7 @@ class FolderStorage implements LibraryStorage {
       if (info == null) continue;
       var bytes = 0;
       final sig = StringBuffer();
-      final files = e.listSync(recursive: true).whereType<File>().toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+      final files = (localPublishedFiles(e.path) ?? const <File>[]).toList()..sort((a, b) => a.path.compareTo(b.path));
       for (final f in files) {
         final st = f.statSync();
         bytes += st.size;
@@ -100,7 +100,7 @@ class FolderStorage implements LibraryStorage {
   /// `playvs-song.json` é o último.
   Future<void> _copy(String from, String to, Progress? onProgress) async {
     Directory(to).createSync(recursive: true);
-    final files = Directory(from).listSync(recursive: true).whereType<File>().toList()
+    final files = (localPublishedFiles(from) ?? (throw StateError('a música não tem manifesto: monte-a no app antes'))).toList()
       ..sort((a, b) {
         final ai = p.basename(a.path) == kSongInfoName ? 1 : 0;
         final bi = p.basename(b.path) == kSongInfoName ? 1 : 0;

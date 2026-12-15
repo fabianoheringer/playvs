@@ -172,6 +172,11 @@ void main() {
   Directory song(String name, {int size = 1000, String id = 'm-1'}) {
     final d = Directory(p.join(tmp.path, 'win', name))..createSync(recursive: true);
     File(p.join(d.path, 'click.wav')).writeAsBytesSync(List.generate(size, (i) => i % 251));
+    File(p.join(d.path, 'playvs-manifest.json')).writeAsStringSync(jsonEncode({
+      'stems': [
+        {'id': 'click', 'file': 'click.wav'},
+      ],
+    }));
     writeSongInfo(d.path, SongInfo(id: id, title: name, artist: 'Banda'));
     return d;
   }
@@ -328,6 +333,45 @@ void main() {
       final list = await storage.listSongs();
       expect(list.single.info.id, 'm-1');
       expect(list.single.info.artist, 'Banda');
+    });
+
+    test('envia só o que o app usa: sem os originais que foram convertidos', () async {
+      final d = song('Música');
+      // MP3 original + convertido (playvs-48k) e um WAV 48 kHz usado direto (click.wav, do helper).
+      File(p.join(d.path, 'baixo.mp3')).writeAsBytesSync([1, 2, 3]);
+      File(p.join(d.path, 'harpa44.wav')).writeAsBytesSync([4, 5, 6]);
+      Directory(p.join(d.path, 'playvs-48k')).createSync();
+      File(p.join(d.path, 'playvs-48k', 'baixo.mp3.wav')).writeAsBytesSync([7, 8, 9]);
+      File(p.join(d.path, 'playvs-48k', 'baixo.mp3.wav.origem.json')).writeAsStringSync('{}');
+      File(p.join(d.path, 'playvs-manifest.json')).writeAsStringSync(jsonEncode({
+        'stems': [
+          {'id': 'click', 'file': 'click.wav'},
+          {'id': 'baixo', 'file': 'playvs-48k/baixo.mp3.wav'},
+        ],
+      }));
+      await storage.upload(d.path);
+      expect(fake.files.keys.toSet(), {
+        '/Música/click.wav',
+        '/Música/playvs-manifest.json',
+        '/Música/playvs-song.json',
+        '/Música/playvs-48k/baixo.mp3.wav',
+      });
+    });
+
+    test('baixar ignora arquivos que o manifesto não usa (envios antigos tinham os originais)', () async {
+      final d = song('Música');
+      await storage.upload(d.path);
+      fake.files['/Música/baixo.mp3'] = [1, 2, 3]; // sobra de uma versão antiga
+      final dest = p.join(tmp.path, 'ipad', 'Música');
+      await storage.download('m-1', dest);
+      expect(File(p.join(dest, 'baixo.mp3')).existsSync(), isFalse);
+      expect(File(p.join(dest, 'click.wav')).existsSync(), isTrue);
+    });
+
+    test('música sem manifesto (ainda não montada) não é enviada', () async {
+      final d = Directory(p.join(tmp.path, 'win', 'Crua'))..createSync(recursive: true);
+      writeSongInfo(d.path, SongInfo(id: 'x', title: 'Crua'));
+      expect(storage.upload(d.path), throwsA(isA<DropboxException>()));
     });
 
     test('música sem o playvs-song.json (envio interrompido) não aparece', () async {
