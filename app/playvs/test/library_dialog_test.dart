@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/model/app_data.dart';
 import 'package:playvs/model/song_info.dart';
+import 'package:playvs/storage/access_code.dart';
 import 'package:playvs/storage/dropbox_auth.dart';
+import 'package:playvs/storage/secret_box.dart';
 import 'package:playvs/storage/library_storage.dart';
 import 'package:playvs/ui/library_dialog.dart';
 
@@ -78,5 +80,25 @@ void main() {
     await t.pumpAndSettle();
     expect(mem.sent, [tmp.path]);
     expect(find.textContaining('está na biblioteca'), findsOneWidget);
+  });
+
+  testWidgets('logado, gera o código de acesso para os testadores', (t) async {
+    final store = DropboxTokenStore(p.join(tmp.path, 'd'), box: PlainSecretBox())..save('refresh-ok-1', 'a');
+    LibraryDeps.instance = LibraryDeps(session: DropboxSession(store), storage: (_) => _Mem());
+    await open(t, playing: false);
+    expect(find.byKey(const Key('library-generated')), findsNothing);
+    await t.tap(find.byKey(const Key('library-make-code')));
+    await t.pumpAndSettle();
+    final shown = (t.widget(find.byKey(const Key('library-generated'))) as SelectableText).data!;
+    expect(decodeAccessCode(shown)!.refreshToken, 'refresh-ok-1');
+  });
+
+  testWidgets('sem login, código inválido mostra erro', (t) async {
+    LibraryDeps.instance = LibraryDeps(session: DropboxSession(DropboxTokenStore(p.join(tmp.path, 'd'), box: PlainSecretBox())));
+    await open(t, playing: false);
+    await t.enterText(find.byKey(const Key('library-access-code')), 'PTK1.lixo');
+    await t.tap(find.byKey(const Key('library-use-code')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Código inválido'), findsOneWidget);
   });
 }

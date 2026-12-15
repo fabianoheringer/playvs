@@ -7,6 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import '../model/app_data.dart';
 import '../model/song_info.dart';
 import '../model/store.dart';
+import 'package:flutter/services.dart';
+
+import '../storage/access_code.dart';
 import '../storage/dropbox_auth.dart';
 import '../storage/dropbox_storage.dart';
 import '../storage/library_storage.dart';
@@ -48,6 +51,8 @@ class _LibraryDialog extends StatefulWidget {
 class _LibraryDialogState extends State<_LibraryDialog> {
   final deps = LibraryDeps.instance;
   final _code = TextEditingController();
+  final _access = TextEditingController();
+  String? _generated;
   Pkce? _pkce;
   bool _busy = false;
   double? _progress;
@@ -57,6 +62,7 @@ class _LibraryDialogState extends State<_LibraryDialog> {
   @override
   void dispose() {
     _code.dispose();
+    _access.dispose();
     super.dispose();
   }
 
@@ -88,6 +94,49 @@ class _LibraryDialogState extends State<_LibraryDialog> {
       _say(e.message, error: true);
     } catch (e) {
       _say('Não consegui entrar: $e', error: true);
+    }
+  }
+
+  Future<void> _useAccessCode() async {
+    final code = decodeAccessCode(_access.text);
+    if (code == null) {
+      _say('Código inválido. Cole o código inteiro, começando com ${kAccessCodePrefix.replaceAll('.', '')}.', error: true);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await deps.session.signInWithCode(code);
+      _access.clear();
+      _say('Dropbox conectado com o código.');
+    } on DropboxException catch (e) {
+      _say(e.message, error: true);
+    } catch (e) {
+      _say('Não consegui usar o código: $e', error: true);
+    }
+  }
+
+  Future<void> _revoke() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Revogar o acesso de todos?'),
+        content: const Text('Todos os códigos de acesso e este aparelho deixam de funcionar. Depois você entra de novo e gera um código novo para quem continuar testando.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          FilledButton(key: const Key('library-revoke-yes'), onPressed: () => Navigator.pop(context, true), child: const Text('Revogar')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      await deps.session.revokeAll();
+      _generated = null;
+      _say('Acesso revogado. Entre de novo para gerar outro código.');
+    } on DropboxException catch (e) {
+      _say(e.message, error: true);
+    } catch (e) {
+      _say('Não consegui revogar: $e', error: true);
     }
   }
 
@@ -129,6 +178,16 @@ class _LibraryDialogState extends State<_LibraryDialog> {
             const Text('Entre no Dropbox uma vez. O app só enxerga a pasta Apps/PlayTracks.'),
             const SizedBox(height: 8),
             OutlinedButton(key: const Key('library-open'), onPressed: _busy ? null : _startLogin, child: const Text('Abrir o Dropbox no navegador')),
+            const SizedBox(height: 12),
+            const Text('Ou, se você recebeu um código de acesso do dono da biblioteca:'),
+            TextField(
+              key: const Key('library-access-code'),
+              controller: _access,
+              decoration: const InputDecoration(labelText: 'Código de acesso (PTK1...)'),
+              onSubmitted: (_) => _useAccessCode(),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(key: const Key('library-use-code'), onPressed: _busy ? null : _useAccessCode, child: const Text('Usar o código')),
             if (_pkce != null) ...[
               const SizedBox(height: 8),
               TextField(
@@ -144,6 +203,25 @@ class _LibraryDialogState extends State<_LibraryDialog> {
           if (!widget.playing && signedIn) ...[
             Text('Enviar "${widget.song.title}" para a biblioteca.'),
             const SizedBox(height: 8),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const Key('library-make-code'),
+              onPressed: _busy ? null : () => setState(() => _generated = deps.session.makeAccessCode()),
+              child: const Text('Gerar código de acesso para testadores'),
+            ),
+            if (_generated != null) ...[
+              const SizedBox(height: 8),
+              const Text('Quem tiver este código lê e grava na sua pasta Apps/PlayTracks. Mande só por mensagem privada.'),
+              SelectableText(_generated!, key: const Key('library-generated')),
+              TextButton(
+                key: const Key('library-copy-code'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: _generated!));
+                  _say('Código copiado.');
+                },
+                child: const Text('Copiar'),
+              ),
+            ],
             if (_progress != null) LinearProgressIndicator(key: const Key('library-progress'), value: _progress),
           ],
           if (_message != null) ...[
@@ -162,6 +240,8 @@ class _LibraryDialogState extends State<_LibraryDialog> {
             }),
             child: const Text('Sair do Dropbox'),
           ),
+        if (signedIn && !_busy)
+          TextButton(key: const Key('library-revoke'), onPressed: _revoke, child: const Text('Revogar acesso de todos')),
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Fechar')),
         if (signedIn && !widget.playing)
           FilledButton(key: const Key('library-send'), onPressed: _busy ? null : _send, child: const Text('Enviar')),

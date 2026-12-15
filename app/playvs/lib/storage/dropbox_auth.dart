@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'access_code.dart';
 import 'secret_box.dart';
 
 /// App key do app "PlayTracks" no Dropbox (pública no PKCE; o App secret nunca entra no código).
@@ -136,6 +137,45 @@ class DropboxSession {
     if (refresh is! String) throw DropboxException('O Dropbox não devolveu a renovação do acesso. Tente entrar de novo.');
     store.save(refresh, (j['account_id'] ?? '') as String);
     _setAccess(j);
+  }
+
+  /// Entra com o código de acesso do dono (nenhum login no navegador): confere com o Dropbox e guarda.
+  Future<void> signInWithCode(AccessCode code) async {
+    if (code.appKey != appKey) throw DropboxException('Este código é de outro app. Peça um código do PlayTracks.');
+    final before = store.load();
+    store.save(code.refreshToken, '');
+    try {
+      await accessToken(force: true);
+    } on DropboxException catch (e) {
+      if (before != null) {
+        store.save(before['refresh_token'] as String, (before['account_id'] ?? '') as String);
+      } else {
+        store.clear();
+      }
+      throw DropboxException(
+        e.needsLogin ? 'O Dropbox não aceitou este código. Ele pode ter sido revogado: peça um novo.' : e.message,
+        status: e.status,
+        needsLogin: e.needsLogin,
+      );
+    }
+  }
+
+  /// Código de acesso para os testadores (só quem já entrou).
+  String? makeAccessCode() {
+    final saved = store.load();
+    return saved == null ? null : encodeAccessCode(saved['refresh_token'] as String, appKey);
+  }
+
+  /// Revoga o acesso no Dropbox: todos os códigos e todos os aparelhos deixam de funcionar,
+  /// inclusive este. Depois é preciso entrar de novo e gerar um código novo.
+  Future<void> revokeAll() async {
+    final token = await accessToken();
+    final req = await _http.postUrl(Uri.parse('${endpoints.api}/2/auth/token/revoke'));
+    req.headers.set('authorization', 'Bearer $token');
+    final res = await req.close();
+    await res.drain<void>();
+    if (res.statusCode != 200) throw DropboxException('O Dropbox não revogou o acesso (${res.statusCode}). Tente de novo.', status: res.statusCode);
+    signOut();
   }
 
   void signOut() {

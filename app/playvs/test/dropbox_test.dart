@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/model/song_info.dart';
+import 'package:playvs/storage/access_code.dart';
 import 'package:playvs/storage/dropbox_auth.dart';
 import 'package:playvs/storage/dropbox_storage.dart';
 import 'package:playvs/storage/secret_box.dart';
@@ -18,6 +19,7 @@ class FakeDropbox {
   final sessions = <String, BytesBuilder>{};
   late HttpServer server;
   int tokenCalls = 0;
+  bool revoked = false;
   int rejectOnce = 0; // quantos downloads devolvem 401
   int rateLimitOnce = 0;
   String? corruptNext; // caminho cujo próximo download chega corrompido
@@ -52,10 +54,14 @@ class FakeDropbox {
     if (path == '/oauth2/token') {
       tokenCalls++;
       final form = Uri.splitQueryString(utf8.decode(bytes));
-      if (form['grant_type'] == 'refresh_token' && form['refresh_token'] != 'refresh-ok') return json({'error': 'invalid_grant'}, 400);
+      if (form['grant_type'] == 'refresh_token' && (revoked || !form['refresh_token']!.startsWith('refresh-ok'))) return json({'error': 'invalid_grant'}, 400);
       return json({'access_token': 'acc-$tokenCalls', 'expires_in': 14400, 'refresh_token': 'refresh-ok', 'account_id': 'dbid:1'});
     }
     log.add(path);
+    if (path == '/2/auth/token/revoke') {
+      revoked = true;
+      return json({});
+    }
     if (rateLimitOnce > 0) {
       rateLimitOnce--;
       r.response.statusCode = 429;
@@ -242,6 +248,54 @@ void main() {
       expect(box.unprotect(sealed), data);
       expect(box.unprotect(Uint8List.fromList([1, 2, 3, 4])), isNull);
     }, skip: !Platform.isWindows ? 'só no Windows' : false);
+  });
+
+  group('código de acesso (testadores)', () {
+    test('ida e volta; espaços e quebras de linha são ignorados', () {
+      final c = encodeAccessCode('refresh-ok-1', kDropboxAppKey);
+      expect(c, startsWith(kAccessCodePrefix));
+      expect(c, isNot(contains('refresh-ok-1'))); // não em texto puro
+      final d = decodeAccessCode('  ${c.substring(0, 20)}\n${c.substring(20)}  ')!;
+      expect([d.refreshToken, d.appKey], ['refresh-ok-1', kDropboxAppKey]);
+    });
+
+    test('código cortado, digitado errado ou de outra coisa é recusado', () {
+      final c = encodeAccessCode('refresh-ok-1', kDropboxAppKey);
+      expect(decodeAccessCode(c.substring(0, c.length - 3)), isNull);
+      expect(decodeAccessCode(c.replaceFirst('PTK1.', 'PTK2.')), isNull);
+      expect(decodeAccessCode('${c.substring(0, 12)}X${c.substring(13)}'), isNull);
+      expect(decodeAccessCode('qualquer coisa'), isNull);
+    });
+
+    test('o testador entra com o código, sem navegador, e guarda criptografado', () async {
+      final dono = DropboxTokenStore(p.join(tmp.path, 'dono'), box: _XorBox())..save('refresh-ok-dono', 'a');
+      final code = DropboxSession(dono, endpoints: fake.ep).makeAccessCode()!;
+      final store = DropboxTokenStore(p.join(tmp.path, 'testador'), box: _XorBox());
+      final s = DropboxSession(store, endpoints: fake.ep);
+      await s.signInWithCode(decodeAccessCode(code)!);
+      expect(s.signedIn, isTrue);
+      expect(await s.accessToken(), startsWith('acc-'));
+      expect(File(p.join(tmp.path, 'testador', 'dropbox.dat')).readAsStringSync(), isNot(contains('refresh-ok-dono')));
+    });
+
+    test('código de outro app ou revogado não entra e não estraga o acesso que já havia', () async {
+      final store = DropboxTokenStore(p.join(tmp.path, 't'), box: _XorBox())..save('refresh-ok-meu', 'a');
+      final s = DropboxSession(store, endpoints: fake.ep);
+      expect(s.signInWithCode(AccessCode('refresh-ok-x', 'outra-key')), throwsA(isA<DropboxException>()));
+      await expectLater(s.signInWithCode(AccessCode('revogado', kDropboxAppKey)), throwsA(isA<DropboxException>()));
+      expect(store.load()!['refresh_token'], 'refresh-ok-meu');
+    });
+
+    test('revogar derruba todos os códigos, inclusive o do dono', () async {
+      final dono = DropboxTokenStore(p.join(tmp.path, 'dono'), box: _XorBox())..save('refresh-ok-dono', 'a');
+      final sd = DropboxSession(dono, endpoints: fake.ep);
+      final code = decodeAccessCode(sd.makeAccessCode()!)!;
+      await sd.revokeAll();
+      expect(fake.revoked, isTrue);
+      expect(sd.signedIn, isFalse);
+      final outro = DropboxSession(DropboxTokenStore(p.join(tmp.path, 'o'), box: _XorBox()), endpoints: fake.ep);
+      await expectLater(outro.signInWithCode(code), throwsA(isA<DropboxException>()));
+    });
   });
 
   group('content_hash', () {
