@@ -878,6 +878,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                 ),
             ]),
             Padding(
+              // Chave pela linha: sem ela, ao trocar de seção o campo guardava a letra da anterior.
+              key: ObjectKey(def.lines[li]),
               padding: const EdgeInsets.only(top: 4, bottom: 12),
               child: TextFormField(
                 key: Key('arrange-lyric-$li'),
