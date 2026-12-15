@@ -13,7 +13,9 @@ cmake -S "$root" -B "$build" -G Xcode \
 cmake --build "$build" --config Release --target playvs_bridge -- -quiet
 out="$root/app/playvs/ios/Frameworks"
 mkdir -p "$out"
-libs=$(find "$build" -name '*.a' -path '*Release-iphoneos*')
+# bridge_core e drmp3 são bibliotecas de objetos: o gerador Xcode as compila de novo como .a, mas
+# os mesmos objetos já estão dentro de libplayvs_bridge.a (juntar os dois duplica os símbolos).
+libs=$(find "$build" -name '*.a' -path '*Release-iphoneos*' ! -name 'libplayvs_bridge_core.a' ! -name 'libplayvs_drmp3.a')
 echo "$libs"
 libtool -static -o "$out/libplayvs_bridge.a" $libs
 lipo -info "$out/libplayvs_bridge.a"
