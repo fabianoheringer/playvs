@@ -54,9 +54,9 @@ class ChordStripState {
     }
     String? lyric;
     for (final l in t.lyrics) {
-      if (l.startBeat <= beat + 1e-9) lyric = l.text;
+      // Só vale a letra da seção atual: seção sem letra (intro, instrumental) não mostra nada.
+      if (section != null && l.startBeat >= section.startBeat - 1e-9 && l.startBeat <= beat + 1e-9) lyric = l.text;
     }
-    if (section == null) lyric = null;
     return ChordStripState(
       beat: beat,
       current: current,

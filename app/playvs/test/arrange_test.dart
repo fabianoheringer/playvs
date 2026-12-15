@@ -74,6 +74,17 @@ void main() {
       expect(again.sections.map((s) => s.name), ['Intro', 'Verso', 'Pré-refrão', 'Refrão']);
     });
 
+    test('tirar a marca: os compassos voltam para a seção anterior', () {
+      final c = chart();
+      final total = c.totalBars;
+      c.startSectionAt(6, 'Pré-refrão');
+      expect(c.removeSectionStartAt(6), 1);
+      expect(c.sections.map((s) => s.name), ['Intro', 'Verso', 'Refrão']);
+      expect(c.totalBars, total);
+      expect(() => c.removeSectionStartAt(7), throwsA(isA<ChordChartError>()));
+      expect(() => c.removeSectionStartAt(0), throwsA(isA<ChordChartError>()));
+    });
+
     test('depois do fim: completa com compassos vazios e a nova ganha 4', () {
       final c = chart();
       final total = c.totalBars; // 4 + 8 + 4×2 = 20

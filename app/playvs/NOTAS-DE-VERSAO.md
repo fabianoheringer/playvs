@@ -3,6 +3,12 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.13.0 – 15/12/2026
+- Letras: a Montagem não repete mais a letra de outra seção ao trocar de seção, e o Palco não mostra a última letra quando a seção não tem letra (intro, instrumental etc.).
+- Montagem: o botão "Tirar marca aqui" desfaz um início de seção marcado errado; os compassos voltam para a seção anterior.
+- Acordes: ao editar um compasso vazio, o campo abre vazio, sem o traço para apagar.
+- Biblioteca: envia só os arquivos que o app usa. Também chega a base do app para iPad.
+
 ## 0.12.0 – 15/12/2026
 - Testadores na mesma biblioteca: na janela da biblioteca, o dono usa "Gerar código de acesso para testadores" e manda o código por mensagem privada; o testador cola em "Código de acesso" e já pode enviar e (no iPad) baixar músicas, sem criar conta. O código só fica guardado, protegido pelo Windows, no app de cada um.
 - "Revogar acesso de todos" derruba todos os códigos de uma vez (inclusive o seu); depois você entra de novo e gera um novo código. Quem tem o código lê e grava na pasta Apps/PlayTracks do dono, por isso mande só em mensagem privada.

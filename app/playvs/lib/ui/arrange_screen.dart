@@ -409,6 +409,21 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     }
   }
 
+  /// "Tirar marca aqui": a seção que começa no compasso ouvido volta a ser parte da anterior.
+  void _unmark(ChordChart d, double seconds) {
+    final bar = d.barNearest(seconds);
+    try {
+      final i = d.removeSectionStartAt(bar);
+      _edit(() {
+        section = i;
+        selectedBar = null;
+      });
+      _say('Tirei a marca do compasso ${bar + 1}: ele voltou para a seção anterior.');
+    } on ChordChartError catch (e) {
+      _say('Não tirei: ${e.message}', error: true);
+    }
+  }
+
   void _setStart(Song song, double seconds) {
     final d = draft ?? _fromAnalysis(song);
     _edit(() {
@@ -457,7 +472,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Interpreta o texto de um compasso ("Em C", "C:3 D:1", "-") com o compasso da cifra.
   Bar? _parseBar(String text, ChordChart d) {
     try {
-      final one = ChordChart.parse('bpm: 60\ncompasso: ${d.beatsPerBar}/${d.beatUnit}\n[x]\n| ${text.trim()} |');
+      final t = text.trim();
+      final one = ChordChart.parse('bpm: 60\ncompasso: ${d.beatsPerBar}/${d.beatUnit}\n[x]\n| ${t.isEmpty ? '-' : t} |');
       return one.sections.first.lines.first.bars.first;
     } on ChordChartError catch (e) {
       _say('Compasso inválido: ${e.message}', error: true);
@@ -582,6 +598,16 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                     label: Text(n),
                     selected: markName == n,
                     onSelected: (_) => setState(() => markName = n),
+                  ),
+                ),
+              if (d != null)
+                Tooltip(
+                  message: 'Tira a marca de início da seção que começa no compasso ouvido: ela volta para a anterior',
+                  child: OutlinedButton.icon(
+                    key: const Key('arrange-unmark'),
+                    onPressed: () => _unmark(d, c.heardSeconds()),
+                    icon: const Icon(Icons.flag_outlined),
+                    label: const Text('Tirar marca aqui'),
                   ),
                 ),
             ]),
@@ -826,7 +852,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                         final sec = section;
                         setState(() => selectedBar = flat);
                         final b = def.lines[li].bars[bi];
-                        final v = await _ask('Compasso ${bi + 1}', b.slots.map((s) => s.format()).join(' '),
+                        final cur = b.slots.map((s) => s.format()).join(' ');
+                        final v = await _ask('Compasso ${bi + 1}', cur == '-' ? '' : cur,
                             hint: 'Acordes separados por espaço; C:3 D:1 dá os tempos; - é sem acorde.');
                         if (v == null) return;
                         final parsed = _parseBar(v, d);
