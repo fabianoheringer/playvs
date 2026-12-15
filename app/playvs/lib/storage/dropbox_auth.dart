@@ -1,12 +1,15 @@
 // Login do Dropbox por OAuth 2 com PKCE (spec 0010, R14). App público: sem segredo. Fluxo sem
 // endereço de retorno: o navegador mostra um código, a pessoa cola no app. O refresh token fica no
-// disco do usuário (dropbox.json na pasta de dados do app, nunca no log).
+// disco do usuário, criptografado (dropbox.dat, DPAPI no Windows); nunca no log.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
+
+import 'secret_box.dart';
 
 /// App key do app "PlayTracks" no Dropbox (pública no PKCE; o App secret nunca entra no código).
 const String kDropboxAppKey = 'pidabdlah4mykel';
@@ -57,15 +60,31 @@ Uri dropboxAuthorizeUrl(Pkce pkce, {String appKey = kDropboxAppKey, DropboxEndpo
       'token_access_type': 'offline',
     });
 
-/// Guarda a conta entre execuções.
+/// Guarda a conta entre execuções, criptografada (dropbox.dat): o refresh token só abre para o
+/// mesmo usuário do Windows (DPAPI). Um dropbox.json em texto das versões 0.11.0 de teste é migrado.
 class DropboxTokenStore {
-  DropboxTokenStore(this.dir);
+  DropboxTokenStore(this.dir, {SecretBox? box}) : _box = box ?? SecretBox.platform();
   final String dir;
-  File get _file => File(p.join(dir, 'dropbox.json'));
+  final SecretBox _box;
+  File get _file => File(p.join(dir, 'dropbox.dat'));
+  File get _legacy => File(p.join(dir, 'dropbox.json'));
 
   Map<String, dynamic>? load() {
+    if (!_file.existsSync() && _legacy.existsSync()) {
+      try {
+        final j = jsonDecode(_legacy.readAsStringSync());
+        if (j is Map<String, dynamic> && j['refresh_token'] is String) {
+          save(j['refresh_token'] as String, (j['account_id'] ?? '') as String);
+        }
+        _legacy.deleteSync();
+      } catch (_) {
+        // texto ilegível: a pessoa entra de novo
+      }
+    }
     try {
-      final j = jsonDecode(_file.readAsStringSync());
+      final plain = _box.unprotect(base64Decode(_file.readAsStringSync()));
+      if (plain == null) return null;
+      final j = jsonDecode(utf8.decode(plain));
       return j is Map<String, dynamic> && j['refresh_token'] is String ? j : null;
     } catch (_) {
       return null;
@@ -74,13 +93,16 @@ class DropboxTokenStore {
 
   void save(String refreshToken, String accountId) {
     Directory(dir).createSync(recursive: true);
+    final sealed = _box.protect(Uint8List.fromList(utf8.encode(jsonEncode({'refresh_token': refreshToken, 'account_id': accountId}))));
     final tmp = File('${_file.path}.tmp');
-    tmp.writeAsStringSync(jsonEncode({'refresh_token': refreshToken, 'account_id': accountId}));
+    tmp.writeAsStringSync(base64Encode(sealed));
     tmp.renameSync(_file.path);
+    if (_legacy.existsSync()) _legacy.deleteSync();
   }
 
   void clear() {
     if (_file.existsSync()) _file.deleteSync();
+    if (_legacy.existsSync()) _legacy.deleteSync();
   }
 }
 

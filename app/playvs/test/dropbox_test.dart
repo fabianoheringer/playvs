@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:playvs/model/song_info.dart';
 import 'package:playvs/storage/dropbox_auth.dart';
 import 'package:playvs/storage/dropbox_storage.dart';
+import 'package:playvs/storage/secret_box.dart';
 
 /// Dropbox falso: guarda arquivos num mapa {caminho: bytes}.
 class FakeDropbox {
@@ -129,6 +130,20 @@ class FakeDropbox {
   }
 }
 
+class _XorBox implements SecretBox {
+  @override
+  Uint8List protect(Uint8List plain) => Uint8List.fromList([for (final b in plain) b ^ 0x5a]);
+  @override
+  Uint8List? unprotect(Uint8List sealed) => Uint8List.fromList([for (final b in sealed) b ^ 0x5a]);
+}
+
+class _NoBox implements SecretBox {
+  @override
+  Uint8List protect(Uint8List plain) => plain;
+  @override
+  Uint8List? unprotect(Uint8List sealed) => null;
+}
+
 void main() {
   late Directory tmp;
   late FakeDropbox fake;
@@ -181,7 +196,7 @@ void main() {
       expect(await s.accessToken(), 'acc-1'); // ainda vale
       now = now.add(const Duration(hours: 5));
       expect(await s.accessToken(), 'acc-2');
-      expect(File(p.join(tmp.path, 'novo', 'dropbox.json')).readAsStringSync(), isNot(contains('acc-')));
+      expect(File(p.join(tmp.path, 'novo', 'dropbox.dat')).readAsStringSync(), isNot(contains('acc-')));
     });
 
     test('token revogado pede entrar de novo', () async {
@@ -192,6 +207,41 @@ void main() {
         throwsA(isA<DropboxException>().having((e) => e.needsLogin, 'needsLogin', isTrue)),
       );
     });
+  });
+
+  group('token criptografado (R14)', () {
+    test('o arquivo não tem o token em texto e o refresh volta ao ler', () {
+      final dir = p.join(tmp.path, 'cofre');
+      DropboxTokenStore(dir, box: _XorBox()).save('segredo-refresh-123', 'dbid:9');
+      final raw = File(p.join(dir, 'dropbox.dat')).readAsStringSync();
+      expect(raw, isNot(contains('segredo-refresh-123')));
+      expect(utf8.decode(base64Decode(raw), allowMalformed: true), isNot(contains('segredo-refresh-123')));
+      expect(DropboxTokenStore(dir, box: _XorBox()).load()!['refresh_token'], 'segredo-refresh-123');
+    });
+
+    test('outro usuário (a caixa não abre) não lê nada', () {
+      final dir = p.join(tmp.path, 'cofre');
+      DropboxTokenStore(dir, box: _XorBox()).save('x', 'y');
+      expect(DropboxTokenStore(dir, box: _NoBox()).load(), isNull);
+    });
+
+    test('migra o dropbox.json em texto: criptografa e apaga', () {
+      final dir = Directory(p.join(tmp.path, 'velho'))..createSync();
+      File(p.join(dir.path, 'dropbox.json')).writeAsStringSync(jsonEncode({'refresh_token': 'antigo-abc', 'account_id': 'a'}));
+      final store = DropboxTokenStore(dir.path, box: _XorBox());
+      expect(store.load()!['refresh_token'], 'antigo-abc');
+      expect(File(p.join(dir.path, 'dropbox.json')).existsSync(), isFalse);
+      expect(File(p.join(dir.path, 'dropbox.dat')).readAsStringSync(), isNot(contains('antigo-abc')));
+    });
+
+    test('DPAPI do Windows: ida e volta de verdade', () {
+      final box = DpapiSecretBox();
+      final data = Uint8List.fromList(utf8.encode('refresh token de teste'));
+      final sealed = box.protect(data);
+      expect(utf8.decode(sealed, allowMalformed: true), isNot(contains('refresh token')));
+      expect(box.unprotect(sealed), data);
+      expect(box.unprotect(Uint8List.fromList([1, 2, 3, 4])), isNull);
+    }, skip: !Platform.isWindows ? 'só no Windows' : false);
   });
 
   group('content_hash', () {

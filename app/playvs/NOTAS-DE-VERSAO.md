@@ -5,6 +5,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 
 ## 0.11.0 – 14/12/2026
 - Biblioteca no Dropbox: novo botão de nuvem na Montagem ("Enviar para a biblioteca"). Na primeira vez, o app abre o Dropbox no navegador; você permite o PlayTracks, copia o código que ele mostra e cola no app. Depois, "Enviar" manda a pasta da música (stems, cifra, mix e os dados da música) para Apps/PlayTracks, para depois aparecer no iPad. Preencha antes o botão de informação ("Dados da música").
+- O acesso ao Dropbox fica guardado criptografado pelo Windows (só o seu usuário, neste computador, consegue abrir) e nunca vai para o log. Para sair, use "Sair do Dropbox" na janela da biblioteca.
 - O envio retoma de onde parou: o que já subiu igual não sobe de novo, e a música só aparece na biblioteca quando todos os arquivos chegaram.
 - O app não usa a internet com a música tocando: com ela tocando, a janela da biblioteca pede para parar primeiro.
 
