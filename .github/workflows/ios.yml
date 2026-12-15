@@ -1,7 +1,7 @@
 # App do iPad (spec 0010, §6): compila o app Flutter para iOS em todo pull request que toque o app
 # ou o motor (sem assinar) e, sob pedido, assina e envia ao TestFlight. Sem Mac: a assinatura usa a
 # chave da API do App Store Connect (segredos ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) e a variável
-# APPLE_TEAM_ID (o Team ID da conta Apple Developer, que não é segredo). Repositório público: os
+# APPLE_TEAM_ID (o Team ID da conta Apple Developer, que não é segredo; sem a variável vale o do Fabiano, 3MTY74C8PD). Repositório público: os
 # minutos do macOS são grátis.
 name: ios
 
@@ -46,7 +46,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     env:
-      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID || '3MTY74C8PD' }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
