@@ -34,7 +34,8 @@ String bridgeLibraryPath() {
 
 /// Abre a biblioteca, confere a versão e liga a ponte. Lança se não der.
 DynamicLibrary _openBridge(String path) {
-  final lib = DynamicLibrary.open(path);
+  // No iOS a ponte é uma biblioteca estática ligada ao app (spec 0010, R5), não um arquivo solto.
+  final lib = Platform.isIOS ? DynamicLibrary.process() : DynamicLibrary.open(path);
   final version = lib.lookupFunction<_VerC, _VerD>('pvb_api_version')();
   if (version != kBridgeApiVersion) {
     throw StateError('ponte na versão $version; o app espera $kBridgeApiVersion');
