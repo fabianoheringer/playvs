@@ -15,6 +15,11 @@ void main() {
   Directory song(String parent, String name, {String id = 'id-1'}) {
     final d = Directory(p.join(parent, name))..createSync(recursive: true);
     File(p.join(d.path, 'click.wav')).writeAsBytesSync(List.filled(100, 1));
+    File(p.join(d.path, 'playvs-manifest.json')).writeAsStringSync(jsonEncode({
+      'stems': [
+        {'id': 'click', 'file': 'click.wav'},
+      ],
+    }));
     writeSongInfo(d.path, SongInfo(id: id, title: name, artist: 'Banda', originalKey: 'G', bpm: 72));
     return d;
   }
