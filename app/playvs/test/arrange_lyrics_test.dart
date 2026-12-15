@@ -54,7 +54,7 @@ void main() {
     await tester.runAsync(() => r.c.openDevice());
     r.c.saveChart(r.c.currentSong!, chart());
     await pumpArrange(tester, r);
-    String lyric() => tester.widget<TextFormField>(find.byKey(const Key('arrange-lyric-0'))).controller!.text;
+    String lyric() => tester.widget<EditableText>(find.descendant(of: find.byKey(const Key('arrange-lyric-0')), matching: find.byType(EditableText))).controller.text;
     await tester.tap(find.byKey(const Key('arrange-section-1')));
     await tester.pump();
     expect(lyric(), 'letra da linha 1');
