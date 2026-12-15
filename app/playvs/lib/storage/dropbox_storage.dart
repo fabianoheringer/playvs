@@ -210,11 +210,12 @@ class DropboxStorage implements LibraryStorage {
     }
     if (folder == null) throw DropboxException('A música não está mais na biblioteca.');
     // Só o que o manifesto da música usa (versões antigas subiam os originais também).
-    var remote = folders[folder]!;
-    final man = remote.where((f) => f.path == '/$folder/$kManifestName');
+    final dir = folder; // sem nulo, para valer dentro dos fechamentos
+    var remote = folders[dir]!;
+    final man = remote.where((f) => f.path == '/$dir/$kManifestName');
     if (man.isNotEmpty) {
       final keep = publishedPaths(utf8.decode(await _downloadBytes(man.first.path)));
-      if (keep != null) remote = remote.where((f) => keep.contains(f.path.substring(folder.length + 2))).toList();
+      if (keep != null) remote = remote.where((f) => keep.contains(f.path.substring(dir.length + 2))).toList();
     }
     final files = [...remote]..sort((a, b) {
         final ai = p.posix.basename(a.path) == kSongInfoName ? 1 : 0;
