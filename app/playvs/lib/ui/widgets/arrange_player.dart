@@ -24,7 +24,6 @@ class ArrangePlayer extends StatefulWidget {
     required this.chart,
     required this.onMark,
     required this.onSetStart,
-    this.onUnmark,
     this.onSetEnd,
     this.onJump,
   });
@@ -36,9 +35,6 @@ class ArrangePlayer extends StatefulWidget {
 
   /// "Marcar seção aqui", com o instante ouvido em segundos.
   final void Function(double seconds) onMark;
-
-  /// "Tirar marca aqui": a seção que começa neste compasso volta a fazer parte da anterior.
-  final void Function(double seconds)? onUnmark;
 
   /// "Início aqui": o 1º compasso começa no instante ouvido.
   final void Function(double seconds) onSetStart;
@@ -247,15 +243,6 @@ class _ArrangePlayerState extends State<ArrangePlayer>
                   icon: const Icon(Icons.flag),
                   label: const Text('Marcar seção aqui'),
                 ),
-                if (widget.onUnmark != null) ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    key: const Key('arrange-unmark'),
-                    onPressed: open && song != null ? () => widget.onUnmark!(c.heardSeconds()) : null,
-                    icon: const Icon(Icons.flag_outlined),
-                    label: const Text('Tirar marca aqui'),
-                  ),
-                ],
               ],
             ),
           ],

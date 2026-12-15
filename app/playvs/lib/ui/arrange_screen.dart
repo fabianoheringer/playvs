@@ -577,7 +577,6 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           // Sem cifra, a grade vem do detectado (BPM, compasso e início).
           chart: d ?? (song.analysis?.bpm != null ? _fromAnalysis(song) : null),
           onMark: (t) => _mark(song, t),
-          onUnmark: d == null ? null : (t) => _unmark(d, t),
           onSetStart: (t) => _setStart(song, t),
           onSetEnd: (t) async {
             final msg = await c.setSongEnd(song, t);
@@ -599,6 +598,16 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                     label: Text(n),
                     selected: markName == n,
                     onSelected: (_) => setState(() => markName = n),
+                  ),
+                ),
+              if (d != null)
+                Tooltip(
+                  message: 'Tira a marca de início da seção que começa no compasso ouvido: ela volta para a anterior',
+                  child: OutlinedButton.icon(
+                    key: const Key('arrange-unmark'),
+                    onPressed: () => _unmark(d, c.heardSeconds()),
+                    icon: const Icon(Icons.flag_outlined),
+                    label: const Text('Tirar marca aqui'),
                   ),
                 ),
             ]),
