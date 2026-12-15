@@ -1,6 +1,6 @@
 # ADR-003 – Como o app de teste do iPad é compilado
 
-Status: Em aberto (depende de haver um Mac por uma tarde)
+Status: Aceito em 15/12/2026 (rota 2, sem Mac, com a chave da API do App Store Connect)
 
 ## Contexto
 
@@ -22,7 +22,14 @@ para a rota 2 abaixo, e este ADR corrige o plano.
 
 ## Decisão
 
-Pendente. A configuração A da spec 0002 (Windows + UMC202HD) não depende disto e começa primeiro.
+Rota 2, adaptada: sem Mac. O app é o mesmo Flutter do Windows (`app/playvs/ios/`, gerado por
+`flutter create`, só iPad, paisagem, iOS 16 ou mais novo). O GitHub Actions em `macos-15` compila em
+todo pull request que toque o app ou o motor (`ios.yml`, job "iOS compila") e, por pedido (`workflow_dispatch`),
+arquiva com assinatura automática pela chave da API do App Store Connect e envia ao TestFlight. O Xcode Cloud só cria
+o primeiro fluxo de um app dentro do Xcode (documentação da Apple), por isso não serve sem Mac. O repositório é
+público, então os minutos do macOS são grátis. Segredos: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`; variável:
+`APPLE_TEAM_ID`. O motor C++ entra no iOS numa etapa seguinte (CoreAudio, biblioteca estática); até lá o app do
+iPad abre em modo de demonstração.
 
 ## Consequências
 
