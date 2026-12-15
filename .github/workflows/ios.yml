@@ -25,6 +25,7 @@ concurrency:
 jobs:
   compila:
     name: iOS compila
+    if: github.event_name == 'pull_request'
     runs-on: macos-15
     timeout-minutes: 40
     defaults:
