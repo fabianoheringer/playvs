@@ -26,13 +26,16 @@ final RegExp _bass = RegExp(r'baixo|bass|\bsub\b');
 
 /// Stems que o modelo ouve e as que dão o baixo (R2).
 class ChordStems {
-  ChordStems(this.harmony, this.bass, this.usedVocals);
+  ChordStems(this.harmony, this.bass, this.usedVocals, {this.maxSeconds});
   final List<String> harmony;
   final List<String> bass;
 
   /// Só havia vozes de harmonia, e elas entraram.
   final bool usedVocals;
   bool get isEmpty => harmony.isEmpty;
+
+  /// Fim marcado na Montagem: só se analisa até aí. Nulo = arquivos inteiros.
+  final double? maxSeconds;
 }
 
 ChordStems chordStemsOf(Song song) {
@@ -53,7 +56,8 @@ ChordStems chordStemsOf(Song song) {
   // O modelo foi treinado com a banda toda: o baixo entra junto na harmonia.
   final usedVocals = tonal.isEmpty && vocals.isNotEmpty;
   final harmony = [...(usedVocals ? vocals : tonal), ...bass];
-  return ChordStems(harmony, bass, usedVocals);
+  return ChordStems(harmony, bass, usedVocals,
+      maxSeconds: song.playFrames < song.frames ? song.playFrames / 48000.0 : null);
 }
 
 /// O que sai da análise do áudio, antes da grade: probabilidades por quadro do BTC e a nota do
@@ -103,7 +107,7 @@ ChordFrames analyzeChordAudio(ChordStems stems, ChordModel model, {ChordProgress
     harmony = [...others.take(kMaxHarmonyStems), ...stems.bass];
     warnings.add('${others.length - kMaxHarmonyStems} stems de harmonia mais baixas ficaram de fora');
   }
-  final mix = _sumStems48k(harmony, warnings, (f) => onProgress?.call('Lendo as stems', f * 0.5));
+  final mix = _sumStems48k(harmony, warnings, stems.maxSeconds, (f) => onProgress?.call('Lendo as stems', f * 0.5));
   if (mix == null) throw ChordAudioError('Nenhuma stem de harmonia pôde ser lida');
   final duration = mix.length / 48000.0;
   final y = resample48kTo22050(mix);
@@ -182,7 +186,8 @@ double _rms(String path) {
 
 /// Soma as stems a 48 kHz, uma por vez (leitura sequencial, R12). Stem ilegível fica de fora com
 /// aviso (R2). Nula se nenhuma pôde ser lida.
-Float32List? _sumStems48k(List<String> files, List<String> warnings, void Function(double) progress) {
+Float32List? _sumStems48k(
+    List<String> files, List<String> warnings, double? maxSeconds, void Function(double) progress) {
   Float32List? mix;
   for (var i = 0; i < files.length; i++) {
     final path = files[i];
@@ -192,7 +197,7 @@ Float32List? _sumStems48k(List<String> files, List<String> warnings, void Functi
       try {
         final info = readWavInfo(raf);
         if (info.rate != 48000) throw FormatException('WAV a ${info.rate} Hz, não 48 kHz');
-        frames = info.frames;
+        frames = maxSeconds == null ? info.frames : math.min(info.frames, (maxSeconds * 48000).floor());
       } finally {
         raf.closeSync();
       }
@@ -207,7 +212,7 @@ Float32List? _sumStems48k(List<String> files, List<String> warnings, void Functi
         for (var k = 0; k < count && pos < out.length; k++) {
           out[pos++] += mono[k];
         }
-      });
+      }, maxSeconds: maxSeconds ?? 1e9);
     } on Object catch (e) {
       warnings.add('${p.basename(path)} ficou de fora: $e');
     }
