@@ -396,6 +396,7 @@
 					"-framework",
 					AVFoundation,
 				);
+				DEAD_CODE_STRIPPING = NO;
 				STRIP_STYLE = "non-global";
 				VERSIONING_SYSTEM = "apple-generic";
 			};
@@ -588,6 +589,7 @@
 					"-framework",
 					AVFoundation,
 				);
+				DEAD_CODE_STRIPPING = NO;
 				STRIP_STYLE = "non-global";
 				VERSIONING_SYSTEM = "apple-generic";
 			};
@@ -619,6 +621,7 @@
 					"-framework",
 					AVFoundation,
 				);
+				DEAD_CODE_STRIPPING = NO;
 				STRIP_STYLE = "non-global";
 				VERSIONING_SYSTEM = "apple-generic";
 			};
