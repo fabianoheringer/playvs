@@ -170,7 +170,8 @@ class _LibraryDialogState extends State<_LibraryDialog> {
       title: const Text('Biblioteca (Dropbox)'),
       content: SizedBox(
         width: 460,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (widget.playing)
             const Text('Pare a música antes: o PlayTracks não usa a rede com a música tocando.',
                 key: Key('library-playing')),
@@ -228,7 +229,7 @@ class _LibraryDialogState extends State<_LibraryDialog> {
             const SizedBox(height: 8),
             Text(_message!, key: const Key('library-message'), style: TextStyle(color: _error ? const Color(0xFFE5484D) : null)),
           ],
-        ]),
+        ])),
       ),
       actions: [
         if (signedIn && !_busy)
