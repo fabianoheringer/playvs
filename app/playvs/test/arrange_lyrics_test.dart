@@ -48,6 +48,24 @@ void main() {
     expect(find.byKey(const Key('lyrics-field')), findsNothing);
   });
 
+  testWidgets('trocar de seção mostra a letra de cada uma, não a da anterior', (tester) async {
+    final r = makeRig(seconds: 90);
+    addTearDown(r.dispose);
+    await tester.runAsync(() => r.c.openDevice());
+    r.c.saveChart(r.c.currentSong!, chart());
+    await pumpArrange(tester, r);
+    String lyric() => tester.widget<EditableText>(find.descendant(of: find.byKey(const Key('arrange-lyric-0')), matching: find.byType(EditableText))).controller.text;
+    await tester.tap(find.byKey(const Key('arrange-section-1')));
+    await tester.pump();
+    expect(lyric(), 'letra da linha 1');
+    await tester.tap(find.byKey(const Key('arrange-section-0')));
+    await tester.pump();
+    expect(lyric(), '');
+    await tester.tap(find.byKey(const Key('arrange-section-1')));
+    await tester.pump();
+    expect(lyric(), 'letra da linha 1');
+  });
+
   testWidgets('sem cifra, Letras fica desligado (A8)', (tester) async {
     final r = makeRig(seconds: 90);
     addTearDown(r.dispose);
