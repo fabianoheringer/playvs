@@ -113,7 +113,7 @@ ChordFrames analyzeChordAudio(ChordStems stems, ChordModel model, {ChordProgress
   final y = resample48kTo22050(mix);
   final bassMix = stems.bass.isEmpty
       ? null
-      : _sumStems48k(stems.bass, warnings, (f) => onProgress?.call('Lendo as stems', 0.5 + f * 0.1));
+      : _sumStems48k(stems.bass, warnings, stems.maxSeconds, (f) => onProgress?.call('Lendo as stems', 0.5 + f * 0.1));
   final cqt = ChordCqt();
   final blocks = (y.length / kCqtBlockSamples).ceil().clamp(1, 1 << 30);
   final probsList = <Float32List>[];
