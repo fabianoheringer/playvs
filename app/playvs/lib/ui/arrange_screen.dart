@@ -16,6 +16,7 @@ import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
+import 'library_dialog.dart';
 import 'lyrics_panel.dart';
 import 'song_info_dialog.dart';
 import 'theme.dart';
@@ -495,6 +496,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             onPressed: () async {
               if (await showSongInfoDialog(context, song) && mounted) _say('Dados da música salvos.');
             },
+          ),
+          IconButton(
+            key: const Key('arrange-library'),
+            tooltip: c.isPlaying ? 'Pare a música para enviar' : 'Enviar para a biblioteca (Dropbox)',
+            icon: const Icon(Icons.cloud_upload_outlined),
+            onPressed: () => showLibraryDialog(context, song, playing: c.isPlaying),
           ),
           const SizedBox(width: 8),
           Tooltip(
