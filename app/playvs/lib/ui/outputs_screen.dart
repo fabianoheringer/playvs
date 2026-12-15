@@ -1,5 +1,7 @@
 // Tela Saídas (spec 0003, tela 4; spec 0004): aparelho, driver, buffer, canais de click e banda,
 // teste de retorno, contadores e log.
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
@@ -73,7 +75,9 @@ class _OutputsScreenState extends State<OutputsScreen> {
                           });
                           _scan();
                         },
-                  items: const [
+                  items: Platform.isIOS
+                      ? const [DropdownMenuItem(value: DeviceType.ios, child: Text('CoreAudio (iPad)'))]
+                      : const [
                     DropdownMenuItem(value: DeviceType.asio, child: Text('ASIO (recomendado)')),
                     DropdownMenuItem(value: DeviceType.wasapiExclusive, child: Text('WASAPI exclusivo')),
                   ],
