@@ -68,7 +68,8 @@ void _worker(List<Object> init) {
   final path = init[1] as String;
   final inbox = ReceivePort();
   reply.send(inbox.sendPort);
-  final lib = DynamicLibrary.open(path);
+  // iOS: a ponte está ligada ao próprio app (spec 0010, R5).
+  final lib = Platform.isIOS ? DynamicLibrary.process() : DynamicLibrary.open(path);
 
   String call(String op, List<Object> a) {
     return using((arena) {
