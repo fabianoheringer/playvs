@@ -457,7 +457,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Interpreta o texto de um compasso ("Em C", "C:3 D:1", "-") com o compasso da cifra.
   Bar? _parseBar(String text, ChordChart d) {
     try {
-      final one = ChordChart.parse('bpm: 60\ncompasso: ${d.beatsPerBar}/${d.beatUnit}\n[x]\n| ${text.trim()} |');
+      final t = text.trim();
+      final one = ChordChart.parse('bpm: 60\ncompasso: ${d.beatsPerBar}/${d.beatUnit}\n[x]\n| ${t.isEmpty ? '-' : t} |');
       return one.sections.first.lines.first.bars.first;
     } on ChordChartError catch (e) {
       _say('Compasso inválido: ${e.message}', error: true);
@@ -826,7 +827,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                         final sec = section;
                         setState(() => selectedBar = flat);
                         final b = def.lines[li].bars[bi];
-                        final v = await _ask('Compasso ${bi + 1}', b.slots.map((s) => s.format()).join(' '),
+                        final cur = b.slots.map((s) => s.format()).join(' ');
+                        final v = await _ask('Compasso ${bi + 1}', cur == '-' ? '' : cur,
                             hint: 'Acordes separados por espaço; C:3 D:1 dá os tempos; - é sem acorde.');
                         if (v == null) return;
                         final parsed = _parseBar(v, d);

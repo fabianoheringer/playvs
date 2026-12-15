@@ -213,6 +213,14 @@ void main() {
       expect(ChordStripState.at(chart, t, 0).section!.name, 'Verso');
     });
 
+    test('seção sem letra não herda a letra da anterior', () {
+      final c = ChordChart.parse('bpm: 60\ncompasso: 4/4\ninicio: 0\n[Verso]\n| D | G |\n> letra do verso\n[Intro]\n| A | D |');
+      final tl = c.timeline();
+      expect(ChordStripState.at(c, tl, 5).lyric, 'letra do verso');
+      expect(ChordStripState.at(c, tl, 9).section!.name, 'Intro');
+      expect(ChordStripState.at(c, tl, 9).lyric, isNull);
+    });
+
     testWidgets('na tela: destaque, próximo e transposição +2 (D vira E)', (tester) async {
       var pos = 0.0;
       Future<void> show(int transpose) async {
