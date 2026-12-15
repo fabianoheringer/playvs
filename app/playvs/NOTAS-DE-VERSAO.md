@@ -3,6 +3,10 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.12.0 – 15/12/2026
+- Testadores na mesma biblioteca: na janela da biblioteca, o dono usa "Gerar código de acesso para testadores" e manda o código por mensagem privada; o testador cola em "Código de acesso" e já pode enviar e (no iPad) baixar músicas, sem criar conta. O código só fica guardado, protegido pelo Windows, no app de cada um.
+- "Revogar acesso de todos" derruba todos os códigos de uma vez (inclusive o seu); depois você entra de novo e gera um novo código. Quem tem o código lê e grava na pasta Apps/PlayTracks do dono, por isso mande só em mensagem privada.
+
 ## 0.11.0 – 14/12/2026
 - Biblioteca no Dropbox: novo botão de nuvem na Montagem ("Enviar para a biblioteca"). Na primeira vez, o app abre o Dropbox no navegador; você permite o PlayTracks, copia o código que ele mostra e cola no app. Depois, "Enviar" manda a pasta da música (stems, cifra, mix e os dados da música) para Apps/PlayTracks, para depois aparecer no iPad. Preencha antes o botão de informação ("Dados da música").
 - O acesso ao Dropbox fica guardado criptografado pelo Windows (só o seu usuário, neste computador, consegue abrir) e nunca vai para o log. Para sair, use "Sair do Dropbox" na janela da biblioteca.
