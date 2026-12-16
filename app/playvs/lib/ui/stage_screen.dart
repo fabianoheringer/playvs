@@ -1,6 +1,7 @@
 // Tela Palco (spec 0003, tela 1; spec 0004): setlist à esquerda; no centro a música e o tempo,
 // o painel com abas Cifras, Vídeo e Lyrics que expande e recolhe (R24) e a linha do tempo das
-// seções (R25); próxima música e mudos rápidos à direita, transporte embaixo. Sem rolagem.
+// seções (R25); transporte embaixo. A próxima música é destacada na própria lista e os mudos
+// rápidos ficam sob ela; a lista recolhe para dar o máximo de espaço à linha do tempo. Sem rolagem.
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
@@ -19,20 +20,48 @@ String formatTime(double seconds) {
   return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 }
 
-class StageScreen extends StatelessWidget {
+class StageScreen extends StatefulWidget {
   const StageScreen({super.key, required this.c});
   final ShowController c;
 
   @override
+  State<StageScreen> createState() => _StageScreenState();
+}
+
+class _StageScreenState extends State<StageScreen> {
+  /// Lista recolhida: só uma tira estreita, para a linha do tempo ocupar a tela (iPad).
+  bool collapsed = false;
+
+  @override
   Widget build(BuildContext context) {
+    final c = widget.c;
     return Padding(
       padding: const EdgeInsets.all(10),
       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(width: 250, child: _SetlistPanel(c: c)),
+        SizedBox(
+          width: collapsed ? 64 : 230,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: collapsed
+                  ? _Panel(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Center(
+                        child: IconButton(
+                          key: const Key('stage-setlist-expand'),
+                          tooltip: 'Mostrar a setlist',
+                          onPressed: () => setState(() => collapsed = false),
+                          icon: const Icon(Icons.queue_music, size: 30),
+                        ),
+                      ),
+                    )
+                  : _SetlistPanel(c: c, onCollapse: () => setState(() => collapsed = true)),
+            ),
+            const SizedBox(height: 8),
+            _QuickMutes(c: c, compact: collapsed),
+          ]),
+        ),
         const SizedBox(width: 10),
         Expanded(child: _Center(c: c)),
-        const SizedBox(width: 10),
-        SizedBox(width: 240, child: _RightPanel(c: c)),
       ]),
     );
   }
@@ -55,8 +84,9 @@ class _Panel extends StatelessWidget {
 }
 
 class _SetlistPanel extends StatelessWidget {
-  const _SetlistPanel({required this.c});
+  const _SetlistPanel({required this.c, required this.onCollapse});
   final ShowController c;
+  final VoidCallback onCollapse;
 
   @override
   Widget build(BuildContext context) {
@@ -66,9 +96,22 @@ class _SetlistPanel extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-          child: Text(c.setlist?.name ?? 'Sem setlist',
-              style: const TextStyle(fontSize: 15, color: PvColors.textDim, fontWeight: FontWeight.w700)),
+          padding: const EdgeInsets.fromLTRB(12, 0, 4, 2),
+          child: Row(children: [
+            Expanded(
+              child: Text(c.setlist?.name ?? 'Sem setlist',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15, color: PvColors.textDim, fontWeight: FontWeight.w700)),
+            ),
+            IconButton(
+              key: const Key('stage-setlist-collapse'),
+              tooltip: 'Recolher a setlist',
+              visualDensity: VisualDensity.compact,
+              onPressed: onCollapse,
+              icon: const Icon(Icons.chevron_left),
+            ),
+          ]),
         ),
         if (entries.isEmpty)
           const Padding(
@@ -90,8 +133,15 @@ class _SetlistPanel extends StatelessWidget {
                   constraints: const BoxConstraints(minHeight: 52),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: isCurrent ? PvColors.accent.withValues(alpha: 0.16) : null,
-                    border: Border(left: BorderSide(color: isCurrent ? PvColors.accent : Colors.transparent, width: 4)),
+                    color: isCurrent
+                        ? PvColors.accent.withValues(alpha: 0.16)
+                        : (isNext ? PvColors.warning.withValues(alpha: 0.12) : null),
+                    border: Border(
+                      left: BorderSide(
+                        color: isCurrent ? PvColors.accent : (isNext ? PvColors.warning : Colors.transparent),
+                        width: 4,
+                      ),
+                    ),
                   ),
                   child: Row(children: [
                     SizedBox(
@@ -99,7 +149,11 @@ class _SetlistPanel extends StatelessWidget {
                         child: Text('${i + 1}', style: const TextStyle(color: PvColors.textDim, fontSize: 14))),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        if (isNext)
+                          const Text('PRÓXIMA',
+                              style: TextStyle(fontSize: 11, color: PvColors.warning, fontWeight: FontWeight.w800)),
                         Text(song?.title ?? '(música sumiu)',
+                            key: isNext ? const Key('stage-next-song') : null,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -107,7 +161,7 @@ class _SetlistPanel extends StatelessWidget {
                         Text(
                           [
                             if (isCurrent) (c.isPlaying ? 'Tocando' : 'Escolhida'),
-                            if (isNext) 'Próxima',
+                            if (isNext) (current >= 0 && entries[current].transition == Transition.follow ? 'entra direto' : 'espera o tocar'),
                             ?key,
                             if (song != null) formatTime(song.seconds),
                             if (song?.error != null) 'ERRO',
@@ -705,95 +759,92 @@ class _SquareButton extends StatelessWidget {
       );
 }
 
-class _RightPanel extends StatelessWidget {
-  const _RightPanel({required this.c});
+/// Mudos rápidos (banda toda, click, guia) sob a setlist. Recolhido: só os ícones.
+class _QuickMutes extends StatelessWidget {
+  const _QuickMutes({required this.c, required this.compact});
   final ShowController c;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final song = c.currentSong;
-    final next = c.nextIndex >= 0 ? c.songAt(c.nextIndex) : null;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Expanded(
-        child: _Panel(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Próxima música', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
-            const SizedBox(height: 4),
-            Text(next?.title ?? 'Fim da setlist',
-                key: const Key('stage-next-song'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-            if (next != null)
-              Text(
-                [
-                  if (c.dayKey(c.nextIndex) != null) 'Tom ${c.dayKey(c.nextIndex)}',
-                  formatTime(next.seconds),
-                  c.entries[c.currentIndex].transition == Transition.follow ? 'entra direto' : 'espera o tocar',
-                ].join(' · '),
-                style: const TextStyle(fontSize: 14, color: PvColors.textDim),
-              ),
-          ]),
-        ),
-      ),
-      const SizedBox(height: 10),
-      _Panel(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const Text('Mudos rápidos', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
-            const Spacer(),
-            if (c.mixLocked) const Icon(Icons.lock, size: 16, color: PvColors.warning),
-          ]),
-          const SizedBox(height: 8),
+    final items = <(String, String, String, bool, bool, VoidCallback)>[
+      ('quick-mute-band', 'Banda', 'Banda toda', song != null && c.bandMuted(song),
+          song != null && !c.mixLocked && song.stems.any((s) => s.bus == 1), () => c.toggleBandMute(song!)),
+      for (final (role, label) in [('click', 'Click'), ('guide', 'Guia')])
+        ('quick-mute-$role', label, label, song != null && c.roleMuted(song, role),
+            song != null && !c.mixLocked && song.stems.any((s) => s.role == role), () => c.toggleRoleMute(song!, role)),
+    ];
+    return _Panel(
+      padding: const EdgeInsets.all(8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!compact)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(children: [
+              const Text('Mudos rápidos', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
+              const Spacer(),
+              if (c.mixLocked) const Icon(Icons.lock, size: 14, color: PvColors.warning),
+            ]),
+          ),
+        for (final (key, shortLabel, label, muted, enabled, onTap) in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
             child: SizedBox(
-              height: 52,
+              height: 44,
               child: _MuteToggle(
-                key: const Key('quick-mute-band'),
-                label: 'Banda toda',
-                muted: song != null && c.bandMuted(song),
-                enabled: song != null && !c.mixLocked && song.stems.any((s) => s.bus == 1),
-                onTap: () => c.toggleBandMute(song!),
+                key: Key(key),
+                label: compact ? shortLabel : label,
+                muted: muted,
+                enabled: enabled,
+                onTap: onTap,
+                compact: compact,
               ),
             ),
           ),
-          for (final (role, label) in [('click', 'Click'), ('guide', 'Guia')])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: SizedBox(
-                height: 52,
-                child: _MuteToggle(
-                  key: Key('quick-mute-$role'),
-                  label: label,
-                  muted: song != null && c.roleMuted(song, role),
-                  enabled: song != null && !c.mixLocked && song.stems.any((s) => s.role == role),
-                  onTap: () => c.toggleRoleMute(song!, role),
-                ),
-              ),
-            ),
-        ]),
-      ),
-    ]);
+      ]),
+    );
   }
 }
 
 class _MuteToggle extends StatelessWidget {
-  const _MuteToggle({super.key, required this.label, required this.muted, required this.enabled, required this.onTap});
+  const _MuteToggle({
+    super.key,
+    required this.label,
+    required this.muted,
+    required this.enabled,
+    required this.onTap,
+    this.compact = false,
+  });
   final String label;
   final bool muted;
   final bool enabled;
   final VoidCallback onTap;
+  final bool compact;
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
+  Widget build(BuildContext context) => OutlinedButton(
         style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           backgroundColor: muted ? PvColors.error.withValues(alpha: 0.2) : null,
           foregroundColor: muted ? PvColors.error : PvColors.text,
           side: BorderSide(color: muted ? PvColors.error : PvColors.line),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
         onPressed: enabled ? onTap : null,
-        icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
-        label: Text(muted ? '$label mudo' : label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        child: Tooltip(
+          message: muted ? '$label mudo' : label,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+            Icon(muted ? Icons.volume_off : Icons.volume_up, size: 20),
+            if (!compact) ...[
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(muted ? '$label mudo' : label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ]),
+        ),
       );
 }
