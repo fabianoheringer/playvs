@@ -1,5 +1,8 @@
 // Dados do app (spec 0004, "Dados do app"): músicas, setlists, mix, tom do dia e saída.
 // Gravados em app.json com "format": 1.
+import 'dart:io' show Platform;
+
+import '../engine/engine.dart' show DeviceType;
 import 'audio_analysis.dart';
 
 class StemInfo {
@@ -157,7 +160,7 @@ class Setlist {
 
 class OutputSettings {
   OutputSettings({
-    this.deviceType = 1,
+    int? deviceType,
     this.deviceName = '',
     this.bufferFrames = 256,
     this.clickChannel = 0,
@@ -166,9 +169,9 @@ class OutputSettings {
     this.bandGainDb = 0,
     this.loopbackInput = -1,
     this.writeLog = true,
-  });
+  }) : deviceType = deviceType ?? DeviceType.platformDefault;
   factory OutputSettings.fromJson(Map<String, dynamic> j) => OutputSettings(
-        deviceType: (j['deviceType'] as num?)?.toInt() ?? 1,
+        deviceType: Platform.isIOS ? DeviceType.ios : (j['deviceType'] as num?)?.toInt(),
         deviceName: (j['deviceName'] ?? '') as String,
         bufferFrames: (j['bufferFrames'] as num?)?.toInt() ?? 256,
         clickChannel: (j['clickChannel'] as num?)?.toInt() ?? 0,

@@ -82,6 +82,12 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
   if (!scan.ok) return ImportResult(null, [scan.error]);
   final files = [for (final f in scan.json['files'] as List) f as Map<String, dynamic>];
   final problems = <String>[];
+  if (files.isEmpty) {
+    // Música baixada da biblioteca: vem só com o manifesto e os convertidos (playvs-48k), sem os
+    // originais. Se o manifesto lê, a música já está pronta.
+    final ready = await _fromManifest(engine, folder, id);
+    if (ready != null) return ImportResult(ready, problems);
+  }
   final good = <Map<String, dynamic>>[];
   final toConvert = <Map<String, dynamic>>[];
   // baixo.wav e baixo.mp3 na mesma pasta são quase sempre o mesmo stem: fica o WAV (R33).
@@ -156,6 +162,37 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
   final info = await engine.songInfo(song.manifestPath);
   if (!info.ok) return ImportResult(null, [...problems, info.error]);
   return ImportResult(song, problems);
+}
+
+/// Monta a música a partir do playvs-manifest.json que já está na pasta, ou null se não lê.
+Future<Song?> _fromManifest(Engine engine, String folder, String? id) async {
+  final manifest = p.join(folder, kManifestName);
+  if (!File(manifest).existsSync()) return null;
+  final info = await engine.songInfo(manifest);
+  if (!info.ok) return null;
+  final list = info.json['stems'];
+  if (list is! List || list.isEmpty) return null;
+  final stems = [
+    for (final raw in list)
+      StemInfo(
+        id: (raw as Map<String, dynamic>)['id'] as String,
+        file: raw['file'] as String,
+        role: (raw['role'] ?? '') as String,
+        bus: (raw['bus'] as num?)?.toInt() ?? 1,
+        channels: (raw['channels'] as num?)?.toInt() ?? 1,
+      ),
+  ];
+  final chart = File(p.join(folder, kChartName));
+  final title = (info.json['title'] ?? '') as String;
+  return Song(
+    id: id ?? newId(),
+    title: title.isEmpty ? p.basename(folder) : title,
+    folder: folder,
+    manifestPath: manifest,
+    frames: (info.json['frames'] as num).toInt(),
+    stems: stems,
+    chartPath: chart.existsSync() ? chart.path : null,
+  );
 }
 
 /// Marca ao lado do convertido: tamanho, data e formato do original de onde ele veio.

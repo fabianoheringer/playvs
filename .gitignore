@@ -20,3 +20,5 @@ app/**/build/
 /testes/
 *.jsonl
 __pycache__/
+/build-ios/
+app/playvs/ios/Frameworks/
