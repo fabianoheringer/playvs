@@ -197,4 +197,20 @@ void main() {
     expect(r.song, isNull);
     expect(r.problems, ['nenhum WAV ou MP3 na pasta $empty']);
   });
+
+  test('música baixada da biblioteca (só manifesto e convertidos) importa pelo manifesto', () async {
+    final folder = p.join(dir.path, 'baixada');
+    Directory(p.join(folder, 'playvs-48k')).createSync(recursive: true);
+    File(p.join(folder, kManifestName)).writeAsStringSync('{}');
+    e.folders[folder] = [];
+    e.songs[p.join(folder, kManifestName)] = FakeSong(96000, title: 'Gratidão', stems: [
+      {'id': 'click', 'file': 'playvs-48k/click.wav', 'role': 'click', 'bus': 1, 'channels': 1},
+      {'id': 'bateria', 'file': 'playvs-48k/bateria.wav', 'role': 'band', 'bus': 2, 'channels': 2},
+    ]);
+    final r = await importFolder(e, folder);
+    expect(r.problems, isEmpty);
+    expect(r.song!.title, 'Gratidão');
+    expect(r.song!.stems.map((s) => s.file), ['playvs-48k/click.wav', 'playvs-48k/bateria.wav']);
+    expect(r.song!.frames, 96000);
+  });
 }
