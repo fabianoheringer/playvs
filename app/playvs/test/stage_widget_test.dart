@@ -161,21 +161,21 @@ void main() {
     expect(r.c.isPlaying, isFalse);
   });
 
-  testWidgets('Palco cabe em 1366×768 e 1180×820; tocar tem pelo menos 200×80', (tester) async {
+  testWidgets('Palco cabe em 1366×768 e 1180×820; tocar tem pelo menos 76×56', (tester) async {
     for (final size in const [Size(1366, 768), Size(1180, 820)]) {
       final r = makeRig();
       await tester.runAsync(() => r.c.openDevice());
       await pumpApp(tester, r, size: size);
       expect(tester.takeException(), isNull, reason: 'overflow em $size');
       final play = tester.getSize(find.byKey(const Key('btn-play')));
-      expect(play.width, greaterThanOrEqualTo(200));
-      expect(play.height, greaterThanOrEqualTo(80));
+      expect(play.width, greaterThanOrEqualTo(76));
+      expect(play.height, greaterThanOrEqualTo(56));
       for (final k in ['btn-previous', 'btn-stop', 'btn-next']) {
         final s = tester.getSize(find.byKey(Key(k)));
         expect(s.width >= 44 && s.height >= 44, isTrue, reason: k);
       }
       final title = tester.widget<Text>(find.byKey(const Key('stage-title')));
-      expect(title.style!.fontSize, greaterThanOrEqualTo(32));
+      expect(title.style!.fontSize, greaterThanOrEqualTo(24));
       expect(tester.widget<Text>(find.byKey(const Key('stage-elapsed'))).style!.fontSize, greaterThanOrEqualTo(24));
       for (final tab in ['Mixer', 'Setlist', 'Saídas', 'Montagem', 'Palco']) {
         await tester.tap(find.byKey(Key('tab-$tab')));

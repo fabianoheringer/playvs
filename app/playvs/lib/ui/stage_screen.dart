@@ -1,6 +1,7 @@
-// Tela Palco (spec 0003, tela 1; spec 0004): setlist à esquerda; no centro a música e o tempo,
-// o painel com abas Cifras, Vídeo e Lyrics que expande e recolhe (R24) e a linha do tempo das
-// seções (R25); próxima música e mudos rápidos à direita, transporte embaixo. Sem rolagem.
+// Tela Palco no estilo de player (spec 0011, sobre a 0003 e a 0004): controles em cima (transporte,
+// loop, segurar, seguir, final e o tempo), a setlist em cartões na horizontal, o painel com abas
+// Cifras, Vídeo e Lyrics (R24), uma só linha do tempo com compassos, seções, onda e acordes (R25) e
+// o mixer embaixo. Tudo cabe sem rolagem em 1180x820 e 1366x768.
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
@@ -11,6 +12,7 @@ import '../model/chord_chart.dart';
 import 'theme.dart';
 import 'widgets/chord_strip.dart';
 import 'widgets/hold_button.dart';
+import 'mixer_screen.dart';
 import 'widgets/section_timeline.dart';
 import 'widgets/ticking_builder.dart';
 
@@ -25,15 +27,54 @@ class StageScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final song = c.currentSong;
+    final idx = c.currentIndex;
+    final chart = song == null ? null : c.chartFor(song);
+    final key = c.dayKey(idx);
+    final transpose = c.transposeOf(idx);
+    // A onda só é lida com a música parada (nunca com ela tocando); depois fica em cache.
+    if (song != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => c.ensureWaveform(song));
+    }
+    final q = c.cues;
     return Padding(
-      padding: const EdgeInsets.all(10),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(width: 250, child: _SetlistPanel(c: c)),
-        const SizedBox(width: 10),
-        Expanded(child: _Center(c: c)),
-        const SizedBox(width: 10),
-        SizedBox(width: 240, child: _RightPanel(c: c)),
-      ]),
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _TopControls(c: c),
+          const SizedBox(height: 8),
+          SizedBox(height: 64, child: _SetlistStrip(c: c)),
+          const SizedBox(height: 8),
+          _StagePanel(c: c, chart: chart, transpose: transpose, dayKey: key),
+          const SizedBox(height: 8),
+          Expanded(
+            flex: 3,
+            child: chart != null
+                ? SectionTimeline(
+                    key: const Key('stage-sections'),
+                    chart: chart,
+                    positionSeconds: c.positionSeconds,
+                    playing: c.status.transport == Transport.playing,
+                    chordLabel: (ch) => chordLabel(ch, transpose, key),
+                    waveform: song == null ? null : c.waveformOf(song),
+                    pendingSection: q.pendingTarget,
+                    onSection: q.available && !q.fading ? q.jumpTo : null,
+                  )
+                : _Panel(
+                    child: const Center(
+                      child: Text(
+                        'Marque as seções e os acordes na Montagem para ver a linha do tempo',
+                        key: Key('cue-no-sections'),
+                        style: TextStyle(fontSize: 15, color: PvColors.textDim),
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(flex: 5, child: _MixerPanel(c: c)),
+        ],
+      ),
     );
   }
 }
@@ -44,100 +85,20 @@ class _Panel extends StatelessWidget {
   final EdgeInsets padding;
   @override
   Widget build(BuildContext context) => Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: PvColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: PvColors.line),
-        ),
-        child: child,
-      );
+    padding: padding,
+    decoration: BoxDecoration(
+      color: PvColors.surface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: PvColors.line),
+    ),
+    child: child,
+  );
 }
 
-class _SetlistPanel extends StatelessWidget {
-  const _SetlistPanel({required this.c});
-  final ShowController c;
-
-  @override
-  Widget build(BuildContext context) {
-    final entries = c.entries;
-    final current = c.currentIndex;
-    return _Panel(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-          child: Text(c.setlist?.name ?? 'Sem setlist',
-              style: const TextStyle(fontSize: 15, color: PvColors.textDim, fontWeight: FontWeight.w700)),
-        ),
-        if (entries.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text('Adicione músicas na aba Setlist.', style: TextStyle(color: PvColors.textDim)),
-          ),
-        Expanded(
-          child: ListView.builder(
-            itemCount: entries.length,
-            itemBuilder: (context, i) {
-              final song = c.songAt(i);
-              final isCurrent = i == current;
-              final isNext = i == current + 1;
-              final key = c.dayKey(i);
-              return InkWell(
-                key: Key('stage-song-$i'),
-                onTap: c.isPlaying ? null : () => c.selectSong(i),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 52),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isCurrent ? PvColors.accent.withValues(alpha: 0.16) : null,
-                    border: Border(left: BorderSide(color: isCurrent ? PvColors.accent : Colors.transparent, width: 4)),
-                  ),
-                  child: Row(children: [
-                    SizedBox(
-                        width: 24,
-                        child: Text('${i + 1}', style: const TextStyle(color: PvColors.textDim, fontSize: 14))),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(song?.title ?? '(música sumiu)',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 16, fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w500)),
-                        Text(
-                          [
-                            if (isCurrent) (c.isPlaying ? 'Tocando' : 'Escolhida'),
-                            if (isNext) 'Próxima',
-                            ?key,
-                            if (song != null) formatTime(song.seconds),
-                            if (song?.error != null) 'ERRO',
-                          ].join(' · '),
-                          style: TextStyle(
-                              fontSize: 13, color: song?.error != null ? PvColors.error : PvColors.textDim),
-                        ),
-                      ]),
-                    ),
-                    if (i + 1 < entries.length)
-                      Tooltip(
-                        message: entries[i].transition == Transition.follow ? 'Segue direto' : 'Para no fim',
-                        child: Icon(
-                            entries[i].transition == Transition.follow ? Icons.fast_forward : Icons.stop_circle_outlined,
-                            size: 18,
-                            color: PvColors.textDim),
-                      ),
-                  ]),
-                ),
-              );
-            },
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
-class _Center extends StatelessWidget {
-  const _Center({required this.c});
+/// Barra de cima: anterior, tocar, parar (segurar), próxima; loop, segurar, seguir, final e pausa
+/// com fade; nome, tom e BPM; tempo. Alvos de pelo menos 52 px, para toque.
+class _TopControls extends StatelessWidget {
+  const _TopControls({required this.c});
   final ShowController c;
 
   @override
@@ -149,75 +110,493 @@ class _Center extends StatelessWidget {
     final total = song?.seconds ?? 0;
     final key = c.dayKey(idx);
     final transpose = c.transposeOf(idx);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _Panel(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(song?.title ?? 'Nenhuma música',
-                  key: const Key('stage-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text(
-                [
-                  if (key != null) 'Tom $key${transpose != 0 ? ' (${transpose > 0 ? '+' : ''}$transpose)' : ''}',
-                  if (song != null && c.bpmOf(song) != null) '${formatBpm(c.bpmOf(song)!)} BPM',
-                  if (chart != null)
-                    '${chart.beatsPerBar}/${chart.beatUnit}'
-                  else if (song?.analysis?.beatsPerBar != null)
-                    '${song!.analysis!.beatsPerBar}/4',
-                  if (song != null && c.chartErrors[song.id] != null) 'cifra com erro',
-                ].join('  ·  '),
-                style: const TextStyle(fontSize: 20, color: PvColors.textDim),
+    final playing = c.isPlaying;
+    final preparing = c.status.transport == Transport.preparing;
+    final q = c.cues;
+    final can = q.available;
+    final holding = q.mode == CueMode.hold;
+    final loopOn =
+        q.mode == CueMode.once || q.mode == CueMode.loop || q.loopPending;
+    final loopLabel = q.mode == CueMode.once
+        ? 'Loop 1x'
+        : q.mode == CueMode.loop
+        ? 'Loop ∞'
+        : 'Loop';
+    final loopTip = q.loopPending
+        ? 'Loop… toque de novo: sem parar'
+        : switch (q.mode) {
+            CueMode.once => 'Loop 1x: toque para sair',
+            CueMode.loop =>
+              'Loop sem parar, volta ${q.laps + 1}: toque para sair',
+            CueMode.hold => 'Segurando',
+            CueMode.off =>
+              'Loop: 1 toque repete a seção 1x; 2 toques repetem sempre',
+          };
+    final finalPending =
+        q.pendingTarget != null && q.pendingTarget == q.finalSection()?.name;
+    return _Panel(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: SizedBox(
+        height: 60,
+        child: Row(
+          children: [
+            _RoundButton(
+              key: const Key('btn-previous'),
+              icon: Icons.skip_previous,
+              tip: 'Anterior',
+              enabled: !playing,
+              onTap: c.previous,
+            ),
+            const SizedBox(width: 8),
+            if (!playing)
+              SizedBox(
+                width: 76,
+                height: 56,
+                child: FilledButton(
+                  key: const Key('btn-play'),
+                  style: FilledButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    backgroundColor: PvColors.accent,
+                    foregroundColor: Colors.black,
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: c.play,
+                  child: const Icon(Icons.play_arrow, size: 38),
+                ),
+              )
+            else
+              HoldButton(
+                key: const Key('btn-play-hold'),
+                semanticLabel: 'Tocando: segure 1 s para parar',
+                width: 76,
+                height: 56,
+                color: PvColors.accent.withValues(alpha: 0.25),
+                onHeld: c.stop,
+                child: Icon(
+                  preparing ? Icons.hourglass_top : Icons.graphic_eq,
+                  size: 30,
+                  color: PvColors.accent,
+                ),
               ),
-            ]),
-          ),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(formatTime(pos),
-                key: const Key('stage-elapsed'),
-                style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
-            Text('−${formatTime(total - pos)}',
-                key: const Key('stage-remaining'),
-                style: const TextStyle(
-                    fontSize: 24, color: PvColors.textDim, fontFeatures: [FontFeature.tabularFigures()])),
-          ]),
-        ]),
+            const SizedBox(width: 8),
+            HoldButton(
+              key: const Key('btn-stop'),
+              semanticLabel: 'Parar (segure 1 s)',
+              width: 56,
+              height: 56,
+              enabled: playing,
+              onHeld: c.stop,
+              child: const Icon(Icons.stop, size: 26),
+            ),
+            const SizedBox(width: 8),
+            _RoundButton(
+              key: const Key('btn-next'),
+              icon: Icons.skip_next,
+              tip: 'Próxima',
+              enabled: c.nextIndex >= 0,
+              onTap: c.next,
+            ),
+            const SizedBox(width: 14),
+            _CueButton(
+              key: const Key('cue-loop'),
+              icon: Icons.repeat,
+              label: loopLabel,
+              tip: loopTip,
+              highlight: loopOn,
+              enabled: (can && !q.fading) || q.mode != CueMode.off,
+              onTap: q.loopPress,
+            ),
+            const SizedBox(width: 6),
+            _CueButton(
+              key: const Key('cue-hold'),
+              icon: Icons.pause_circle_outline,
+              label: 'Segurar',
+              tip: holding
+                  ? 'Segurando, volta ${q.laps + 1}: toque em Seguir'
+                  : 'Repete a seção até Seguir',
+              highlight: holding,
+              enabled: (can && !q.fading) || holding,
+              onTap: q.holdPress,
+            ),
+            const SizedBox(width: 6),
+            _CueButton(
+              key: const Key('cue-release'),
+              icon: Icons.east,
+              label: 'Seguir',
+              tip: 'Sai do loop no fim da volta',
+              enabled: q.mode != CueMode.off || q.pendingTarget != null,
+              onTap: q.release,
+            ),
+            const SizedBox(width: 6),
+            _CueButton(
+              key: const Key('cue-final'),
+              icon: Icons.flag,
+              label: 'Final',
+              tip: finalPending
+                  ? 'Indo para o final, no fim do compasso'
+                  : 'Vai para a seção de final no fim do compasso',
+              highlight: finalPending,
+              enabled: can && !q.fading && q.names.isNotEmpty,
+              onTap: q.jumpToFinal,
+            ),
+            const SizedBox(width: 6),
+            HoldButton(
+              key: const Key('cue-fade'),
+              semanticLabel: 'Pausa com fade (segure)',
+              width: 76,
+              height: 56,
+              hold: const Duration(milliseconds: 700),
+              enabled: playing && !q.fading,
+              onHeld: q.fadePause,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    q.fading ? Icons.volume_down : Icons.volume_mute,
+                    size: 20,
+                  ),
+                  Text(
+                    q.fading ? 'Fade…' : 'Fade',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    song?.title ?? 'Nenhuma música',
+                    key: const Key('stage-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    [
+                      if (key != null)
+                        'Tom $key${transpose != 0 ? ' (${transpose > 0 ? '+' : ''}$transpose)' : ''}',
+                      if (song != null && c.bpmOf(song) != null)
+                        '${formatBpm(c.bpmOf(song)!)} BPM',
+                      if (chart != null)
+                        '${chart.beatsPerBar}/${chart.beatUnit}'
+                      else if (song?.analysis?.beatsPerBar != null)
+                        '${song!.analysis!.beatsPerBar}/4',
+                      if (song != null && c.chartErrors[song.id] != null)
+                        'cifra com erro',
+                    ].join('  ·  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      color: PvColors.textDim,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  formatTime(pos),
+                  key: const Key('stage-elapsed'),
+                  style: const TextStyle(
+                    fontSize: 28,
+                    height: 1.05,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  '−${formatTime(total - pos)}',
+                  key: const Key('stage-remaining'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    height: 1.05,
+                    color: PvColors.textDim,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 8),
+            Tooltip(
+              message: c.mixLocked ? 'Mix travada: toque para liberar' : 'Travar a mix para não mexer sem querer',
+              child: IconButton(
+                key: const Key('mix-lock'),
+                iconSize: 26,
+                color: c.mixLocked ? PvColors.warning : PvColors.textDim,
+                onPressed: () => c.setMixLocked(!c.mixLocked),
+                icon: Icon(c.mixLocked ? Icons.lock : Icons.lock_open),
+              ),
+            ),
+          ],
+        ),
       ),
-      const SizedBox(height: 10),
-      _StagePanel(c: c, chart: chart, transpose: transpose, dayKey: key),
-      const SizedBox(height: 10),
-      if (chart != null)
-        Expanded(
-          child: SectionTimeline(
-            key: const Key('stage-sections'),
-            chart: chart,
-            positionSeconds: c.positionSeconds,
-            playing: c.status.transport == Transport.playing,
-            chordLabel: (ch) => chordLabel(ch, transpose, key),
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({
+    super.key,
+    required this.icon,
+    required this.tip,
+    required this.onTap,
+    this.enabled = true,
+  });
+  final IconData icon;
+  final String tip;
+  final VoidCallback onTap;
+  final bool enabled;
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tip,
+    child: SizedBox(
+      width: 56,
+      height: 56,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: EdgeInsets.zero,
+          foregroundColor: PvColors.text,
+          side: const BorderSide(color: PvColors.line),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
           ),
-        )
-      else
-        const Spacer(),
-      const SizedBox(height: 10),
-      _ShowControls(c: c),
-      const SizedBox(height: 10),
-      _Transport(c: c),
-    ]);
+        ),
+        onPressed: enabled ? onTap : null,
+        child: Icon(icon, size: 30),
+      ),
+    ),
+  );
+}
+
+/// A setlist em cartões na horizontal, com a música atual marcada e a próxima indicada. Rola
+/// sozinha para manter a atual à vista.
+class _SetlistStrip extends StatefulWidget {
+  const _SetlistStrip({required this.c});
+  final ShowController c;
+  @override
+  State<_SetlistStrip> createState() => _SetlistStripState();
+}
+
+class _SetlistStripState extends State<_SetlistStrip> {
+  static const cardWidth = 214.0;
+  final _scroll = ScrollController();
+  int _shown = -1;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _follow(int current) {
+    if (current == _shown) return;
+    _shown = current;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final pos = _scroll.position;
+      final want =
+          (current * (cardWidth + 8) -
+                  pos.viewportDimension / 2 +
+                  cardWidth / 2)
+              .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      _scroll.jumpTo(want);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final entries = c.entries;
+    final current = c.currentIndex;
+    _follow(current);
+    if (entries.isEmpty) {
+      return const _Panel(
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            'Adicione músicas na aba Setlist.',
+            style: TextStyle(color: PvColors.textDim),
+          ),
+        ),
+      );
+    }
+    return ListView.separated(
+      key: const Key('stage-setlist'),
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      itemCount: entries.length,
+      separatorBuilder: (_, _) => const SizedBox(width: 8),
+      itemBuilder: (context, i) {
+        final song = c.songAt(i);
+        final isCurrent = i == current;
+        final isNext = i == current + 1;
+        final key = c.dayKey(i);
+        final bpm = song == null ? null : c.bpmOf(song);
+        return InkWell(
+          key: Key('stage-song-$i'),
+          onTap: c.isPlaying ? null : () => c.selectSong(i),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            width: cardWidth,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: isCurrent
+                  ? PvColors.accent.withValues(alpha: 0.16)
+                  : PvColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isCurrent ? PvColors.accent : PvColors.line,
+                width: isCurrent ? 2 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  '${i + 1}',
+                  style: const TextStyle(color: PvColors.textDim, fontSize: 15),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        song?.title ?? '(música sumiu)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: isCurrent
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        [
+                          if (isCurrent)
+                            (c.isPlaying ? 'Tocando' : 'Escolhida'),
+                          if (isNext) 'Próxima',
+                          ?key,
+                          if (bpm != null) '${formatBpm(bpm)} BPM',
+                          if (song != null) formatTime(song.seconds),
+                          if (song?.error != null) 'ERRO',
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: song?.error != null
+                              ? PvColors.error
+                              : (isCurrent || isNext
+                                    ? PvColors.accent
+                                    : PvColors.textDim),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (i + 1 < entries.length)
+                  Tooltip(
+                    message: entries[i].transition == Transition.follow
+                        ? 'Segue direto'
+                        : 'Para no fim',
+                    child: Icon(
+                      entries[i].transition == Transition.follow
+                          ? Icons.fast_forward
+                          : Icons.stop_circle_outlined,
+                      size: 18,
+                      color: PvColors.textDim,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Mixer embaixo da linha do tempo: as faixas da música, com os mudos rápidos (banda toda, click
+/// e guia) ao lado do título de cada grupo. O ganho de entrada fica na aba Mixer.
+class _MixerPanel extends StatelessWidget {
+  const _MixerPanel({required this.c});
+  final ShowController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final song = c.currentSong;
+    return _Panel(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+      child: song == null
+          ? const Center(child: Text('Escolha uma música na setlist.', style: TextStyle(color: PvColors.textDim)))
+          : MixerBoard(
+              c: c,
+              song: song,
+              compact: true,
+              clickExtras: Row(mainAxisSize: MainAxisSize.min, children: [
+                for (final (role, label) in [('click', 'Click'), ('guide', 'Guia')])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: SizedBox(
+                      width: 104,
+                      height: 32,
+                      child: _MuteToggle(
+                        key: Key('quick-mute-$role'),
+                        label: label,
+                        muted: c.roleMuted(song, role),
+                        enabled: !c.mixLocked && song.stems.any((s) => s.role == role),
+                        onTap: () => c.toggleRoleMute(song, role),
+                      ),
+                    ),
+                  ),
+              ]),
+              bandExtras: SizedBox(
+                width: 136,
+                height: 32,
+                child: _MuteToggle(
+                  key: const Key('quick-mute-band'),
+                  label: 'Banda toda',
+                  muted: c.bandMuted(song),
+                  enabled: !c.mixLocked && song.stems.any((s) => s.bus == 1),
+                  onTap: () => c.toggleBandMute(song),
+                ),
+              ),
+            ),
+    );
   }
 }
 
 /// Painel com abas do Palco (R24): Cifras, Vídeo e Lyrics. Expandido tem até 200 px; recolhido,
 /// só a barra das abas com o acorde atual e o próximo.
 class _StagePanel extends StatelessWidget {
-  const _StagePanel({required this.c, required this.chart, required this.transpose, required this.dayKey});
+  const _StagePanel({
+    required this.c,
+    required this.chart,
+    required this.transpose,
+    required this.dayKey,
+  });
   final ShowController c;
   final ChordChart? chart;
   final int transpose;
   final String? dayKey;
 
-  static const openHeight = 196.0;
+  static const openHeight = 132.0;
   static const barHeight = 50.0;
 
   @override
@@ -234,50 +613,64 @@ class _StagePanel extends StatelessWidget {
         border: Border.all(color: PvColors.line),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(
-          height: barHeight - 2,
-          child: Row(children: [
-            const SizedBox(width: 6),
-            for (final (id, label, icon) in const [
-              ('cifras', 'Cifras', Icons.queue_music),
-              ('video', 'Vídeo', Icons.movie_outlined),
-              ('lyrics', 'Lyrics', Icons.notes),
-            ])
-              _TabChip(
-                key: Key('stage-tab-$id'),
-                label: label,
-                icon: icon,
-                selected: tab == id,
-                onTap: () => tab == id && open ? c.setStagePanelOpen(false) : c.setStageTab(id),
-              ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: open || chart == null
-                  ? const SizedBox()
-                  : TickingBuilder(
-                      playing: playing,
-                      builder: (context) => _Summary(
-                          chart: chart!, seconds: c.positionSeconds(), transpose: transpose, dayKey: dayKey),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: barHeight - 2,
+            child: Row(
+              children: [
+                const SizedBox(width: 6),
+                for (final (id, label, icon) in const [
+                  ('cifras', 'Cifras', Icons.queue_music),
+                  ('video', 'Vídeo', Icons.movie_outlined),
+                  ('lyrics', 'Lyrics', Icons.notes),
+                ])
+                  _TabChip(
+                    key: Key('stage-tab-$id'),
+                    label: label,
+                    icon: icon,
+                    selected: tab == id,
+                    onTap: () => tab == id && open
+                        ? c.setStagePanelOpen(false)
+                        : c.setStageTab(id),
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: open || chart == null
+                      ? const SizedBox()
+                      : TickingBuilder(
+                          playing: playing,
+                          builder: (context) => _Summary(
+                            chart: chart!,
+                            seconds: c.positionSeconds(),
+                            transpose: transpose,
+                            dayKey: dayKey,
+                          ),
+                        ),
+                ),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    key: const Key('stage-panel-toggle'),
+                    tooltip: open ? 'Recolher' : 'Expandir',
+                    onPressed: () => c.setStagePanelOpen(!open),
+                    icon: Icon(
+                      open ? Icons.expand_less : Icons.expand_more,
+                      size: 28,
                     ),
+                  ),
+                ),
+              ],
             ),
-            SizedBox(
-              width: 48,
-              height: 48,
-              child: IconButton(
-                key: const Key('stage-panel-toggle'),
-                tooltip: open ? 'Recolher' : 'Expandir',
-                onPressed: () => c.setStagePanelOpen(!open),
-                icon: Icon(open ? Icons.expand_less : Icons.expand_more, size: 28),
-              ),
-            ),
-          ]),
-        ),
-        if (open) ...[
-          const Divider(height: 1),
-          Expanded(child: _tabBody(tab, playing)),
+          ),
+          if (open) ...[
+            const Divider(height: 1),
+            Expanded(child: _tabBody(tab, playing)),
+          ],
         ],
-      ]),
+      ),
     );
   }
 
@@ -285,17 +678,25 @@ class _StagePanel extends StatelessWidget {
     switch (tab) {
       case 'video':
         return const Center(
-          child: Text('Vídeo sincronizado com a música: em breve.',
-              style: TextStyle(fontSize: 16, color: PvColors.textDim)),
+          child: Text(
+            'Vídeo sincronizado com a música: em breve.',
+            style: TextStyle(fontSize: 16, color: PvColors.textDim),
+          ),
         );
       case 'lyrics':
         final ch = chart;
         if (ch == null) {
-          return const Center(child: Text('Sem cifra', style: TextStyle(fontSize: 20, color: PvColors.textDim)));
+          return const Center(
+            child: Text(
+              'Sem cifra',
+              style: TextStyle(fontSize: 20, color: PvColors.textDim),
+            ),
+          );
         }
         return TickingBuilder(
           playing: playing,
-          builder: (context) => _Lyrics(chart: ch, seconds: c.positionSeconds()),
+          builder: (context) =>
+              _Lyrics(chart: ch, seconds: c.positionSeconds()),
         );
       default:
         return ChordStrip(
@@ -312,8 +713,13 @@ class _StagePanel extends StatelessWidget {
 }
 
 class _TabChip extends StatelessWidget {
-  const _TabChip(
-      {super.key, required this.label, required this.icon, required this.selected, required this.onTap});
+  const _TabChip({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
   final String label;
   final IconData icon;
   final bool selected;
@@ -321,28 +727,44 @@ class _TabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(right: 4),
-        child: SizedBox(
-          height: 44,
-          child: TextButton.icon(
-            style: TextButton.styleFrom(
-              foregroundColor: selected ? PvColors.text : PvColors.textDim,
-              backgroundColor: selected ? PvColors.surfaceHigh : null,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              side: BorderSide(color: selected ? PvColors.accent : Colors.transparent, width: 1.5),
-            ),
-            onPressed: onTap,
-            icon: Icon(icon, size: 18),
-            label: Text(label, style: TextStyle(fontSize: 15, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+    padding: const EdgeInsets.only(right: 4),
+    child: SizedBox(
+      height: 44,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          foregroundColor: selected ? PvColors.text : PvColors.textDim,
+          backgroundColor: selected ? PvColors.surfaceHigh : null,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          side: BorderSide(
+            color: selected ? PvColors.accent : Colors.transparent,
+            width: 1.5,
           ),
         ),
-      );
+        onPressed: onTap,
+        icon: Icon(icon, size: 18),
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Recolhido: seção, acorde atual e o próximo numa linha.
 class _Summary extends StatelessWidget {
-  const _Summary({required this.chart, required this.seconds, required this.transpose, required this.dayKey});
+  const _Summary({
+    required this.chart,
+    required this.seconds,
+    required this.transpose,
+    required this.dayKey,
+  });
   final ChordChart chart;
   final double seconds;
   final int transpose;
@@ -353,22 +775,41 @@ class _Summary extends StatelessWidget {
     final st = ChordStripState.at(chart, chart.timeline(), seconds);
     final beats = st.beatsToNext.isFinite ? st.beatsToNext.ceil() : null;
     return Text.rich(
-      TextSpan(children: [
-        if (st.section != null)
-          TextSpan(text: '${st.section!.name}   ', style: const TextStyle(color: PvColors.textDim)),
-        TextSpan(
-          text: chordLabel(st.current?.chord, transpose, dayKey),
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: PvColors.chordNow),
-        ),
-        if (st.next != null) ...[
-          const TextSpan(text: '   próximo ', style: TextStyle(color: PvColors.textDim)),
+      TextSpan(
+        children: [
+          if (st.section != null)
+            TextSpan(
+              text: '${st.section!.name}   ',
+              style: const TextStyle(color: PvColors.textDim),
+            ),
           TextSpan(
-            text: chordLabel(st.next!.chord, transpose, dayKey),
-            style: const TextStyle(fontWeight: FontWeight.w700, color: PvColors.chordNext),
+            text: chordLabel(st.current?.chord, transpose, dayKey),
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: PvColors.chordNow,
+            ),
           ),
-          if (beats != null) TextSpan(text: ' em $beats', style: const TextStyle(color: PvColors.textDim)),
+          if (st.next != null) ...[
+            const TextSpan(
+              text: '   próximo ',
+              style: TextStyle(color: PvColors.textDim),
+            ),
+            TextSpan(
+              text: chordLabel(st.next!.chord, transpose, dayKey),
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: PvColors.chordNext,
+              ),
+            ),
+            if (beats != null)
+              TextSpan(
+                text: ' em $beats',
+                style: const TextStyle(color: PvColors.textDim),
+              ),
+          ],
         ],
-      ]),
+      ),
       key: const Key('stage-panel-summary'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -396,237 +837,29 @@ class _Lyrics extends StatelessWidget {
       }
     }
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(st.lyric ?? '—',
-              key: const Key('lyrics-now'),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 6),
-          Text(next ?? '',
-              key: const Key('lyrics-next'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 20, color: PvColors.textDim)),
+          Text(
+            st.lyric ?? '—',
+            key: const Key('lyrics-now'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            next ?? '',
+            key: const Key('lyrics-next'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 18, color: PvColors.textDim),
+          ),
         ],
       ),
-    );
-  }
-}
-
-class _Transport extends StatelessWidget {
-  const _Transport({required this.c});
-  final ShowController c;
-
-  @override
-  Widget build(BuildContext context) {
-    final playing = c.isPlaying;
-    final preparing = c.status.transport == Transport.preparing;
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      _SquareButton(
-        key: const Key('btn-previous'),
-        icon: Icons.skip_previous,
-        label: 'Anterior',
-        enabled: !playing,
-        onTap: c.previous,
-      ),
-      const SizedBox(width: 12),
-      HoldButton(
-        key: const Key('btn-stop'),
-        semanticLabel: 'Parar (segure 1 s)',
-        width: 130,
-        height: 84,
-        enabled: playing,
-        onHeld: c.stop,
-        child: const FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.stop, size: 34),
-            Text('Segure p/ parar', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
-          ]),
-        ),
-      ),
-      const SizedBox(width: 12),
-      if (!playing)
-        SizedBox(
-          width: 230,
-          height: 88,
-          child: FilledButton(
-            key: const Key('btn-play'),
-            style: FilledButton.styleFrom(
-              backgroundColor: PvColors.accent,
-              foregroundColor: Colors.black,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-            onPressed: c.play,
-            child: const FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.play_arrow, size: 44),
-                SizedBox(width: 6),
-                Text('Tocar', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-              ]),
-            ),
-          ),
-        )
-      else
-        HoldButton(
-          key: const Key('btn-play-hold'),
-          semanticLabel: 'Tocando: segure 1 s para parar',
-          width: 230,
-          height: 88,
-          color: PvColors.accent.withValues(alpha: 0.25),
-          onHeld: c.stop,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(preparing ? Icons.hourglass_top : Icons.graphic_eq, size: 36, color: PvColors.accent),
-                const SizedBox(width: 8),
-                Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(preparing ? 'Preparando' : 'Tocando',
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: PvColors.accent)),
-                  const Text('segure para parar', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
-                ]),
-              ]),
-            ),
-          ),
-        ),
-      const SizedBox(width: 12),
-      _SquareButton(
-        key: const Key('btn-next'),
-        icon: Icons.skip_next,
-        label: 'Próxima',
-        enabled: c.nextIndex >= 0,
-        onTap: c.next,
-      ),
-    ]);
-  }
-}
-
-/// Controles de show: seções para pular, loop, segurar, seguir, Final e pausa com fade. Tudo com
-/// toque simples ou duplo e alvos de pelo menos 64 px, para o iPad e o monitor touch: nada
-/// depende de passar o mouse, de botão direito ou de roda.
-class _ShowControls extends StatelessWidget {
-  const _ShowControls({required this.c});
-  final ShowController c;
-
-  @override
-  Widget build(BuildContext context) {
-    final q = c.cues;
-    final names = q.names;
-    final can = q.available;
-    final current = can ? q.currentName : null;
-    final (loopLabel, loopSub) = q.loopPending
-        ? ('Loop…', 'toque de novo: sem parar')
-        : switch (q.mode) {
-            CueMode.once => ('Loop 1x', 'toque para sair'),
-            CueMode.loop => ('Loop ∞', 'volta ${q.laps + 1} · toque para sair'),
-            CueMode.hold => ('Loop', 'segurando'),
-            CueMode.off => ('Loop', '1 toque: 1x · 2: sempre'),
-          };
-    final holding = q.mode == CueMode.hold;
-    return _Panel(
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SizedBox(
-          height: 64,
-          child: names.isEmpty
-              ? const Center(
-                  child: Text('Marque as seções na Montagem para pular entre elas',
-                      key: Key('cue-no-sections'), style: TextStyle(fontSize: 14, color: PvColors.textDim)))
-              : ListView.separated(
-                  key: const Key('cue-sections'),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: names.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (_, i) => _CueButton(
-                    key: Key('cue-section-${names[i]}'),
-                    width: 128,
-                    label: names[i],
-                    sub: q.pendingTarget == names[i] ? 'no fim do compasso' : (names[i] == current ? 'tocando' : null),
-                    highlight: names[i] == current || q.pendingTarget == names[i],
-                    enabled: can && !q.fading,
-                    onTap: () => q.jumpTo(names[i]),
-                  ),
-                ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 64,
-          child: Row(children: [
-            Expanded(
-              child: _CueButton(
-                key: const Key('cue-loop'),
-                icon: Icons.repeat,
-                label: loopLabel,
-                sub: loopSub,
-                highlight: q.mode == CueMode.once || q.mode == CueMode.loop || q.loopPending,
-                enabled: (can && !q.fading) || q.mode != CueMode.off,
-                onTap: q.loopPress,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _CueButton(
-                key: const Key('cue-hold'),
-                icon: Icons.pause_circle_outline,
-                label: 'Segurar',
-                sub: holding ? 'volta ${q.laps + 1}' : 'repete até seguir',
-                highlight: holding,
-                enabled: (can && !q.fading) || holding,
-                onTap: q.holdPress,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _CueButton(
-                key: const Key('cue-release'),
-                icon: Icons.east,
-                label: 'Seguir',
-                sub: q.mode == CueMode.off ? null : 'sai no fim da volta',
-                enabled: q.mode != CueMode.off || q.pendingTarget != null,
-                onTap: q.release,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _CueButton(
-                key: const Key('cue-final'),
-                icon: Icons.flag,
-                label: 'Final',
-                sub: q.pendingTarget != null && q.pendingTarget == q.finalSection()?.name ? 'no fim do compasso' : null,
-                highlight: q.pendingTarget != null && q.pendingTarget == q.finalSection()?.name,
-                enabled: can && !q.fading && names.isNotEmpty,
-                onTap: q.jumpToFinal,
-              ),
-            ),
-            const SizedBox(width: 8),
-            HoldButton(
-              key: const Key('cue-fade'),
-              semanticLabel: 'Pausa com fade (segure)',
-              width: 132,
-              height: 64,
-              hold: const Duration(milliseconds: 700),
-              enabled: c.isPlaying && !q.fading,
-              onHeld: q.fadePause,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(q.fading ? Icons.volume_down : Icons.volume_mute, size: 24),
-                  Text(q.fading ? 'Fade…' : 'Pausa fade',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                  const Text('segure', style: TextStyle(fontSize: 11, color: PvColors.textDim)),
-                ]),
-              ),
-            ),
-          ]),
-        ),
-      ]),
     );
   }
 }
@@ -636,164 +869,78 @@ class _CueButton extends StatelessWidget {
     super.key,
     required this.label,
     required this.onTap,
-    this.icon,
-    this.sub,
-    this.width,
+    required this.icon,
+    this.tip,
     this.highlight = false,
     this.enabled = true,
   });
   final String label;
-  final String? sub;
-  final IconData? icon;
-  final double? width;
+  final String? tip;
+  final IconData icon;
   final bool highlight;
   final bool enabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final b = OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(64, 64),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        backgroundColor: highlight ? PvColors.accent.withValues(alpha: 0.22) : null,
-        foregroundColor: highlight ? PvColors.accent : PvColors.text,
-        side: BorderSide(color: highlight ? PvColors.accent : PvColors.line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      onPressed: enabled ? onTap : null,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            if (icon != null) ...[Icon(icon, size: 22), const SizedBox(width: 4)],
-            Text(label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          ]),
-          if (sub != null) Text(sub!, style: const TextStyle(fontSize: 11, color: PvColors.textDim)),
-        ]),
+    final b = SizedBox(
+      width: 76,
+      height: 56,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          padding: EdgeInsets.zero,
+          backgroundColor: highlight
+              ? PvColors.accent.withValues(alpha: 0.22)
+              : null,
+          foregroundColor: highlight ? PvColors.accent : PvColors.text,
+          side: BorderSide(color: highlight ? PvColors.accent : PvColors.line),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        onPressed: enabled ? onTap : null,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 20),
+            Text(
+              label,
+              maxLines: 1,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
     );
-    return width == null ? b : SizedBox(width: width, child: b);
-  }
-}
-
-class _SquareButton extends StatelessWidget {
-  const _SquareButton({super.key, required this.icon, required this.label, required this.onTap, this.enabled = true});
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool enabled;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 110,
-        height: 84,
-        child: OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: PvColors.text,
-            side: const BorderSide(color: PvColors.line),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          onPressed: enabled ? onTap : null,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 34),
-              Text(label, style: const TextStyle(fontSize: 13)),
-            ]),
-          ),
-        ),
-      );
-}
-
-class _RightPanel extends StatelessWidget {
-  const _RightPanel({required this.c});
-  final ShowController c;
-
-  @override
-  Widget build(BuildContext context) {
-    final song = c.currentSong;
-    final next = c.nextIndex >= 0 ? c.songAt(c.nextIndex) : null;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Expanded(
-        child: _Panel(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Próxima música', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
-            const SizedBox(height: 4),
-            Text(next?.title ?? 'Fim da setlist',
-                key: const Key('stage-next-song'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-            if (next != null)
-              Text(
-                [
-                  if (c.dayKey(c.nextIndex) != null) 'Tom ${c.dayKey(c.nextIndex)}',
-                  formatTime(next.seconds),
-                  c.entries[c.currentIndex].transition == Transition.follow ? 'entra direto' : 'espera o tocar',
-                ].join(' · '),
-                style: const TextStyle(fontSize: 14, color: PvColors.textDim),
-              ),
-          ]),
-        ),
-      ),
-      const SizedBox(height: 10),
-      _Panel(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
-            const Text('Mudos rápidos', style: TextStyle(fontSize: 13, color: PvColors.textDim)),
-            const Spacer(),
-            if (c.mixLocked) const Icon(Icons.lock, size: 16, color: PvColors.warning),
-          ]),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: SizedBox(
-              height: 52,
-              child: _MuteToggle(
-                key: const Key('quick-mute-band'),
-                label: 'Banda toda',
-                muted: song != null && c.bandMuted(song),
-                enabled: song != null && !c.mixLocked && song.stems.any((s) => s.bus == 1),
-                onTap: () => c.toggleBandMute(song!),
-              ),
-            ),
-          ),
-          for (final (role, label) in [('click', 'Click'), ('guide', 'Guia')])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: SizedBox(
-                height: 52,
-                child: _MuteToggle(
-                  key: Key('quick-mute-$role'),
-                  label: label,
-                  muted: song != null && c.roleMuted(song, role),
-                  enabled: song != null && !c.mixLocked && song.stems.any((s) => s.role == role),
-                  onTap: () => c.toggleRoleMute(song!, role),
-                ),
-              ),
-            ),
-        ]),
-      ),
-    ]);
+    return tip == null ? b : Tooltip(message: tip!, child: b);
   }
 }
 
 class _MuteToggle extends StatelessWidget {
-  const _MuteToggle({super.key, required this.label, required this.muted, required this.enabled, required this.onTap});
+  const _MuteToggle({
+    super.key,
+    required this.label,
+    required this.muted,
+    required this.enabled,
+    required this.onTap,
+  });
   final String label;
   final bool muted;
   final bool enabled;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          backgroundColor: muted ? PvColors.error.withValues(alpha: 0.2) : null,
-          foregroundColor: muted ? PvColors.error : PvColors.text,
-          side: BorderSide(color: muted ? PvColors.error : PvColors.line),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-        onPressed: enabled ? onTap : null,
-        icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
-        label: Text(muted ? '$label mudo' : label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-      );
+    style: OutlinedButton.styleFrom(
+      backgroundColor: muted ? PvColors.error.withValues(alpha: 0.2) : null,
+      foregroundColor: muted ? PvColors.error : PvColors.text,
+      side: BorderSide(color: muted ? PvColors.error : PvColors.line),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+    onPressed: enabled ? onTap : null,
+    icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
+    label: Text(
+      muted ? '$label mudo' : label,
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    ),
+  );
 }
