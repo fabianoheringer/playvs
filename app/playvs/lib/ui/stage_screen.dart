@@ -33,10 +33,9 @@ class StageScreen extends StatelessWidget {
     final key = c.dayKey(idx);
     final transpose = c.transposeOf(idx);
     // A onda só é lida com a música parada (nunca com ela tocando); depois fica em cache.
-    if (song != null)
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => c.ensureWaveform(song),
-      );
+    if (song != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => c.ensureWaveform(song));
+    }
     final q = c.cues;
     return Padding(
       padding: const EdgeInsets.all(8),
