@@ -62,8 +62,12 @@ class SectionTimelineLayout {
       {int barsVisible = 16, double nowFraction = 0.2}) {
     final beat = chart.secondsToBeat(seconds);
     final bpb = chart.beatsPerBar;
-    final nowX = width * nowFraction;
-    final pxPerBeat = (width - nowX) / (barsVisible * bpb);
+    final nowX0 = width * nowFraction;
+    final pxPerBeat = (width - nowX0) / (barsVisible * bpb);
+    // Perto do começo o início do áudio fica colado na borda esquerda (sem vazio antes dele) e o
+    // cursor é que anda até a linha do agora.
+    final audioStartX = nowX0 + (chart.secondsToBeat(0) - beat) * pxPerBeat;
+    final nowX = audioStartX > 0 ? nowX0 - audioStartX : nowX0;
     double xOf(double b) => nowX + (b - beat) * pxPerBeat;
 
     TimedSection? current;
