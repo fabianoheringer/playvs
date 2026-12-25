@@ -3,6 +3,12 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.14.0 – 25/12/2026
+- Palco com cara de player: em cima ficam os controles (anterior, tocar, parar, próxima, loop, segurar, seguir, final e fade) com o nome da música, o tom, o BPM e o tempo; embaixo, a setlist em cartões na horizontal, uma só linha do tempo com compassos, seções, a onda do áudio e os acordes, e o mixer com as faixas da música.
+- Toque no bloco de uma seção na linha do tempo para trocar para ela no fim do compasso (no lugar dos botões com o nome de cada seção). A onda aparece com a música parada (é lida uma vez e guardada).
+- Os mudos rápidos (banda toda, click e guia) ficam ao lado do título de cada grupo do mixer, e a trava da mix é o cadeado da barra de cima. O ganho de entrada continua na aba Mixer.
+- O painel Cifras, Vídeo e Lyrics abre recolhido; abra com um toque nas abas. A letra no painel usa uma linha só.
+
 ## 0.13.0 – 15/12/2026
 - Letras: a Montagem não repete mais a letra de outra seção ao trocar de seção, e o Palco não mostra a última letra quando a seção não tem letra (intro, instrumental etc.).
 - Montagem: o botão "Tirar marca aqui" desfaz um início de seção marcado errado; os compassos voltam para a seção anterior.

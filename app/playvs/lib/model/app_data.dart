@@ -205,7 +205,7 @@ class OutputSettings {
 }
 
 class AppData {
-  AppData({Map<String, Song>? songs, List<Setlist>? setlists, this.currentSetlistId, OutputSettings? output, this.mixLocked = false, this.lastSeenVersion, this.checkForUpdates = true, this.stagePanelOpen = true, this.stageTab = 'cifras'})
+  AppData({Map<String, Song>? songs, List<Setlist>? setlists, this.currentSetlistId, OutputSettings? output, this.mixLocked = false, this.lastSeenVersion, this.checkForUpdates = true, this.stagePanelOpen = false, this.stageTab = 'cifras'})
       : songs = songs ?? {},
         setlists = setlists ?? [],
         output = output ?? OutputSettings();
@@ -228,7 +228,7 @@ class AppData {
       mixLocked: j['mixLocked'] == true,
       lastSeenVersion: j['lastSeenVersion'] as String?,
       checkForUpdates: j['checkForUpdates'] != false,
-      stagePanelOpen: j['stagePanelOpen'] != false,
+      stagePanelOpen: j['stagePanelOpen'] == true,
       stageTab: stageTabs.contains(j['stageTab']) ? j['stageTab'] as String : 'cifras',
     );
   }

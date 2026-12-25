@@ -29,6 +29,7 @@ void main() {
         final r = makeRig();
         await tester.runAsync(() => r.c.openDevice());
         expect(r.c.loadChartText(r.c.currentSong!, _cifra), isNull);
+        r.c.setStagePanelOpen(true);
         await pumpApp(tester, r, size: size);
         expect(tester.takeException(), isNull, reason: 'overflow em $size');
 
@@ -59,6 +60,7 @@ void main() {
       addTearDown(r.dispose);
       await tester.runAsync(() => r.c.openDevice());
       expect(r.c.loadChartText(r.c.currentSong!, _cifra), isNull);
+      r.c.setStagePanelOpen(true);
       await pumpApp(tester, r);
 
       await tester.tap(find.byKey(const Key('stage-tab-lyrics')));
@@ -89,9 +91,9 @@ void main() {
       final back = AppData.fromJson(r.c.data.toJson());
       expect(back.stageTab, 'video');
       expect(back.stagePanelOpen, isFalse);
-      // app.json antigo abre com o painel expandido na aba Cifras.
+      // app.json antigo abre com o painel recolhido (spec 0011: o mixer ganha o espaço) na aba Cifras.
       final old = AppData.fromJson({'format': 1});
-      expect(old.stagePanelOpen, isTrue);
+      expect(old.stagePanelOpen, isFalse);
       expect(old.stageTab, 'cifras');
     });
   });
