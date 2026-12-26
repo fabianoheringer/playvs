@@ -1,0 +1,24 @@
+name: Web publicar
+on: workflow_dispatch
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/api/package-lock.json }
+      - run: npm ci
+        working-directory: web/api
+      - name: Aplicar migrações no D1 (banco já criado, id no wrangler.toml)
+        run: npx wrangler d1 migrations apply playtracks --remote
+        working-directory: web/api
+      - run: npx wrangler deploy
+        working-directory: web/api
+      - name: Criar o projeto Pages se ainda não existir
+        run: npx wrangler pages project create playtracks --production-branch=main || echo "projeto já existe"
+        working-directory: web/api
+      - run: npx wrangler pages deploy ../site --project-name=playtracks
+        working-directory: web/api

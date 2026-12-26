@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PlayTracks</title></head>
+<body style="font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0">
+<main><h1>PlayTracks</h1><p>Gerenciador de músicas, em construção (etapa E0).</p><p id="s"></p></main>
+<script>fetch('/api/health').then(r=>r.json()).then(j=>{document.getElementById('s').textContent='API: '+(j.ok?'ok':'erro')}).catch(()=>{document.getElementById('s').textContent='API: fora do ar'})</script>
+</body></html>
