@@ -1,6 +1,6 @@
 # 0012 – Gerenciador web de músicas, com contas de usuário
 
-Status: Rascunho (levantamento de requisitos; nada implementado)
+Status: Aprovada em 26/12/2026 pelo Fabiano ("spec aprovada! pode continuar")
 Fase: exceção do ADR-004 (antes do Portão 1), nova frente ao lado do app
 Pedido: Fabiano, 26/12/2026: site para criar músicas, enviar stems, criar seções, cifrar etc., já com
 cadastro de usuários para servir mais gente
