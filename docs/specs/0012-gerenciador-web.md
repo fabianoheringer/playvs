@@ -82,17 +82,23 @@ marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); 
 ## Arquitetura sugerida (a confirmar em ADR)
 
 - **Site:** Flutter Web, para reaproveitar o código Dart da Montagem (cifra, letras, seções). Alternativa: TypeScript/React, com a lógica reescrita.
-- **API:** serviço próprio + Postgres; fila de trabalhos para conversão (ffmpeg) e análises.
+- **API (v1):** Cloudflare Workers + banco D1 (SQLite), plano grátis. Fila de trabalhos só se a conversão for para o servidor (ver abaixo).
 - **Arquivos (v1):** o **Dropbox do Fabiano** (já pago, 12 TB livres), pelo `DropboxStorage` que já existe, atrás da `LibraryStorage`. O servidor guarda o token de refresh da conta dele (nunca vai ao navegador) e grava em `Apps/PlayTracks/<usuário>/<música>/`. Banco e contas ficam no serviço, não no Dropbox. Envio e download grandes: o navegador sobe direto ao Dropbox por sessão de upload aberta pelo servidor e baixa por link temporário (`get_temporary_link`, vale 4 h); o áudio não passa pelo servidor.
 - **Migração depois:** `S3Storage` (ex.: Cloudflare R2) como outra implementação da `LibraryStorage`; copiar música por música, conferindo hash, sem mudar o app.
 - **Contas:** autenticação gerenciada (ex.: Supabase Auth, Firebase Auth, Clerk); recomendo gerenciada para não guardar senhas.
-- **Hospedagem:** um provedor simples, 1 instância no começo.
+- **Hospedagem (v1, Cloudflare grátis, conta do Fabiano):** Pages para o site (Flutter Web é estático), Workers para a API e o login, D1 para usuários, músicas, cotas e convites; segredos do Dropbox em Workers Secrets. Estimativa de limites grátis (confirmar na documentação atual): ~100 mil requisições/dia nos Workers, 10 ms de CPU por requisição, D1 com 5 GB e ~100 mil gravações/dia. Sobra para dezenas de usuários.
+- **O que não cabe no grátis:**
+  - **Conversão com ffmpeg (R9):** Workers não rodam ffmpeg. Na v1 a conversão para 48 kHz fica no app Windows (que já converte) e o site aceita o que o app enviou, ou o site aceita WAV/MP3 e o app converte ao baixar. Se for para o servidor: VPS de ~US$ 5/mês, ou Cloudflare Containers (plano pago).
+  - **Senha com Argon2id (R1):** pesado demais para 10 ms de CPU; usar PBKDF2 (WebCrypto) ou, melhor, só login com Google/e-mail mágico por provedor de autenticação.
+  - **E-mail (confirmação, convite):** a Cloudflare não envia e-mail grátis para usuários; usar Resend/Brevo (grátis até alguns milhares por mês).
+  - **Análises (Whisper, acordes):** seguem no Windows (pergunta 2).
+  - **Envio de arquivos grandes:** o áudio não passa pelo Worker (vai direto ao Dropbox), então o limite de corpo não pesa.
 
 ## Licenciamento e custos (estimativas, a validar)
 
 - Armazenamento v1: **sem custo extra** (Dropbox do Fabiano, 12 TB). Cota por usuário é contada e imposta pelo site (o Dropbox só vê uma conta).
 - Referência para quando migrar: música de 6 stems ≈ 100–200 MB. 100 usuários × 50 músicas × 150 MB ≈ 750 GB ≈ US$ 11/mês no R2 (US$ 0,015/GB). Sem custo de saída.
-- Hospedagem + banco + e-mail: ≈ US$ 25–60/mês no início. CPU de conversão sobe com os uploads.
+- Hospedagem v1: **US$ 0** (Cloudflare grátis + Dropbox dele + e-mail grátis). Se precisar de servidor para conversão: ≈ US$ 5/mês. Fora do beta, estimar US$ 25–60/mês.
 - Cobrança: grátis com cota pequena e plano pago por mais espaço; a licença do app (0010 §3) fica atrelada à conta. Pagamento só depois da v1.
 - Marca: "PLAYVS" é de terceiro; usar PlayTracks (checar marca e domínio antes de abrir ao público).
 
@@ -113,9 +119,9 @@ Tudo fica numa só conta (a do Fabiano); os usuários nunca falam com o Dropbox,
 
 1. **Quem usa na v1:** só convidados ou aberto ao público? *Recomendo convite*, para limitar custo e risco de direitos autorais.
 2. **Análises pesadas (Whisper, acordes) no servidor?** *Recomendo não na v1*: continuam no Windows e o site importa o resultado. Servidor forte é caro.
-3. **Stack do site:** Flutter Web ou React? *Recomendo Flutter Web* (reuso da Montagem).
-4. **Autenticação gerenciada ou própria?** *Recomendo gerenciada.*
-5. **Armazenamento:** *Decidido na v1 (26/12/2026, pedido do Fabiano): Dropbox dele.* Perguntas: usar uma conta Dropbox separada só para o site? *Recomendo sim.* Migrar para S3/R2 pelos gatilhos acima.
+3. **Stack do site:** Flutter Web ou React? *Recomendo Flutter Web* (reuso da Montagem), em Cloudflare Pages. Os Workers são em TypeScript.
+4. **Autenticação:** *Recomendo login com Google + link por e-mail* (sem guardar senha), ou o provedor gerenciado. Senha própria só se precisar.
+5. **Armazenamento:** *Decidido na v1 (26/12/2026, pedido do Fabiano): Dropbox dele.* Fabiano (26/12/2026): usar a mesma conta dele por ora, poucos usuários para validar; separar antes de abrir ao público. Migrar para S3/R2 pelos gatilhos acima.
 6. **Formato guardado:** original, convertido ou os dois? *Recomendo o convertido (48 kHz) + original por 30 dias*, para economizar espaço.
 7. **Cota e preço.** *Recomendo 5 GB grátis no beta*; decidir preço depois de medir o custo real.
 8. **Compartilhar entre usuários** pode contar como distribuição de música de terceiros: precisa de orientação jurídica antes de abrir ao público. *Recomendo grupos fechados (banda) na v1.*
