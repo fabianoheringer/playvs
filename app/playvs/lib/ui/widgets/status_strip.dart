@@ -7,11 +7,17 @@ import '../../engine/engine.dart';
 import '../theme.dart';
 
 class StatusStrip extends StatelessWidget {
-  const StatusStrip({super.key, required this.c});
+  const StatusStrip({super.key, required this.c, this.onlyProblems = false});
   final ShowController c;
+
+  /// No Palco a faixa some; só volta se houver falha, interface perdida ou aviso (o resto fica na aba Saídas).
+  final bool onlyProblems;
 
   @override
   Widget build(BuildContext context) {
+    if (onlyProblems && c.failures == 0 && !c.deviceLost && c.alert == null) {
+      return const SizedBox.shrink();
+    }
     final s = c.status;
     final o = c.data.output;
     final List<Widget> items = [];

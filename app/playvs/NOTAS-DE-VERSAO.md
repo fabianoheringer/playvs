@@ -5,7 +5,8 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 
 ## 0.14.1 – 26/12/2026
 - Palco: uma só linha do tempo. Saiu a faixa em miniatura de cima; agora a música inteira cabe na largura, com compassos, seções, onda e acordes juntos, e só o cursor anda. Os números dos compassos e os acordes se ajustam ao espaço. Toque num bloco para trocar de seção no fim do compasso.
-- O botão "Banda toda" do mixer não quebra mais em duas linhas.
+- Palco: a setlist fica logo abaixo das abas e os controles de tocar em seguida. A barra de estado do áudio (alto-falantes, falhas, CPU, memória) não aparece mais no Palco: ela segue nas outras abas, e no Palco só volta se houver falha, interface perdida ou aviso.
+- Mixer do Palco: saíram os títulos dos grupos e os botões de mutar Click e Guia. Ficou só um botão discreto de mutar a banda toda, na barra de controles, ao lado do cadeado.
 
 ## 0.14.0 – 25/12/2026
 - Palco com cara de player: em cima ficam os controles (anterior, tocar, parar, próxima, loop, segurar, seguir, final e fade) com o nome da música, o tom, o BPM e o tempo; embaixo, a setlist em cartões na horizontal, uma só linha do tempo com compassos, seções, a onda do áudio e os acordes, e o mixer com as faixas da música.

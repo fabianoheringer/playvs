@@ -35,14 +35,22 @@ void main() {
         r.c.ensureWaveform(r.c.songAt(0)!);
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
+      r.c.alert = null; // o motor falso é "demonstração" e põe um aviso; sem aviso a faixa some no Palco
       await pump(tester, r, size);
       await tester.pump();
       expect(tester.takeException(), isNull, reason: 'overflow em $size');
 
       // Controles em cima, setlist em cartões, linha do tempo e mixer: nessa ordem, de cima para baixo.
       double top(String k) => tester.getTopLeft(find.byKey(Key(k))).dy;
-      expect(top('btn-play'), lessThan(top('stage-song-0')));
-      expect(top('stage-song-0'), lessThan(top('stage-sections')));
+      // Setlist logo abaixo da barra de abas, depois os controles, a linha do tempo e o mixer.
+      expect(top('stage-song-0'), lessThan(top('btn-play')));
+      expect(top('btn-play'), lessThan(top('stage-sections')));
+      // Sem a barra de estado do áudio no Palco (ela fica nas outras abas).
+      expect(find.byKey(const Key('status-failures')), findsNothing);
+      // Só o mudo da banda toda, sem os de Click e Guia nem os títulos dos grupos.
+      expect(find.byKey(const Key('quick-mute-band')), findsOneWidget);
+      expect(find.byKey(const Key('quick-mute-click')), findsNothing);
+      expect(find.text('Click e guia'), findsNothing);
       expect(top('stage-sections'), lessThan(top('fader-baixo')));
       // Cartões lado a lado.
       expect(tester.getTopLeft(find.byKey(const Key('stage-song-1'))).dx,

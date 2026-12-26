@@ -120,7 +120,7 @@ class HomeShellState extends State<HomeShell> {
         listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
         builder: (context, _) => Column(children: [
           _TopBar(tab: tab, onTab: goTo, c: c, u: widget.updates),
-          StatusStrip(c: c),
+          StatusStrip(c: c, onlyProblems: tab == 0),
           Expanded(
             child: switch (tab) {
               0 => StageScreen(c: c),
