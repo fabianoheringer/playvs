@@ -22,6 +22,10 @@ describe('GET /api/health', () => {
   it('recusa método que não é GET', async () => {
     expect((await handle(req('/api/health', 'POST'), {})).status).toBe(405);
   });
+  it('libera o site do Pages por CORS', async () => {
+    const r = await handle(req('/api/health'), {});
+    expect(r.headers.get('access-control-allow-origin')).toBe('https://playtracks.pages.dev');
+  });
   it('rota desconhecida dá 404', async () => {
     expect((await handle(req('/api/nada'), {})).status).toBe(404);
   });

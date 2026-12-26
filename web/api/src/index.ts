@@ -2,10 +2,18 @@ export interface Env {
   DB?: D1Database;
 }
 
+// O site (Pages) e a API (Workers) ficam em domínios diferentes: libera só o site.
+const SITE_ORIGIN = 'https://playtracks.pages.dev';
+
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': SITE_ORIGIN,
+      vary: 'Origin',
+    },
   });
 
 export async function handle(request: Request, env: Env): Promise<Response> {
