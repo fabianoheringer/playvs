@@ -83,16 +83,31 @@ marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); 
 
 - **Site:** Flutter Web, para reaproveitar o código Dart da Montagem (cifra, letras, seções). Alternativa: TypeScript/React, com a lógica reescrita.
 - **API:** serviço próprio + Postgres; fila de trabalhos para conversão (ffmpeg) e análises.
-- **Arquivos:** armazenamento de objetos compatível com S3 (ex.: Cloudflare R2, sem custo de saída), envio direto do navegador por URLs assinadas.
+- **Arquivos (v1):** o **Dropbox do Fabiano** (já pago, 12 TB livres), pelo `DropboxStorage` que já existe, atrás da `LibraryStorage`. O servidor guarda o token de refresh da conta dele (nunca vai ao navegador) e grava em `Apps/PlayTracks/<usuário>/<música>/`. Banco e contas ficam no serviço, não no Dropbox. Envio e download grandes: o navegador sobe direto ao Dropbox por sessão de upload aberta pelo servidor e baixa por link temporário (`get_temporary_link`, vale 4 h); o áudio não passa pelo servidor.
+- **Migração depois:** `S3Storage` (ex.: Cloudflare R2) como outra implementação da `LibraryStorage`; copiar música por música, conferindo hash, sem mudar o app.
 - **Contas:** autenticação gerenciada (ex.: Supabase Auth, Firebase Auth, Clerk); recomendo gerenciada para não guardar senhas.
 - **Hospedagem:** um provedor simples, 1 instância no começo.
 
 ## Licenciamento e custos (estimativas, a validar)
 
-- Armazenamento: música de 6 stems ≈ 100–200 MB. 100 usuários × 50 músicas × 150 MB ≈ 750 GB ≈ US$ 11/mês no R2 (US$ 0,015/GB). Sem custo de saída.
+- Armazenamento v1: **sem custo extra** (Dropbox do Fabiano, 12 TB). Cota por usuário é contada e imposta pelo site (o Dropbox só vê uma conta).
+- Referência para quando migrar: música de 6 stems ≈ 100–200 MB. 100 usuários × 50 músicas × 150 MB ≈ 750 GB ≈ US$ 11/mês no R2 (US$ 0,015/GB). Sem custo de saída.
 - Hospedagem + banco + e-mail: ≈ US$ 25–60/mês no início. CPU de conversão sobe com os uploads.
 - Cobrança: grátis com cota pequena e plano pago por mais espaço; a licença do app (0010 §3) fica atrelada à conta. Pagamento só depois da v1.
 - Marca: "PLAYVS" é de terceiro; usar PlayTracks (checar marca e domínio antes de abrir ao público).
+
+## Dropbox como armazenamento: limites e riscos
+
+Tudo fica numa só conta (a do Fabiano); os usuários nunca falam com o Dropbox, só com o site.
+
+- **Taxa da API:** o Dropbox limita por app/usuário sem publicar números; responde 429 com `Retry-After`. O servidor enfileira, espera e repete (já é o R18 da 0010). Listar a biblioteca vem do banco, não de `list_folder`.
+- **Tamanho:** uma chamada de upload aceita até 150 MiB; acima disso, sessão de upload em blocos (já existe no app). Hash de conteúdo conferido no fim.
+- **Banda e velocidade:** o Dropbox não é uma CDN; muitos downloads simultâneos de arquivos grandes podem ser limitados. Aceitável para dezenas de usuários que baixam antes do show.
+- **Termos (a confirmar com o Dropbox antes de abrir ao público):** guardar arquivos de terceiros num app que serve vários usuários pode exigir o app em produção (aprovação do Dropbox) e pode ferir os termos do plano Business (uso como hospedagem de conteúdo). Não pesquisei a redação atual: ler a Dropbox Platform Developer Terms e os termos do plano, ou perguntar ao suporte.
+- **Risco de conta única:** uma denúncia de direitos autorais ou suspensão do Dropbox afeta **todos** os usuários **e** o acervo pessoal do Fabiano. Mitigação: conta Dropbox separada só para o PlayTracks e backup periódico.
+- **Segredos:** o token de refresh vale a conta inteira; fica só no servidor (cofre de segredos), com escopo mínimo e app folder.
+- **Privacidade:** o administrador do Dropbox (o Fabiano) enxerga os arquivos de todos; dizer isso na política de privacidade.
+- **Quando migrar para R2/S3:** abrir ao público (mais de ~50 usuários ativos ou qualquer cobrança), o Dropbox recusar o uso multiusuário, 429 frequentes, ou uso passar de ~2 TB.
 
 ## Perguntas em aberto (com recomendação)
 
@@ -100,7 +115,7 @@ marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); 
 2. **Análises pesadas (Whisper, acordes) no servidor?** *Recomendo não na v1*: continuam no Windows e o site importa o resultado. Servidor forte é caro.
 3. **Stack do site:** Flutter Web ou React? *Recomendo Flutter Web* (reuso da Montagem).
 4. **Autenticação gerenciada ou própria?** *Recomendo gerenciada.*
-5. **Dropbox:** mantém ou migra? *Recomendo manter como opção* via `LibraryStorage`, com a nuvem própria como padrão para novos usuários.
+5. **Armazenamento:** *Decidido na v1 (26/12/2026, pedido do Fabiano): Dropbox dele.* Perguntas: usar uma conta Dropbox separada só para o site? *Recomendo sim.* Migrar para S3/R2 pelos gatilhos acima.
 6. **Formato guardado:** original, convertido ou os dois? *Recomendo o convertido (48 kHz) + original por 30 dias*, para economizar espaço.
 7. **Cota e preço.** *Recomendo 5 GB grátis no beta*; decidir preço depois de medir o custo real.
 8. **Compartilhar entre usuários** pode contar como distribuição de música de terceiros: precisa de orientação jurídica antes de abrir ao público. *Recomendo grupos fechados (banda) na v1.*
