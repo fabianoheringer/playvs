@@ -1,0 +1,115 @@
+# 0012 – Gerenciador web de músicas, com contas de usuário
+
+Status: Rascunho (levantamento de requisitos; nada implementado)
+Fase: exceção do ADR-004 (antes do Portão 1), nova frente ao lado do app
+Pedido: Fabiano, 26/12/2026: site para criar músicas, enviar stems, criar seções, cifrar etc., já com
+cadastro de usuários para servir mais gente
+Relacionadas: 0003/0004 (Montagem), 0007 (cifra colada), 0008 (acordes pelo áudio), 0009 (letras),
+0010 (biblioteca no Dropbox, `playvs-song.json`, `LibraryStorage`), ADR-007
+
+## Objetivo
+
+Um site onde cada usuário monta suas músicas (stems, seções, cifra, letra, dados) e as leva
+para o PlayTracks do Windows e do iPad. O **player continua offline**: o site só prepara e guarda;
+no show nada depende de internet (regra do CLAUDE.md).
+
+## Personas
+
+- **Músico/líder (Fabiano):** monta repertório de banda, usa no palco. Usuário principal.
+- **Músico convidado/da banda:** só consulta e baixa o que foi compartilhado; não edita.
+- **Editor/produtor de tracks:** prepara músicas para outros (futuro; papel de editor).
+- **Admin:** gerencia contas, cotas e denúncias.
+
+## Fora do escopo (v1)
+
+Tocar no navegador no show; mixagem/edição de áudio; separar stems por IA; venda de músicas ou
+marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); setlist na nuvem.
+
+## Requisitos
+
+### Contas
+| # | Requisito | |
+|---|---|---|
+| R1 | Cadastro e login por e-mail e senha (hash Argon2id), confirmação de e-mail, recuperar senha. Login com Google como opção | Obrigatório |
+| R2 | Papéis: `dono` (da música), `editor` e `leitor` por música; `admin` global. Convite por e-mail | Obrigatório |
+| R3 | Cada usuário tem cota de armazenamento (padrão a definir) e vê o uso | Obrigatório |
+| R4 | Excluir a conta apaga tudo do usuário (LGPD), com exportação prévia dos dados | Obrigatório |
+| R5 | Cadastro por convite/lista de espera no início, para controlar custo e abuso | Desejável |
+
+### Gerenciador de músicas
+| # | Requisito | |
+|---|---|---|
+| R6 | Biblioteca: lista, busca e filtros por artista, gênero, tom, BPM, tags; criar, duplicar, excluir (lixeira de 30 dias) | Obrigatório |
+| R7 | Dados da música = `playvs-song.json` (0010): título, artista, gênero, tom, BPM, compasso, idioma, tags, observações; campos desconhecidos preservados | Obrigatório |
+| R8 | Upload de stems por arrastar e soltar (WAV/MP3/FLAC/M4A), em blocos e retomável, com barra de progresso; nome, cor e tipo do stem (click, guia, banda…) editáveis | Obrigatório |
+| R9 | Conversão no servidor para o formato que o motor toca (48 kHz, igual ao app), com aviso de stems de tamanhos/durações diferentes | Obrigatório |
+| R10 | Prévia de áudio no navegador (mix, solo/mudo por stem) só para conferir, nunca como player de palco | Obrigatório |
+| R11 | Seções: marcar na forma de onda, nomear, repetir (`xN`), mesma lógica da Montagem (0004 R21–R32); BPM e início do 1º compasso | Obrigatório |
+| R12 | Cifra: colar texto (0007), editar acorde por compasso; letra por seção (0009) | Obrigatório |
+| R13 | Mesmo formato da música do app (`poc-manifest.json` + cifra + `playvs-song.json`): o que se edita no site abre no Windows/iPad sem conversão, e vice-versa | Obrigatório |
+| R14 | Sugestões automáticas (BPM/tom, seções pela guia, acordes pelo áudio): rodam em fila no servidor ou no Windows; v1 pode só importar o resultado do Windows | Desejável |
+| R15 | Histórico de versões da música (desfazer) | Desejável |
+
+### Compartilhar e sincronizar
+| # | Requisito | |
+|---|---|---|
+| R16 | Compartilhar uma música com usuários nomeados (leitor/editor) ou com uma banda (grupo). Sem link público na v1 | Obrigatório |
+| R17 | `CloudStorage` implementa `LibraryStorage` (0010): o app Windows/iPad entra com a conta, lista, baixa (hash conferido) e, no Windows, envia. O Dropbox segue como segunda opção | Obrigatório |
+| R18 | Baixar para tocar continua sendo ação do usuário, fora do show (0010 R15–R17); a nuvem nunca é a fonte durante a música | Obrigatório |
+| R19 | Conflito: edição simultânea avisa e fica com a última versão por `id` + data, mantendo a anterior (R15); sem mesclagem automática na v1 | Obrigatório |
+| R20 | Setlist continua local por aparelho (0010 R13) | Fora de v1 |
+
+### Direitos autorais e segurança
+| # | Requisito | |
+|---|---|---|
+| R21 | Tudo é **privado por padrão**; só compartilha com quem o dono convida. Sem catálogo ou link aberto | Obrigatório |
+| R22 | Termos de uso: o usuário declara ter direito sobre o que envia (stems próprios, de banda, ou com licença); proibido subir áudio de terceiros sem direito. Canal de denúncia/remoção (notice-and-takedown) e e-mail de contato | Obrigatório |
+| R23 | Admin remove conteúdo denunciado e suspende conta; log de auditoria | Obrigatório |
+| R24 | HTTPS sempre; arquivos em armazenamento privado com URLs assinadas e curtas; limite de tipo, tamanho e taxa de envio; validação do arquivo | Obrigatório |
+| R25 | Política de privacidade (LGPD); logs sem conteúdo de áudio; backup do banco e dos arquivos | Obrigatório |
+| R26 | Cifras/letras coladas ficam privadas; sem republicar texto de sites (ADR-007) | Obrigatório |
+
+## Critérios de aceite (resumo, viram testes antes do código)
+
+- Cadastro → confirmar e-mail → login → criar música → enviar 6 stems → marcar 5 seções → colar cifra → abrir no app Windows em outra máquina, tocando igual (comparação do `poc-manifest.json`).
+- Usuário B não vê nem baixa música do usuário A sem convite (teste de autorização por rota e por URL de arquivo).
+- Envio de 300 MB interrompido e retomado termina com o hash certo.
+- Leitor não consegue editar; editor não consegue excluir a música.
+- Excluir a conta remove banco e arquivos (verificado no armazenamento).
+- Arquivo que não é áudio, ou acima da cota, é recusado com mensagem clara.
+- O app toca uma música já baixada com o site fora do ar.
+
+## Arquitetura sugerida (a confirmar em ADR)
+
+- **Site:** Flutter Web, para reaproveitar o código Dart da Montagem (cifra, letras, seções). Alternativa: TypeScript/React, com a lógica reescrita.
+- **API:** serviço próprio + Postgres; fila de trabalhos para conversão (ffmpeg) e análises.
+- **Arquivos:** armazenamento de objetos compatível com S3 (ex.: Cloudflare R2, sem custo de saída), envio direto do navegador por URLs assinadas.
+- **Contas:** autenticação gerenciada (ex.: Supabase Auth, Firebase Auth, Clerk); recomendo gerenciada para não guardar senhas.
+- **Hospedagem:** um provedor simples, 1 instância no começo.
+
+## Licenciamento e custos (estimativas, a validar)
+
+- Armazenamento: música de 6 stems ≈ 100–200 MB. 100 usuários × 50 músicas × 150 MB ≈ 750 GB ≈ US$ 11/mês no R2 (US$ 0,015/GB). Sem custo de saída.
+- Hospedagem + banco + e-mail: ≈ US$ 25–60/mês no início. CPU de conversão sobe com os uploads.
+- Cobrança: grátis com cota pequena e plano pago por mais espaço; a licença do app (0010 §3) fica atrelada à conta. Pagamento só depois da v1.
+- Marca: "PLAYVS" é de terceiro; usar PlayTracks (checar marca e domínio antes de abrir ao público).
+
+## Perguntas em aberto (com recomendação)
+
+1. **Quem usa na v1:** só convidados ou aberto ao público? *Recomendo convite*, para limitar custo e risco de direitos autorais.
+2. **Análises pesadas (Whisper, acordes) no servidor?** *Recomendo não na v1*: continuam no Windows e o site importa o resultado. Servidor forte é caro.
+3. **Stack do site:** Flutter Web ou React? *Recomendo Flutter Web* (reuso da Montagem).
+4. **Autenticação gerenciada ou própria?** *Recomendo gerenciada.*
+5. **Dropbox:** mantém ou migra? *Recomendo manter como opção* via `LibraryStorage`, com a nuvem própria como padrão para novos usuários.
+6. **Formato guardado:** original, convertido ou os dois? *Recomendo o convertido (48 kHz) + original por 30 dias*, para economizar espaço.
+7. **Cota e preço.** *Recomendo 5 GB grátis no beta*; decidir preço depois de medir o custo real.
+8. **Compartilhar entre usuários** pode contar como distribuição de música de terceiros: precisa de orientação jurídica antes de abrir ao público. *Recomendo grupos fechados (banda) na v1.*
+9. **Nome/domínio** do site.
+
+## Etapas sugeridas
+
+1. Spec aprovada + ADR de stack, autenticação e armazenamento.
+2. Contas + biblioteca + upload + conversão (R1–R9, R21–R25).
+3. Seções, cifra e letra no site (R10–R13).
+4. `CloudStorage` no app e sincronização (R17–R19).
+5. Compartilhamento, papéis, cotas e painel admin.
