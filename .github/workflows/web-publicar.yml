@@ -14,5 +14,8 @@ jobs:
         working-directory: web/api
       - run: npx wrangler deploy
         working-directory: web/api
+      - name: Criar o projeto Pages se ainda não existir
+        run: npx wrangler pages project create playtracks --production-branch=main || echo "projeto já existe"
+        working-directory: web/api
       - run: npx wrangler pages deploy ../site --project-name=playtracks
         working-directory: web/api
