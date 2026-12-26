@@ -7,7 +7,7 @@ Spec: 0012 (Aprovada). Nada começa sem o ADR-009 aceito.
 |---|---|---|---|
 | E0 | Esqueleto: repositório `web/` (Flutter Web + Workers + D1), CI, deploy de preview no Cloudflare | – | Página "olá" publicada; CI roda os testes dos Workers |
 | E1 | Contas criadas pelo admin (e-mail + senha, sem recuperação), primeiro admin por código de instalação, sessão por token, painel de contas (criar, desativar, nova senha), limite de tentativas. Site em HTML simples; Flutter Web entra na E2 | R1, R2, R5 | Só o admin cria contas; senha errada e e-mail inexistente dão a mesma resposta; 5 falhas bloqueiam 15 min; desativar encerra sessões; teste de autorização |
-| E2 | Biblioteca: criar/listar/buscar/excluir música (lixeira 30 dias), `playvs-song.json`, índice no D1 | R6, R7 | Ida e volta do JSON preserva campo desconhecido |
+| E2 (feita) | Biblioteca: criar/listar/buscar/excluir música (lixeira 30 dias), `playvs-song.json`, índice no D1 | R6, R7 | Ida e volta do JSON preserva campo desconhecido |
 | E3 | Armazenamento: `DropboxStorage` no Worker, upload em blocos retomável direto ao Dropbox, hash conferido, cota por usuário | R3, R8, R24 | Envio de 300 MB interrompido termina com hash certo; acima da cota é recusado |
 | E4 | Prévia no navegador (mix, solo/mudo) e metadados dos stems | R10 | Toca a mesma mix do app para a mesma música |
 | E5 | Seções, BPM/início, cifra colada e letra por seção (reuso do Dart da Montagem) | R11, R12, R13 | Música editada no site abre no Windows idêntica |

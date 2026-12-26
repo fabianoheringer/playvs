@@ -1,0 +1,196 @@
+import { corpo, erro, json } from './http';
+import type { Usuario } from './index';
+
+// Mesmos nomes de campo do `playvs-song.json` do app (app/playvs/lib/model/song_info.dart).
+export const FORMATO = 1;
+const LIXEIRA_MS = 30 * 24 * 3600 * 1000;
+const CONHECIDOS = new Set([
+  'format', 'id', 'title', 'artist', 'genre', 'originalKey', 'bpm', 'timeSignature',
+  'durationSeconds', 'language', 'tags', 'notes', 'updatedAt',
+]);
+
+interface Linha {
+  id: string; dono_id: string; title: string; artist: string; genre: string; original_key: string;
+  bpm: number | null; time_signature: string; duration_seconds: number | null; language: string;
+  tags: string; notes: string; extra: string; criado_em: number; alterado_em: number; excluido_em: number | null;
+}
+
+const COLUNAS = 'id, dono_id, title, artist, genre, original_key, bpm, time_signature, duration_seconds, language, tags, notes, extra, criado_em, alterado_em, excluido_em';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const dto = (l: Linha) => ({
+  id: l.id,
+  title: l.title,
+  artist: l.artist,
+  genre: l.genre,
+  originalKey: l.original_key,
+  bpm: l.bpm,
+  timeSignature: l.time_signature,
+  durationSeconds: l.duration_seconds,
+  language: l.language,
+  tags: JSON.parse(l.tags) as string[],
+  notes: l.notes,
+  updatedAt: new Date(l.alterado_em).toISOString(),
+  createdAt: new Date(l.criado_em).toISOString(),
+  deletedAt: l.excluido_em ? new Date(l.excluido_em).toISOString() : null,
+});
+
+/** O que vai no playvs-song.json: os campos do app, os desconhecidos preservados e o dono. */
+const arquivo = (l: Linha) => {
+  const { createdAt: _c, deletedAt: _d, ...base } = dto(l);
+  return { ...(JSON.parse(l.extra) as object), format: FORMATO, ...base, ownerId: l.dono_id };
+};
+
+type Campos = {
+  title?: string; artist?: string; genre?: string; originalKey?: string; bpm?: number | null;
+  timeSignature?: string; durationSeconds?: number | null; language?: string; tags?: string[];
+  notes?: string; extra?: Record<string, unknown>;
+};
+
+/** Valida só os campos presentes; devolve o código do erro ou os campos limpos. */
+function valida(b: Record<string, unknown>, criando: boolean): Campos | string {
+  const c: Campos = {};
+  const str = (k: string, max: number): string | null | undefined => {
+    if (!(k in b)) return undefined;
+    const v = b[k];
+    return typeof v === 'string' && v.trim().length <= max ? v.trim() : null;
+  };
+  for (const [k, max] of [['title', 200], ['artist', 200], ['genre', 100], ['originalKey', 20], ['timeSignature', 20], ['language', 40], ['notes', 5000]] as const) {
+    const v = str(k, max);
+    if (v === null) return 'dados_invalidos';
+    if (v !== undefined) (c as Record<string, unknown>)[k] = v;
+  }
+  if (criando && !c.title) return 'dados_invalidos';
+  if ('title' in c && !c.title) return 'dados_invalidos';
+  for (const [k, min, max] of [['bpm', 20, 400], ['durationSeconds', 0, 86400]] as const) {
+    if (!(k in b)) continue;
+    const v = b[k];
+    if (v === null) (c as Record<string, unknown>)[k] = null;
+    else if (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max) (c as Record<string, unknown>)[k] = v;
+    else return 'dados_invalidos';
+  }
+  if ('tags' in b) {
+    const t = b.tags;
+    if (!Array.isArray(t) || t.length > 20 || t.some((x) => typeof x !== 'string' || !x.trim() || x.length > 40)) return 'dados_invalidos';
+    c.tags = [...new Set((t as string[]).map((x) => x.trim()))];
+  }
+  if ('extra' in b) {
+    const e = b.extra;
+    if (!e || typeof e !== 'object' || Array.isArray(e) || JSON.stringify(e).length > 20000) return 'dados_invalidos';
+    c.extra = Object.fromEntries(Object.entries(e).filter(([k]) => !CONHECIDOS.has(k) && k !== 'ownerId'));
+  }
+  return c;
+}
+
+const buscaUma = (db: D1Database, id: string, dono: string) =>
+  db.prepare(`SELECT ${COLUNAS} FROM musicas WHERE id = ? AND dono_id = ?`).bind(id, dono).first<Linha>();
+
+async function insere(db: D1Database, id: string, dono: string, c: Campos, agora: number): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO musicas (id, dono_id, title, artist, genre, original_key, bpm, time_signature, duration_seconds,
+        language, tags, notes, extra, criado_em, alterado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      id, dono, c.title ?? '', c.artist ?? '', c.genre ?? '', c.originalKey ?? '', c.bpm ?? null, c.timeSignature ?? '',
+      c.durationSeconds ?? null, c.language ?? '', JSON.stringify(c.tags ?? []), c.notes ?? '', JSON.stringify(c.extra ?? {}), agora, agora,
+    )
+    .run();
+}
+
+/** Músicas são privadas do dono (compartilhar é a E7); a de outro usuário aparece como inexistente. */
+export async function handleSongs(request: Request, db: D1Database, pathname: string, eu: Usuario): Promise<Response> {
+  const url = new URL(request.url);
+  const agora = Date.now();
+  const m = pathname.match(/^\/api\/songs(?:\/([^/]+)(?:\/(restore|duplicate|song-json))?)?$/);
+  if (!m) return erro(404, 'not_found');
+  const [, id, acao] = m;
+
+  if (!id) {
+    if (request.method === 'GET') {
+      await db.prepare('DELETE FROM musicas WHERE dono_id = ? AND excluido_em IS NOT NULL AND excluido_em < ?').bind(eu.id, agora - LIXEIRA_MS).run();
+      const lixeira = url.searchParams.get('trash') === '1';
+      const onde = ['dono_id = ?', lixeira ? 'excluido_em IS NOT NULL' : 'excluido_em IS NULL'];
+      const args: unknown[] = [eu.id];
+      const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+      if (q) {
+        const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+        onde.push("(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR notes LIKE ? ESCAPE '\\')");
+        args.push(like, like, like, like);
+      }
+      for (const [param, col] of [['genre', 'genre'], ['key', 'original_key'], ['artist', 'artist']] as const) {
+        const v = (url.searchParams.get(param) ?? '').trim();
+        if (v) { onde.push(`${col} = ? COLLATE NOCASE`); args.push(v); }
+      }
+      const r = await db.prepare(`SELECT ${COLUNAS} FROM musicas WHERE ${onde.join(' AND ')} ORDER BY title COLLATE NOCASE`).bind(...args).all<Linha>();
+      return json({ musicas: r.results.map(dto) });
+    }
+    if (request.method === 'POST') {
+      const b = await corpo(request);
+      if (!b) return erro(400, 'dados_invalidos');
+      const c = valida(b, true);
+      if (typeof c === 'string') return erro(400, c);
+      const novoId = typeof b.id === 'string' ? b.id.toLowerCase() : crypto.randomUUID();
+      if (!UUID.test(novoId)) return erro(400, 'dados_invalidos');
+      try {
+        await insere(db, novoId, eu.id, c, agora);
+      } catch {
+        return erro(409, 'id_ja_existe');
+      }
+      return json({ musica: dto((await buscaUma(db, novoId, eu.id)) as Linha) }, 201);
+    }
+    return erro(405, 'method_not_allowed');
+  }
+
+  const atual = await buscaUma(db, id, eu.id);
+  if (!atual) return erro(404, 'nao_encontrado');
+
+  if (acao === 'song-json' && request.method === 'GET') return json(arquivo(atual));
+  if (acao === 'restore' && request.method === 'POST') {
+    await db.prepare('UPDATE musicas SET excluido_em = NULL, alterado_em = ? WHERE id = ?').bind(agora, id).run();
+    return json({ musica: dto((await buscaUma(db, id, eu.id)) as Linha) });
+  }
+  if (acao === 'duplicate' && request.method === 'POST') {
+    if (atual.excluido_em) return erro(409, 'na_lixeira');
+    const novoId = crypto.randomUUID();
+    await insere(db, novoId, eu.id, {
+      title: `${atual.title} (cópia)`.slice(0, 200), artist: atual.artist, genre: atual.genre, originalKey: atual.original_key,
+      bpm: atual.bpm, timeSignature: atual.time_signature, durationSeconds: atual.duration_seconds, language: atual.language,
+      tags: JSON.parse(atual.tags), notes: atual.notes, extra: JSON.parse(atual.extra),
+    }, agora);
+    return json({ musica: dto((await buscaUma(db, novoId, eu.id)) as Linha) }, 201);
+  }
+  if (acao) return erro(405, 'method_not_allowed');
+
+  if (request.method === 'GET') return json({ musica: dto(atual) });
+  if (request.method === 'PATCH') {
+    if (atual.excluido_em) return erro(409, 'na_lixeira');
+    const b = await corpo(request);
+    if (!b) return erro(400, 'dados_invalidos');
+    const c = valida(b, false);
+    if (typeof c === 'string') return erro(400, c);
+    const n = {
+      title: c.title ?? atual.title, artist: c.artist ?? atual.artist, genre: c.genre ?? atual.genre,
+      original_key: c.originalKey ?? atual.original_key, bpm: c.bpm === undefined ? atual.bpm : c.bpm,
+      time_signature: c.timeSignature ?? atual.time_signature,
+      duration_seconds: c.durationSeconds === undefined ? atual.duration_seconds : c.durationSeconds,
+      language: c.language ?? atual.language, tags: c.tags ? JSON.stringify(c.tags) : atual.tags,
+      notes: c.notes ?? atual.notes, extra: c.extra ? JSON.stringify(c.extra) : atual.extra,
+    };
+    await db
+      .prepare('UPDATE musicas SET title=?, artist=?, genre=?, original_key=?, bpm=?, time_signature=?, duration_seconds=?, language=?, tags=?, notes=?, extra=?, alterado_em=? WHERE id=?')
+      .bind(n.title, n.artist, n.genre, n.original_key, n.bpm, n.time_signature, n.duration_seconds, n.language, n.tags, n.notes, n.extra, agora, id)
+      .run();
+    return json({ musica: dto((await buscaUma(db, id, eu.id)) as Linha) });
+  }
+  if (request.method === 'DELETE') {
+    if (url.searchParams.get('permanent') === '1') {
+      if (!atual.excluido_em) return erro(409, 'fora_da_lixeira');
+      await db.prepare('DELETE FROM musicas WHERE id = ?').bind(id).run();
+      return json({ ok: true });
+    }
+    await db.prepare('UPDATE musicas SET excluido_em = ?, alterado_em = ? WHERE id = ?').bind(agora, agora, id).run();
+    return json({ ok: true });
+  }
+  return erro(405, 'method_not_allowed');
+}
