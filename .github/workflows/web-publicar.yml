@@ -12,13 +12,8 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: web/api/package-lock.json }
       - run: npm ci
         working-directory: web/api
-      - name: Criar o banco D1 se não existir e gravar o id no wrangler.toml
-        run: |
-          npx wrangler d1 create playtracks || echo "banco já existe"
-          ID=$(npx wrangler d1 info playtracks --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).uuid))')
-          test -n "$ID"
-          sed -i 's/^# \[\[d1_databases\]\]/[[d1_databases]]/; s/^# binding/binding/; s/^# database_name/database_name/; s/^# database_id = .*/database_id = "'"$ID"'"/; s/^# migrations_dir/migrations_dir/' wrangler.toml
-          npx wrangler d1 migrations apply playtracks --remote
+      - name: Aplicar migrações no D1 (banco já criado, id no wrangler.toml)
+        run: npx wrangler d1 migrations apply playtracks --remote
         working-directory: web/api
       - run: npx wrangler deploy
         working-directory: web/api

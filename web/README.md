@@ -8,6 +8,6 @@
 1. dash.cloudflare.com → My Profile → API Tokens → Create Token, modelo "Edit Cloudflare Workers" (e acrescente Pages: Edit e D1: Edit). Copie o token.
 2. Anote o Account ID (Workers & Pages, coluna da direita).
 3. No GitHub: Settings → Secrets and variables → Actions → crie `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID`.
-4. (O banco D1 também é criado pelo workflow; não precisa fazer nada.)
+4. O banco D1 `playtracks` já existe; o id fica em `web/api/wrangler.toml` e o workflow aplica as migrações.
 5. (O projeto Pages é criado pelo próprio workflow; não precisa criar à mão.)
 6. Rode o workflow "Web: publicar" (manual).
