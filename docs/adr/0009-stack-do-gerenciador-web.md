@@ -15,8 +15,7 @@ usuários, para validar. O player continua offline; o site nunca é usado no sho
 ## Decisão
 
 - **Site:** Flutter Web em Cloudflare Pages (reaproveita o código Dart da Montagem: cifra, letras, seções).
-- **API e login:** Cloudflare Workers em TypeScript. Login com **Google** (OAuth) e link por e-mail
-  (Resend ou Brevo, plano grátis); sem senha própria. Sessão por cookie `HttpOnly`.
+- **API e login:** Cloudflare Workers em TypeScript. **Emenda de 26/12/2026 (Fabiano):** na v1 as contas são criadas só pelo admin, com e-mail e senha (PBKDF2), sem recuperação de senha e sem Google; sessão por token opaco no cabeçalho `Authorization` (o site e a API ficam em domínios diferentes, então cookie não serve). Google, e-mail e cadastro aberto voltam quando o sistema migrar para um domínio próprio.
 - **Dados:** Cloudflare D1 (usuários, músicas, papéis, convites, cotas, denúncias, auditoria).
   O `playvs-song.json` continua sendo a fonte dos dados da música; o D1 guarda um índice.
 - **Arquivos:** Dropbox do Fabiano, mesma conta, pasta `Apps/PlayTracks/<usuário>/<música>/`,

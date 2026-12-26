@@ -1,7 +1,46 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PlayTracks</title></head>
-<body style="font-family:system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0">
-<main><h1>PlayTracks</h1><p>Gerenciador de músicas, em construção (etapa E0).</p><p id="s"></p></main>
-<script>fetch('https://playtracks-api.playtracks.workers.dev/api/health').then(r=>r.json()).then(j=>{document.getElementById('s').textContent='API: '+(j.ok?'ok':'erro')}).catch(()=>{document.getElementById('s').textContent='API: fora do ar'})</script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://playtracks-api.playtracks.workers.dev">
+<title>PlayTracks</title>
+<style>
+body{font-family:system-ui;background:#111;color:#eee;margin:0;display:grid;place-items:start center;padding:2rem}
+main{width:min(640px,100%)} h1{margin-top:0} input,select,button{font:inherit;padding:.5rem;margin:.2rem 0;border-radius:6px;border:1px solid #444;background:#1c1c1c;color:#eee}
+input{width:100%;box-sizing:border-box} button{cursor:pointer;background:#2b6cff;border-color:#2b6cff} button.sec{background:#222;border-color:#444}
+.msg{color:#ffb4b4;min-height:1.4em} table{width:100%;border-collapse:collapse} td,th{padding:.3rem;border-bottom:1px solid #333;text-align:left} a{color:#8ab4ff;cursor:pointer}
+.oculto{display:none}
+</style></head>
+<body><main>
+<h1>PlayTracks</h1>
+<p id="api">API: verificando…</p>
+<p id="msg" class="msg"></p>
+
+<section id="entrar" class="oculto">
+  <h2>Entrar</h2>
+  <form id="f-login"><input name="email" type="email" placeholder="E-mail" autocomplete="username" required>
+  <input name="senha" type="password" placeholder="Senha" autocomplete="current-password" required><button>Entrar</button></form>
+  <p><a id="ir-setup">Primeiro acesso (criar o administrador)</a></p>
+</section>
+
+<section id="setup" class="oculto">
+  <h2>Criar o administrador</h2>
+  <form id="f-setup"><input name="token" type="password" placeholder="Código de instalação" required>
+  <input name="nome" placeholder="Nome" required><input name="email" type="email" placeholder="E-mail" required>
+  <input name="senha" type="password" placeholder="Senha (mínimo 10 caracteres)" minlength="10" autocomplete="new-password" required>
+  <button>Criar</button> <button type="button" class="sec" id="volta-login">Voltar</button></form>
+</section>
+
+<section id="painel" class="oculto">
+  <p>Olá, <b id="quem"></b> <button class="sec" id="sair">Sair</button></p>
+  <section id="admin" class="oculto">
+    <h2>Contas</h2>
+    <table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th></th></tr></thead><tbody id="lista"></tbody></table>
+    <h3>Nova conta</h3>
+    <form id="f-nova"><input name="nome" placeholder="Nome" required><input name="email" type="email" placeholder="E-mail" required>
+    <input name="senha" type="password" placeholder="Senha inicial (mínimo 10 caracteres)" minlength="10" autocomplete="new-password" required>
+    <select name="papel"><option value="usuario">Usuário</option><option value="admin">Administrador</option></select>
+    <button>Criar conta</button></form>
+  </section>
+</section>
+</main>
+<script src="app.js"></script>
 </body></html>

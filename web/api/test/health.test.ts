@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../src/index';
+import { novoBanco } from './d1fake';
 
 const req = (path: string, method = 'GET') => new Request(`https://x.test${path}`, { method });
 
@@ -26,7 +27,8 @@ describe('GET /api/health', () => {
     const r = await handle(req('/api/health'), {});
     expect(r.headers.get('access-control-allow-origin')).toBe('https://playtracks.pages.dev');
   });
-  it('rota desconhecida dá 404', async () => {
-    expect((await handle(req('/api/nada'), {})).status).toBe(404);
+  it('rota desconhecida: 404 fora de /api e 401 sem login', async () => {
+    expect((await handle(req('/api/nada'), { DB: novoBanco() })).status).toBe(401);
+    expect((await handle(req('/fora'), {})).status).toBe(404);
   });
 });

@@ -30,11 +30,11 @@ marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); 
 ### Contas
 | # | Requisito | |
 |---|---|---|
-| R1 | Cadastro e login por e-mail e senha (hash Argon2id), confirmação de e-mail, recuperar senha. Login com Google como opção | Obrigatório |
+| R1 | **v1 (decisão do Fabiano, 26/12/2026): contas criadas só pelo administrador**, com e-mail e senha (PBKDF2-SHA256, 100 mil iterações), sem cadastro público, sem Google e sem recuperação de senha por e-mail: quem esqueceu pede ao admin, que define uma senha nova (isso encerra as sessões). Bloqueio de 15 min após 5 tentativas erradas. Cadastro aberto, confirmação de e-mail, recuperação e login com Google ficam para quando o sistema migrar para domínio próprio | Obrigatório |
 | R2 | Papéis: `dono` (da música), `editor` e `leitor` por música; `admin` global. Convite por e-mail | Obrigatório |
 | R3 | Cada usuário tem cota de armazenamento (padrão a definir) e vê o uso | Obrigatório |
 | R4 | Excluir a conta apaga tudo do usuário (LGPD), com exportação prévia dos dados | Obrigatório |
-| R5 | Cadastro por convite/lista de espera no início, para controlar custo e abuso | Desejável |
+| R5 | Cadastro fechado: só o admin cria, desativa e redefine contas (cobre o convite da v1) | Obrigatório |
 
 ### Gerenciador de músicas
 | # | Requisito | |
@@ -85,12 +85,12 @@ marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); 
 - **API (v1):** Cloudflare Workers + banco D1 (SQLite), plano grátis. Fila de trabalhos só se a conversão for para o servidor (ver abaixo).
 - **Arquivos (v1):** o **Dropbox do Fabiano** (já pago, 12 TB livres), pelo `DropboxStorage` que já existe, atrás da `LibraryStorage`. O servidor guarda o token de refresh da conta dele (nunca vai ao navegador) e grava em `Apps/PlayTracks/<usuário>/<música>/`. Banco e contas ficam no serviço, não no Dropbox. Envio e download grandes: o navegador sobe direto ao Dropbox por sessão de upload aberta pelo servidor e baixa por link temporário (`get_temporary_link`, vale 4 h); o áudio não passa pelo servidor.
 - **Migração depois:** `S3Storage` (ex.: Cloudflare R2) como outra implementação da `LibraryStorage`; copiar música por música, conferindo hash, sem mudar o app.
-- **Contas:** autenticação gerenciada (ex.: Supabase Auth, Firebase Auth, Clerk); recomendo gerenciada para não guardar senhas.
+- **Contas (v1):** próprias, criadas pelo admin, senha com PBKDF2 e sessão por token opaco (guardado como hash no D1). Autenticação gerenciada/Google fica para a fase do domínio próprio.
 - **Hospedagem (v1, Cloudflare grátis, conta do Fabiano):** Pages para o site (Flutter Web é estático), Workers para a API e o login, D1 para usuários, músicas, cotas e convites; segredos do Dropbox em Workers Secrets. Estimativa de limites grátis (confirmar na documentação atual): ~100 mil requisições/dia nos Workers, 10 ms de CPU por requisição, D1 com 5 GB e ~100 mil gravações/dia. Sobra para dezenas de usuários.
 - **O que não cabe no grátis:**
   - **Conversão com ffmpeg (R9):** Workers não rodam ffmpeg. Na v1 a conversão para 48 kHz fica no app Windows (que já converte) e o site aceita o que o app enviou, ou o site aceita WAV/MP3 e o app converte ao baixar. Se for para o servidor: VPS de ~US$ 5/mês, ou Cloudflare Containers (plano pago).
-  - **Senha com Argon2id (R1):** pesado demais para 10 ms de CPU; usar PBKDF2 (WebCrypto) ou, melhor, só login com Google/e-mail mágico por provedor de autenticação.
-  - **E-mail (confirmação, convite):** a Cloudflare não envia e-mail grátis para usuários; usar Resend/Brevo (grátis até alguns milhares por mês).
+  - **Senha com Argon2id:** pesado demais para 10 ms de CPU; a v1 usa PBKDF2 (WebCrypto, 100 mil iterações, o máximo do Workers). Se o plano grátis estourar o limite de CPU no login, o teste de carga acusa e se passa ao plano pago de US$ 5.
+  - **E-mail:** não há e-mail na v1 (sem confirmação nem recuperação).
   - **Análises (Whisper, acordes):** seguem no Windows (pergunta 2).
   - **Envio de arquivos grandes:** o áudio não passa pelo Worker (vai direto ao Dropbox), então o limite de corpo não pesa.
 
@@ -120,7 +120,7 @@ Tudo fica numa só conta (a do Fabiano); os usuários nunca falam com o Dropbox,
 1. **Quem usa na v1:** só convidados ou aberto ao público? *Recomendo convite*, para limitar custo e risco de direitos autorais.
 2. **Análises pesadas (Whisper, acordes) no servidor?** *Recomendo não na v1*: continuam no Windows e o site importa o resultado. Servidor forte é caro.
 3. **Stack do site:** Flutter Web ou React? *Recomendo Flutter Web* (reuso da Montagem), em Cloudflare Pages. Os Workers são em TypeScript.
-4. **Autenticação:** *Recomendo login com Google + link por e-mail* (sem guardar senha), ou o provedor gerenciado. Senha própria só se precisar.
+4. **Autenticação:** *Decidido (Fabiano, 26/12/2026): contas manuais criadas pelo admin, sem recuperação; mais robusto quando migrar para o domínio.*
 5. **Armazenamento:** *Decidido na v1 (26/12/2026, pedido do Fabiano): Dropbox dele.* Fabiano (26/12/2026): usar a mesma conta dele por ora, poucos usuários para validar; separar antes de abrir ao público. Migrar para S3/R2 pelos gatilhos acima.
 6. **Formato guardado:** original, convertido ou os dois? *Recomendo o convertido (48 kHz) + original por 30 dias*, para economizar espaço.
 7. **Cota e preço.** *Recomendo 5 GB grátis no beta*; decidir preço depois de medir o custo real.

@@ -9,5 +9,6 @@
 2. Anote o Account ID (Workers & Pages, coluna da direita).
 3. No GitHub: Settings → Secrets and variables → Actions → crie `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID`.
 4. O banco D1 `playtracks` já existe; o id fica em `web/api/wrangler.toml` e o workflow aplica as migrações.
+4b. Crie no GitHub o segredo `ADMIN_SETUP_TOKEN` (uma frase aleatória longa); é o código para criar o primeiro administrador no site.
 5. (O projeto Pages é criado pelo próprio workflow; não precisa criar à mão.)
 6. Rode o workflow "Web: publicar" (manual).
