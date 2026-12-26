@@ -54,7 +54,7 @@ marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); 
 | # | Requisito | |
 |---|---|---|
 | R16 | Compartilhar uma música com usuários nomeados (leitor/editor) ou com uma banda (grupo). Sem link público na v1 | Obrigatório |
-| R17 | `CloudStorage` implementa `LibraryStorage` (0010): o app Windows/iPad entra com a conta, lista, baixa (hash conferido) e, no Windows, envia. O Dropbox segue como segunda opção | Obrigatório |
+| R17 | `CloudStorage` implementa `LibraryStorage` (0010): o app Windows/iPad entra com a conta, lista, baixa (hash conferido) e, no Windows, envia. Na v1 o site entrega links temporários do Dropbox dele; o app não precisa de código de acesso (PTK1) | Obrigatório |
 | R18 | Baixar para tocar continua sendo ação do usuário, fora do show (0010 R15–R17); a nuvem nunca é a fonte durante a música | Obrigatório |
 | R19 | Conflito: edição simultânea avisa e fica com a última versão por `id` + data, mantendo a anterior (R15); sem mesclagem automática na v1 | Obrigatório |
 | R20 | Setlist continua local por aparelho (0010 R13) | Fora de v1 |
