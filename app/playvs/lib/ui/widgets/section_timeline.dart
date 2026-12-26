@@ -53,21 +53,39 @@ class SectionTimelineLayout {
   final List<ChordMark> chords;
   final TimedSection? current;
 
-  /// Quanto da música já passou, de 0 a 1 (faixa fina de cima).
+  /// Quanto da música já passou, de 0 a 1.
   final double progress;
+
+  /// De quantos em quantos compassos a régua escreve o número (os que cabem sem encostar).
+  int get labelEvery {
+    for (final n in const [1, 2, 4, 8, 16, 32]) {
+      if (n * pxPerBar >= 30) return n;
+    }
+    return 64;
+  }
 
   double get pxPerBar => pxPerBeat * beatsPerBar;
 
   static SectionTimelineLayout compute(ChordChart chart, ChordTimeline t, double seconds, double width,
-      {int barsVisible = 16, double nowFraction = 0.2}) {
+      {int barsVisible = 16, double nowFraction = 0.2, bool whole = false}) {
     final beat = chart.secondsToBeat(seconds);
     final bpb = chart.beatsPerBar;
-    final nowX0 = width * nowFraction;
-    final pxPerBeat = (width - nowX0) / (barsVisible * bpb);
-    // Perto do começo o início do áudio fica colado na borda esquerda (sem vazio antes dele) e o
-    // cursor é que anda até a linha do agora.
-    final audioStartX = nowX0 + (chart.secondsToBeat(0) - beat) * pxPerBeat;
-    final nowX = audioStartX > 0 ? nowX0 - audioStartX : nowX0;
+    final double pxPerBeat;
+    final double nowX;
+    if (whole) {
+      // A música toda na largura, do início do áudio ao fim da cifra; só o cursor anda.
+      final b0 = chart.secondsToBeat(0);
+      final span = math.max(1.0, t.totalBeats - b0);
+      pxPerBeat = width / span;
+      nowX = (beat - b0) * pxPerBeat;
+    } else {
+      final nowX0 = width * nowFraction;
+      pxPerBeat = (width - nowX0) / (barsVisible * bpb);
+      // Perto do começo o início do áudio fica colado na borda esquerda (sem vazio antes dele) e o
+      // cursor é que anda até a linha do agora.
+      final audioStartX = nowX0 + (chart.secondsToBeat(0) - beat) * pxPerBeat;
+      nowX = audioStartX > 0 ? nowX0 - audioStartX : nowX0;
+    }
     double xOf(double b) => nowX + (b - beat) * pxPerBeat;
 
     TimedSection? current;
@@ -127,6 +145,7 @@ class SectionTimeline extends StatefulWidget {
     required this.positionSeconds,
     required this.playing,
     this.barsVisible = 16,
+    this.wholeSong = false,
     this.chordLabel,
     this.waveform,
     this.onSection,
@@ -148,6 +167,9 @@ class SectionTimeline extends StatefulWidget {
   final double Function() positionSeconds;
   final bool playing;
   final int barsVisible;
+
+  /// A música inteira na largura, com o cursor andando (o Palco); falso: 16 compassos com o agora fixo.
+  final bool wholeSong;
 
   /// Nome do acorde com a transposição do dia; sem ele, os acordes não aparecem nos blocos.
   final String Function(String chord)? chordLabel;
@@ -196,12 +218,9 @@ class _SectionTimelineState extends State<SectionTimeline> with SingleTickerProv
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(builder: (context, box) {
         final l = SectionTimelineLayout.compute(widget.chart, t, widget.positionSeconds(), box.maxWidth,
-            barsVisible: widget.barsVisible);
+            barsVisible: widget.barsVisible, whole: widget.wholeSong);
         const rulerH = 18.0;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(
-              height: 22,
-              child: _Overview(timeline: t, progress: l.progress, chart: widget.chart, waveform: widget.waveform)),
           Expanded(
             child: Stack(clipBehavior: Clip.hardEdge, children: [
               Positioned.fill(child: CustomPaint(painter: _GridPainter(l))),
@@ -232,7 +251,7 @@ class _SectionTimelineState extends State<SectionTimeline> with SingleTickerProv
                   ),
                 ),
               if (widget.chordLabel != null && box.maxHeight >= 110)
-                for (final m in l.chords)
+                for (final m in _spaced(l.chords))
                   Positioned(
                     left: m.x + 6,
                     bottom: 6,
@@ -335,7 +354,7 @@ class _Block extends StatelessWidget {
                     overflow: TextOverflow.clip,
                     softWrap: false,
                     style: TextStyle(
-                      fontSize: now ? 24 : 19,
+                      fontSize: now ? 20 : 17,
                       fontWeight: now ? FontWeight.w800 : FontWeight.w600,
                       color: now ? PvColors.text : PvColors.textDim,
                     )),
@@ -369,9 +388,10 @@ class _GridPainter extends CustomPainter {
       ..color = PvColors.textDim
       ..strokeWidth = 1.5;
     for (final b in l.barLines) {
-      final major = b.sectionStart || (b.bar - 1) % 4 == 0;
+      final every = l.labelEvery;
+      final major = b.sectionStart || (b.bar - 1) % every == 0;
       canvas.drawLine(Offset(b.x, 18), Offset(b.x, major ? 8 : 12), major ? strong : thin);
-      if ((b.bar - 1) % 4 == 0) {
+      if ((b.bar - 1) % every == 0) {
         final tp = TextPainter(
           text: TextSpan(text: '${b.bar}', style: const TextStyle(fontSize: 11, color: PvColors.textDim)),
           textDirection: TextDirection.ltr,
@@ -385,64 +405,15 @@ class _GridPainter extends CustomPainter {
   bool shouldRepaint(_GridPainter old) => old.l.beat != l.beat || old.l.pxPerBeat != l.pxPerBeat;
 }
 
-/// A música inteira numa faixa fina, com as seções e o cursor.
-class _Overview extends StatelessWidget {
-  const _Overview({required this.timeline, required this.progress, required this.chart, this.waveform});
-  final ChordTimeline timeline;
-  final double progress;
-  final ChordChart chart;
-  final Waveform? waveform;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = timeline.totalBeats <= 0 ? 1.0 : timeline.totalBeats;
-    return LayoutBuilder(builder: (context, box) {
-      final w = box.maxWidth;
-      return Stack(children: [
-        for (final s in timeline.sections)
-          Positioned(
-            left: s.startBeat / total * w,
-            width: (s.endBeat - s.startBeat) / total * w,
-            top: 0,
-            bottom: 0,
-            child: Container(
-              margin: const EdgeInsets.only(right: 1),
-              color: sectionColor(s.name).withValues(alpha: 0.55),
-            ),
-          ),
-        if (waveform != null)
-          Positioned.fill(
-            child: CustomPaint(painter: _OverviewWavePainter(chart, waveform!, timeline.totalBeats)),
-          ),
-        Positioned(left: progress * w - 1, width: 3, top: 0, bottom: 0, child: const ColoredBox(color: PvColors.text)),
-      ]);
-    });
-  }
-}
-
-/// A música inteira em miniatura, para ver onde se está.
-class _OverviewWavePainter extends CustomPainter {
-  _OverviewWavePainter(this.chart, this.wave, this.totalBeats);
-  final ChordChart chart;
-  final Waveform wave;
-  final double totalBeats;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final total = totalBeats <= 0 ? 1.0 : totalBeats;
-    final paint = Paint()
-      ..color = PvColors.text.withValues(alpha: 0.5)
-      ..strokeWidth = 1;
-    final mid = size.height / 2;
-    for (var x = 0.0; x < size.width; x += 1.5) {
-      final v = wave.peakBetween(
-          chart.beatToSeconds(x / size.width * total), chart.beatToSeconds((x + 1.5) / size.width * total));
-      if (v <= 0) continue;
-      final h = math.max(0.5, v * mid);
-      canvas.drawLine(Offset(x, mid - h), Offset(x, mid + h), paint);
+/// Só os acordes que cabem sem encostar no anterior (na música inteira os blocos são estreitos).
+List<ChordMark> _spaced(List<ChordMark> marks) {
+  final out = <ChordMark>[];
+  var lastX = -1e9;
+  for (final m in marks) {
+    if (m.isCurrent || m.x - lastX >= 34) {
+      out.add(m);
+      lastX = m.x;
     }
   }
-
-  @override
-  bool shouldRepaint(_OverviewWavePainter old) => old.wave != wave || old.totalBeats != totalBeats;
+  return out;
 }

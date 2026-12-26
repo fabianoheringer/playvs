@@ -57,6 +57,7 @@ class StageScreen extends StatelessWidget {
                     positionSeconds: c.positionSeconds,
                     playing: c.status.transport == Transport.playing,
                     chordLabel: (ch) => chordLabel(ch, transpose, key),
+                  wholeSong: true,
                     waveform: song == null ? null : c.waveformOf(song),
                     pendingSection: q.pendingTarget,
                     onSection: q.available && !q.fading ? q.jumpTo : null,
@@ -567,7 +568,7 @@ class _MixerPanel extends StatelessWidget {
                   ),
               ]),
               bandExtras: SizedBox(
-                width: 136,
+                width: 156,
                 height: 32,
                 child: _MuteToggle(
                   key: const Key('quick-mute-band'),
