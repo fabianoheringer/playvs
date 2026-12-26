@@ -1,0 +1,22 @@
+# 0012 – Plano de etapas do gerenciador web
+
+Status: Proposto (junto do ADR-009). Cada etapa é um PR pequeno, com testes antes do código (CLAUDE.md).
+Spec: 0012 (Aprovada). Nada começa sem o ADR-009 aceito.
+
+| Etapa | Entrega | Requisitos | Aceite principal |
+|---|---|---|---|
+| E0 | Esqueleto: repositório `web/` (Flutter Web + Workers + D1), CI, deploy de preview no Cloudflare | – | Página "olá" publicada; CI roda os testes dos Workers |
+| E1 | Login Google + link por e-mail, sessão, convite (lista de convidados), tabela de usuários, papéis `admin`/`usuário` | R1, R2, R5 | Convidado entra; não convidado é recusado; sessão expira; teste de autorização |
+| E2 | Biblioteca: criar/listar/buscar/excluir música (lixeira 30 dias), `playvs-song.json`, índice no D1 | R6, R7 | Ida e volta do JSON preserva campo desconhecido |
+| E3 | Armazenamento: `DropboxStorage` no Worker, upload em blocos retomável direto ao Dropbox, hash conferido, cota por usuário | R3, R8, R24 | Envio de 300 MB interrompido termina com hash certo; acima da cota é recusado |
+| E4 | Prévia no navegador (mix, solo/mudo) e metadados dos stems | R10 | Toca a mesma mix do app para a mesma música |
+| E5 | Seções, BPM/início, cifra colada e letra por seção (reuso do Dart da Montagem) | R11, R12, R13 | Música editada no site abre no Windows idêntica |
+| E6 | `CloudStorage` no app Windows/iPad: entrar com a conta, listar, baixar, enviar | R17–R19 | Música do site toca no app com o site fora do ar |
+| E7 | Compartilhar com usuários/banda, papéis `editor`/`leitor`, histórico de versões | R2, R15, R16 | Usuário B não vê música de A sem convite |
+| E8 | Termos, denúncia, painel admin, auditoria, exclusão de conta, privacidade | R4, R21–R26 | Excluir conta remove D1 e arquivos |
+
+Antes de abrir ao público (fora deste plano): separar a conta Dropbox, ler os termos do Dropbox,
+orientação jurídica sobre compartilhamento, decidir cota e preço.
+
+Ordem recomendada: E0 → E1 → E2 → E3 (já dá para enviar stems) → E6 (valida o ciclo site → app
+com o Fabiano) → E5 → E4 → E7 → E8.
