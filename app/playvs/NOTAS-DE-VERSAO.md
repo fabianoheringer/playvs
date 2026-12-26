@@ -4,8 +4,8 @@ Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o ap
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
 ## 0.14.1 – 26/12/2026
-- Palco: uma só linha do tempo. Saiu a faixa em miniatura de cima; agora a música inteira cabe na largura, com compassos, seções, onda e acordes juntos, e só o cursor anda. Os números dos compassos e os acordes se ajustam ao espaço. Toque num bloco para trocar de seção no fim do compasso.
-- Palco: a setlist fica logo abaixo das abas e os controles de tocar em seguida. A barra de estado do áudio (alto-falantes, falhas, CPU, memória) não aparece mais no Palco: ela segue nas outras abas, e no Palco só volta se houver falha, interface perdida ou aviso.
+- Palco: uma só linha do tempo, sem a faixa em miniatura de cima. Ela mostra 16 compassos com seções, onda e acordes, e rola sozinha com a música (no começo o áudio fica colado na borda esquerda, sem espaço vazio). Toque num bloco para trocar de seção no fim do compasso.
+- Palco: a setlist fica logo abaixo das abas e os controles de tocar em seguida. A barra de estado do áudio (alto-falantes, falhas, CPU, memória) não aparece mais no Palco; ela segue nas outras abas. No Palco, falha, interface perdida ou aviso viram um ícone de alerta na barra de controles (passe o mouse ou veja em Saídas).
 - Mixer do Palco: saíram os títulos dos grupos e os botões de mutar Click e Guia. Ficou só um botão discreto de mutar a banda toda, na barra de controles, ao lado do cadeado.
 
 ## 0.14.0 – 25/12/2026

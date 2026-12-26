@@ -35,7 +35,6 @@ void main() {
         r.c.ensureWaveform(r.c.songAt(0)!);
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
-      r.c.alert = null; // o motor falso é "demonstração" e põe um aviso; sem aviso a faixa some no Palco
       await pump(tester, r, size);
       await tester.pump();
       expect(tester.takeException(), isNull, reason: 'overflow em $size');

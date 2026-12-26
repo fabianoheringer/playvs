@@ -113,10 +113,14 @@ void main() {
     await pumpApp(tester, r);
     await tester.tap(find.byKey(const Key('btn-play')));
     await settle(tester, r);
-    expect(find.textContaining('Falhas: 0'), findsOneWidget);
+    // No Palco não há faixa de estado, só um ícone de aviso quando algo dá errado.
+    expect(find.byKey(const Key('status-failures')), findsNothing);
 
     r.engine.inject('DISK_UNDERRUN', detail: 'teclas');
     r.c.poll();
+    await tester.pump();
+    expect(find.byKey(const Key('stage-problem')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tab-Saídas')));
     await tester.pump();
     expect(find.textContaining(RegExp(r'Falhas: 1 \(1ª às \d\d:\d\d:\d\d\)')), findsOneWidget);
     expect(find.textContaining('disco atrasou (teclas)'), findsOneWidget);
@@ -181,7 +185,9 @@ void main() {
         await tester.tap(find.byKey(Key('tab-$tab')));
         await tester.pump();
         expect(tester.takeException(), isNull, reason: 'tela $tab em $size');
-        expect(find.byKey(const Key('status-failures')), findsOneWidget, reason: 'faixa de estado em $tab');
+        // A faixa de estado fica em todas as telas, menos no Palco.
+        expect(find.byKey(const Key('status-failures')), tab == 'Palco' ? findsNothing : findsOneWidget,
+            reason: 'faixa de estado em $tab');
       }
       await tester.pumpWidget(const SizedBox());
       r.dispose();
@@ -192,6 +198,9 @@ void main() {
     final r = makeRig(engine: FakeEngine(demoReason: 'ponte não carregou'));
     addTearDown(r.dispose);
     await pumpApp(tester, r);
+    expect(find.byKey(const Key('stage-problem')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tab-Saídas')));
+    await tester.pump();
     expect(find.byKey(const Key('status-demo')), findsOneWidget);
     expect(find.textContaining('Sem motor: demonstração'), findsWidgets);
   });

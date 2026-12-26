@@ -57,7 +57,6 @@ class StageScreen extends StatelessWidget {
                     positionSeconds: c.positionSeconds,
                     playing: c.status.transport == Transport.playing,
                     chordLabel: (ch) => chordLabel(ch, transpose, key),
-                  wholeSong: true,
                     waveform: song == null ? null : c.waveformOf(song),
                     pendingSection: q.pendingTarget,
                     onSection: q.available && !q.fading ? q.jumpTo : null,
@@ -341,6 +340,25 @@ class _TopControls extends StatelessWidget {
                   color: c.bandMuted(song) ? PvColors.error : PvColors.textDim,
                   onPressed: c.mixLocked || !song.stems.any((s) => s.bus == 1) ? null : () => c.toggleBandMute(song),
                   icon: Icon(c.bandMuted(song) ? Icons.volume_off : Icons.volume_up),
+                ),
+              ),
+            if (c.failures > 0 || c.deviceLost || c.alert != null)
+              Tooltip(
+                message: c.deviceLost
+                    ? 'Interface desconectada: reabra em Saídas'
+                    : c.failures > 0
+                        ? 'Falhas de áudio: ${c.failures}. Veja em Saídas'
+                        : '${c.alert!.text}. Veja em Saídas',
+                child: Padding(
+                  key: const Key('stage-problem'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Icon(
+                    Icons.warning_amber,
+                    size: 26,
+                    color: c.deviceLost || c.failures > 0 || c.alert!.level == AlertLevel.error
+                        ? PvColors.error
+                        : PvColors.warning,
+                  ),
                 ),
               ),
             Tooltip(

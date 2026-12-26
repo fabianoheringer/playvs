@@ -132,18 +132,6 @@ void main() {
       expect(mid.nowX, lessThan(200));
     });
 
-    test('música inteira: tudo cabe na largura e só o cursor anda', () {
-      final z = SectionTimelineLayout.compute(chart, t, 0.0, width, whole: true);
-      expect(z.nowX, closeTo(0, 1e-9));
-      final last = z.blocks.last;
-      expect(last.left + last.width, closeTo(width, 1e-6));
-      final m = SectionTimelineLayout.compute(chart, t, 20.0, width, whole: true);
-      expect(m.blocks.first.left, closeTo(z.blocks.first.left, 1e-9));
-      expect(m.nowX, greaterThan(0));
-      expect(m.nowX, lessThan(width));
-      expect(m.labelEvery, greaterThanOrEqualTo(1));
-    });
-
     test('na contagem antes do 1º compasso o primeiro bloco fica à direita do agora', () {
       final l = SectionTimelineLayout.compute(chart, t, 0.0, width);
       expect(l.current, isNull);

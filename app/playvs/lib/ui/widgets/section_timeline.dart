@@ -67,25 +67,15 @@ class SectionTimelineLayout {
   double get pxPerBar => pxPerBeat * beatsPerBar;
 
   static SectionTimelineLayout compute(ChordChart chart, ChordTimeline t, double seconds, double width,
-      {int barsVisible = 16, double nowFraction = 0.2, bool whole = false}) {
+      {int barsVisible = 16, double nowFraction = 0.2}) {
     final beat = chart.secondsToBeat(seconds);
     final bpb = chart.beatsPerBar;
-    final double pxPerBeat;
-    final double nowX;
-    if (whole) {
-      // A música toda na largura, do início do áudio ao fim da cifra; só o cursor anda.
-      final b0 = chart.secondsToBeat(0);
-      final span = math.max(1.0, t.totalBeats - b0);
-      pxPerBeat = width / span;
-      nowX = (beat - b0) * pxPerBeat;
-    } else {
-      final nowX0 = width * nowFraction;
-      pxPerBeat = (width - nowX0) / (barsVisible * bpb);
-      // Perto do começo o início do áudio fica colado na borda esquerda (sem vazio antes dele) e o
-      // cursor é que anda até a linha do agora.
-      final audioStartX = nowX0 + (chart.secondsToBeat(0) - beat) * pxPerBeat;
-      nowX = audioStartX > 0 ? nowX0 - audioStartX : nowX0;
-    }
+    final nowX0 = width * nowFraction;
+    final pxPerBeat = (width - nowX0) / (barsVisible * bpb);
+    // Perto do começo o início do áudio fica colado na borda esquerda (sem vazio antes dele) e o
+    // cursor é que anda até a linha do agora; depois a linha do tempo rola com a música.
+    final audioStartX = nowX0 + (chart.secondsToBeat(0) - beat) * pxPerBeat;
+    final nowX = audioStartX > 0 ? nowX0 - audioStartX : nowX0;
     double xOf(double b) => nowX + (b - beat) * pxPerBeat;
 
     TimedSection? current;
@@ -145,7 +135,6 @@ class SectionTimeline extends StatefulWidget {
     required this.positionSeconds,
     required this.playing,
     this.barsVisible = 16,
-    this.wholeSong = false,
     this.chordLabel,
     this.waveform,
     this.onSection,
@@ -167,9 +156,6 @@ class SectionTimeline extends StatefulWidget {
   final double Function() positionSeconds;
   final bool playing;
   final int barsVisible;
-
-  /// A música inteira na largura, com o cursor andando (o Palco); falso: 16 compassos com o agora fixo.
-  final bool wholeSong;
 
   /// Nome do acorde com a transposição do dia; sem ele, os acordes não aparecem nos blocos.
   final String Function(String chord)? chordLabel;
@@ -218,7 +204,7 @@ class _SectionTimelineState extends State<SectionTimeline> with SingleTickerProv
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(builder: (context, box) {
         final l = SectionTimelineLayout.compute(widget.chart, t, widget.positionSeconds(), box.maxWidth,
-            barsVisible: widget.barsVisible, whole: widget.wholeSong);
+            barsVisible: widget.barsVisible);
         const rulerH = 18.0;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
