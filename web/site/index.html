@@ -31,6 +31,21 @@ input{width:100%;box-sizing:border-box} button{cursor:pointer;background:#2b6cff
 
 <section id="painel" class="oculto">
   <p>Olá, <b id="quem"></b> <button class="sec" id="sair">Sair</button></p>
+  <section id="musicas">
+    <h2>Músicas</h2>
+    <p><input id="busca" type="search" placeholder="Buscar por título, artista, tag ou observação" style="width:70%">
+    <label><input type="checkbox" id="lixeira" style="width:auto"> Lixeira</label></p>
+    <table><thead><tr><th>Título</th><th>Artista</th><th>Gênero</th><th>Tom</th><th>BPM</th><th></th></tr></thead><tbody id="m-lista"></tbody></table>
+    <p id="m-vazia" class="oculto">Nenhuma música.</p>
+    <h3 id="m-titulo">Nova música</h3>
+    <form id="f-musica"><input name="title" placeholder="Título" maxlength="200" required>
+    <input name="artist" placeholder="Artista" maxlength="200"><input name="genre" placeholder="Gênero" maxlength="100">
+    <input name="originalKey" placeholder="Tom original (ex.: G, Am)" maxlength="20">
+    <input name="bpm" type="number" min="20" max="400" step="0.1" placeholder="BPM">
+    <input name="timeSignature" placeholder="Compasso (ex.: 4/4)" maxlength="20"><input name="language" placeholder="Idioma" maxlength="40">
+    <input name="tags" placeholder="Tags separadas por vírgula"><input name="notes" placeholder="Observações" maxlength="5000">
+    <button id="m-salvar">Criar música</button> <button type="button" class="sec oculto" id="m-cancela">Cancelar edição</button></form>
+  </section>
   <section id="admin" class="oculto">
     <h2>Contas</h2>
     <table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th></th></tr></thead><tbody id="lista"></tbody></table>

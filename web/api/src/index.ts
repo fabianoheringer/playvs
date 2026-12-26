@@ -1,3 +1,5 @@
+import { cors, corpo, erro, json, texto } from './http';
+import { handleSongs } from './songs';
 import { confereSenha, hashSenha, hashToken, iguais, novoToken } from './auth';
 
 export interface Env {
@@ -5,27 +7,11 @@ export interface Env {
   SETUP_TOKEN?: string;
 }
 
-// O site (Pages) e a API (Workers) ficam em domínios diferentes: libera só o site.
-const SITE_ORIGIN = 'https://playtracks.pages.dev';
 const SESSAO_MS = 30 * 24 * 3600 * 1000;
 const JANELA_MS = 15 * 60 * 1000;
 const MAX_FALHAS = 5;
 
-const cors = {
-  'access-control-allow-origin': SITE_ORIGIN,
-  'access-control-allow-headers': 'authorization, content-type',
-  'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
-  vary: 'Origin',
-};
-
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors },
-  });
-const erro = (status: number, codigo: string): Response => json({ error: codigo }, status);
-
-interface Usuario {
+export interface Usuario {
   id: string;
   email: string;
   nome: string;
@@ -40,16 +26,6 @@ const publico = (u: Usuario) => ({ id: u.id, email: u.email, nome: u.nome, papel
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SENHA_MIN = 10;
-
-async function corpo(request: Request): Promise<Record<string, unknown> | null> {
-  try {
-    const v = await request.json();
-    return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-const texto = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
 async function usuarioDaSessao(request: Request, db: D1Database): Promise<Usuario | null> {
   const h = request.headers.get('authorization') ?? '';
@@ -193,6 +169,7 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     return json({ ok: true });
   }
   if (pathname.startsWith('/api/admin/')) return admin(request, db, pathname, eu);
+  if (pathname === '/api/songs' || pathname.startsWith('/api/songs/')) return handleSongs(request, db, pathname, eu);
   return erro(404, 'not_found');
 }
 
