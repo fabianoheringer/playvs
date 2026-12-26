@@ -42,9 +42,9 @@ class StageScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _TopControls(c: c),
-          const SizedBox(height: 8),
           SizedBox(height: 64, child: _SetlistStrip(c: c)),
+          const SizedBox(height: 8),
+          _TopControls(c: c),
           const SizedBox(height: 8),
           _StagePanel(c: c, chart: chart, transpose: transpose, dayKey: key),
           const SizedBox(height: 8),
@@ -331,6 +331,36 @@ class _TopControls extends StatelessWidget {
               ],
             ),
             const SizedBox(width: 8),
+            if (song != null)
+              Tooltip(
+                message: c.bandMuted(song) ? 'Banda toda muda: toque para voltar' : 'Mutar a banda toda',
+                child: IconButton(
+                  key: const Key('quick-mute-band'),
+                  iconSize: 24,
+                  color: c.bandMuted(song) ? PvColors.error : PvColors.textDim,
+                  onPressed: c.mixLocked || !song.stems.any((s) => s.bus == 1) ? null : () => c.toggleBandMute(song),
+                  icon: Icon(c.bandMuted(song) ? Icons.volume_off : Icons.volume_up),
+                ),
+              ),
+            if (c.failures > 0 || c.deviceLost || c.alert != null)
+              Tooltip(
+                message: c.deviceLost
+                    ? 'Interface desconectada: reabra em Saídas'
+                    : c.failures > 0
+                        ? 'Falhas de áudio: ${c.failures}. Veja em Saídas'
+                        : '${c.alert!.text}. Veja em Saídas',
+                child: Padding(
+                  key: const Key('stage-problem'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Icon(
+                    Icons.warning_amber,
+                    size: 26,
+                    color: c.deviceLost || c.failures > 0 || c.alert!.level == AlertLevel.error
+                        ? PvColors.error
+                        : PvColors.warning,
+                  ),
+                ),
+              ),
             Tooltip(
               message: c.mixLocked ? 'Mix travada: toque para liberar' : 'Travar a mix para não mexer sem querer',
               child: IconButton(
@@ -545,39 +575,7 @@ class _MixerPanel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
       child: song == null
           ? const Center(child: Text('Escolha uma música na setlist.', style: TextStyle(color: PvColors.textDim)))
-          : MixerBoard(
-              c: c,
-              song: song,
-              compact: true,
-              clickExtras: Row(mainAxisSize: MainAxisSize.min, children: [
-                for (final (role, label) in [('click', 'Click'), ('guide', 'Guia')])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: SizedBox(
-                      width: 104,
-                      height: 32,
-                      child: _MuteToggle(
-                        key: Key('quick-mute-$role'),
-                        label: label,
-                        muted: c.roleMuted(song, role),
-                        enabled: !c.mixLocked && song.stems.any((s) => s.role == role),
-                        onTap: () => c.toggleRoleMute(song, role),
-                      ),
-                    ),
-                  ),
-              ]),
-              bandExtras: SizedBox(
-                width: 136,
-                height: 32,
-                child: _MuteToggle(
-                  key: const Key('quick-mute-band'),
-                  label: 'Banda toda',
-                  muted: c.bandMuted(song),
-                  enabled: !c.mixLocked && song.stems.any((s) => s.bus == 1),
-                  onTap: () => c.toggleBandMute(song),
-                ),
-              ),
-            ),
+          : MixerBoard(c: c, song: song, compact: true),
     );
   }
 }
@@ -914,33 +912,4 @@ class _CueButton extends StatelessWidget {
     );
     return tip == null ? b : Tooltip(message: tip!, child: b);
   }
-}
-
-class _MuteToggle extends StatelessWidget {
-  const _MuteToggle({
-    super.key,
-    required this.label,
-    required this.muted,
-    required this.enabled,
-    required this.onTap,
-  });
-  final String label;
-  final bool muted;
-  final bool enabled;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    style: OutlinedButton.styleFrom(
-      backgroundColor: muted ? PvColors.error.withValues(alpha: 0.2) : null,
-      foregroundColor: muted ? PvColors.error : PvColors.text,
-      side: BorderSide(color: muted ? PvColors.error : PvColors.line),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-    ),
-    onPressed: enabled ? onTap : null,
-    icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
-    label: Text(
-      muted ? '$label mudo' : label,
-      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-    ),
-  );
 }

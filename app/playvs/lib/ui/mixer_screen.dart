@@ -49,12 +49,8 @@ class MixerScreen extends StatelessWidget {
 /// Mixer mostra tudo; [compact] (Palco) tira o ganho de entrada para caber embaixo da linha do
 /// tempo.
 class MixerBoard extends StatelessWidget {
-  const MixerBoard({super.key, required this.c, required this.song, this.compact = false, this.clickExtras, this.bandExtras});
+  const MixerBoard({super.key, required this.c, required this.song, this.compact = false});
   final ShowController c;
-
-  /// Botões ao lado do título de cada grupo (o Palco põe aí os mudos rápidos).
-  final Widget? clickExtras;
-  final Widget? bandExtras;
   final Song song;
   final bool compact;
 
@@ -69,7 +65,6 @@ class MixerBoard extends StatelessWidget {
               if (click.isNotEmpty)
                 _Group(
                   title: 'Click e guia',
-                  extras: clickExtras,
                   color: PvColors.click,
                   stems: click,
                   song: song,
@@ -87,7 +82,6 @@ class MixerBoard extends StatelessWidget {
               if (band.isNotEmpty)
                 _Group(
                   title: 'Banda',
-                  extras: bandExtras,
                   color: PvColors.chordNext,
                   stems: band,
                   song: song,
@@ -220,10 +214,8 @@ class _Group extends StatelessWidget {
     required this.levels,
     required this.bus,
     this.compact = false,
-    this.extras,
   });
   final bool compact;
-  final Widget? extras;
   final String title;
   final Color color;
   final List<StemInfo> stems;
@@ -242,11 +234,11 @@ class _Group extends StatelessWidget {
           border: Border.all(color: color.withValues(alpha: 0.5)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: compact ? 13 : 15)),
-            if (extras != null) ...[const SizedBox(width: 10), extras!],
-          ]),
-          SizedBox(height: compact ? 3 : 6),
+          // No Palco (compact) o título sai, para ganhar espaço; a cor da borda separa os grupos.
+          if (!compact) ...[
+            Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 6),
+          ],
           Expanded(
             child: Row(children: [
               for (final s in stems) _Strip(stem: s, song: song, c: c, level: levels[s.id] ?? Level.silent, compact: compact),

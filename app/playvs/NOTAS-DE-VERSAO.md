@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.14.1 – 26/12/2026
+- Palco: uma só linha do tempo, sem a faixa em miniatura de cima. Ela mostra 16 compassos com seções, onda e acordes, e rola sozinha com a música (no começo o áudio fica colado na borda esquerda, sem espaço vazio). Toque num bloco para trocar de seção no fim do compasso.
+- Palco: a setlist fica logo abaixo das abas e os controles de tocar em seguida. A barra de estado do áudio (alto-falantes, falhas, CPU, memória) não aparece mais no Palco; ela segue nas outras abas. No Palco, falha, interface perdida ou aviso viram um ícone de alerta na barra de controles (passe o mouse ou veja em Saídas).
+- Mixer do Palco: saíram os títulos dos grupos e os botões de mutar Click e Guia. Ficou só um botão discreto de mutar a banda toda, na barra de controles, ao lado do cadeado.
+
 ## 0.14.0 – 25/12/2026
 - Palco com cara de player: em cima ficam os controles (anterior, tocar, parar, próxima, loop, segurar, seguir, final e fade) com o nome da música, o tom, o BPM e o tempo; embaixo, a setlist em cartões na horizontal, uma só linha do tempo com compassos, seções, a onda do áudio e os acordes, e o mixer com as faixas da música.
 - Toque no bloco de uma seção na linha do tempo para trocar para ela no fim do compasso (no lugar dos botões com o nome de cada seção). A onda aparece com a música parada (é lida uma vez e guardada).
