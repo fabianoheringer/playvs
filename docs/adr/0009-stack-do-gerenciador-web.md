@@ -1,6 +1,6 @@
 # ADR-009 – Stack do gerenciador web (Cloudflare grátis + Dropbox)
 
-Status: Proposto (26/12/2026; decide o Fabiano ao aprovar o PR). Spec: 0012 (Aprovada).
+Status: Aceito (26/12/2026; o Fabiano aprovou o PR com "pode mergear e iniciar"). Spec: 0012 (Aprovada).
 
 ## Contexto
 

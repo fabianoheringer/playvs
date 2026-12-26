@@ -1,6 +1,6 @@
 # 0012 – Plano de etapas do gerenciador web
 
-Status: Proposto (junto do ADR-009). Cada etapa é um PR pequeno, com testes antes do código (CLAUDE.md).
+Status: Aprovada (26/12/2026). E0 em andamento.
 Spec: 0012 (Aprovada). Nada começa sem o ADR-009 aceito.
 
 | Etapa | Entrega | Requisitos | Aceite principal |

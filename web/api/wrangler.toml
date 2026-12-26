@@ -1,0 +1,11 @@
+name = "playtracks-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# O banco é criado uma vez pelo Fabiano (`wrangler d1 create playtracks`);
+# depois o database_id entra aqui. Ver web/README.md.
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "playtracks"
+# database_id = "PREENCHER"
+# migrations_dir = "migrations"
