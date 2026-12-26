@@ -15,6 +15,11 @@ jobs:
       - name: Aplicar migrações no D1 (banco já criado, id no wrangler.toml)
         run: npx wrangler d1 migrations apply playtracks --remote
         working-directory: web/api
+      - name: Gravar o código de instalação (só serve para criar o primeiro admin)
+        run: printf '%s' "$ADMIN_SETUP_TOKEN" | npx wrangler secret put SETUP_TOKEN
+        working-directory: web/api
+        env:
+          ADMIN_SETUP_TOKEN: ${{ secrets.ADMIN_SETUP_TOKEN }}
       - run: npx wrangler deploy
         working-directory: web/api
       - name: Criar o projeto Pages se ainda não existir
