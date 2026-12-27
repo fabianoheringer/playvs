@@ -1,0 +1,153 @@
+// Conta do site PlayTracks (spec 0012, E6): o app entra com e-mail e senha (contas criadas pelo
+// administrador) e guarda o token de sessão criptografado (DPAPI no Windows), como o Dropbox.
+// A senha nunca é guardada nem vai para o log.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import 'secret_box.dart';
+
+const String kSiteApi = 'https://playtracks-api.playtracks.workers.dev';
+
+class SiteException implements Exception {
+  SiteException(this.message, {this.status});
+  final String message;
+  final int? status;
+  @override
+  String toString() => message;
+}
+
+const Map<String, String> _msgs = {
+  'credenciais_invalidas': 'E-mail ou senha incorretos.',
+  'muitas_tentativas': 'Muitas tentativas. Espere 15 minutos.',
+  'nao_autenticado': 'Sessão vencida: entre de novo.',
+  'dropbox_nao_configurado': 'O armazenamento do site ainda não foi ligado.',
+  'dropbox_indisponivel': 'O armazenamento do site está indisponível. Tente de novo.',
+  'nao_encontrado': 'Música não encontrada no site.',
+};
+
+class SiteTokenStore {
+  SiteTokenStore(this.dir, {SecretBox? box}) : _box = box ?? SecretBox.platform();
+  final String dir;
+  final SecretBox _box;
+  File get _file => File(p.join(dir, 'site.dat'));
+
+  Map<String, dynamic>? load() {
+    try {
+      final plain = _box.unprotect(base64Decode(_file.readAsStringSync()));
+      if (plain == null) return null;
+      final j = jsonDecode(utf8.decode(plain));
+      return j is Map<String, dynamic> && j['token'] is String ? j : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void save(Map<String, dynamic> data) {
+    Directory(dir).createSync(recursive: true);
+    final tmp = File('${_file.path}.tmp');
+    tmp.writeAsStringSync(base64Encode(_box.protect(utf8.encode(jsonEncode(data)))), flush: true);
+    tmp.renameSync(_file.path);
+  }
+
+  void clear() {
+    if (_file.existsSync()) _file.deleteSync();
+  }
+}
+
+class SiteSession {
+  SiteSession(this.store, {String? api, HttpClient? http})
+      : api = api ?? kSiteApi,
+        _http = http ?? HttpClient() {
+    final d = store.load();
+    _token = d?['token'] as String?;
+    email = d?['email'] as String?;
+    name = d?['name'] as String?;
+  }
+  final SiteTokenStore store;
+  final String api;
+  final HttpClient _http;
+  String? _token;
+  String? email;
+  String? name;
+
+  bool get signedIn => _token != null;
+
+  Future<Map<String, dynamic>> _json(HttpClientResponse res) async {
+    final t = await utf8.decodeStream(res);
+    try {
+      final j = jsonDecode(t);
+      return j is Map<String, dynamic> ? j : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  SiteException _fail(HttpClientResponse res, Map<String, dynamic> j) {
+    if (res.statusCode == 401 && _token != null) {
+      // token vencido ou revogado: esquece, a pessoa entra de novo (nada baixado é apagado)
+      _token = null;
+      store.clear();
+    }
+    final code = (j['error'] ?? '') as String;
+    return SiteException(_msgs[code] ?? 'O site respondeu ${res.statusCode}${code.isEmpty ? '' : ' ($code)'}.', status: res.statusCode);
+  }
+
+  Future<void> signIn(String email, String password) async {
+    final HttpClientResponse res;
+    try {
+      final r = await _http.postUrl(Uri.parse('$api/api/login'));
+      r.headers.contentType = ContentType.json;
+      r.write(jsonEncode({'email': email.trim(), 'senha': password}));
+      res = await r.close();
+    } on SocketException {
+      throw SiteException('Sem conexão com o site.');
+    }
+    final j = await _json(res);
+    if (res.statusCode != 200) throw _fail(res, j);
+    final u = (j['usuario'] ?? {}) as Map<String, dynamic>;
+    _token = j['token'] as String;
+    this.email = (u['email'] ?? email.trim()) as String;
+    name = (u['nome'] ?? u['name'] ?? '') as String;
+    store.save({'token': _token, 'email': this.email, 'name': name});
+  }
+
+  Future<void> signOut() async {
+    final t = _token;
+    _token = null;
+    store.clear();
+    if (t == null) return;
+    try {
+      final r = await _http.postUrl(Uri.parse('$api/api/logout'));
+      r.headers.set('authorization', 'Bearer $t');
+      await (await r.close()).drain<void>();
+    } catch (_) {
+      // sem rede: a sessão vence sozinha em 30 dias
+    }
+  }
+
+  /// GET autenticado que devolve JSON.
+  Future<Map<String, dynamic>> getJson(String path) async {
+    final t = _token;
+    if (t == null) throw SiteException('Entre na sua conta do site.');
+    final HttpClientResponse res;
+    try {
+      final r = await _http.getUrl(Uri.parse('$api$path'));
+      r.headers.set('authorization', 'Bearer $t');
+      res = await r.close();
+    } on SocketException {
+      throw SiteException('Sem conexão com o site.');
+    }
+    final j = await _json(res);
+    if (res.statusCode != 200) throw _fail(res, j);
+    return j;
+  }
+
+  /// Abre um link de download (já assinado, sem o token da conta).
+  Future<HttpClientResponse> openDownload(String url, {int from = 0}) async {
+    final r = await _http.getUrl(Uri.parse(url));
+    if (from > 0) r.headers.set('range', 'bytes=$from-');
+    return r.close();
+  }
+}

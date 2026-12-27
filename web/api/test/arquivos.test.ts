@@ -181,3 +181,36 @@ describe('Dropbox real (com fetch de mentira)', () => {
     expect(chamadas.filter((c) => c.url.endsWith('/oauth2/token'))).toHaveLength(1); // token reaproveitado
   });
 });
+
+describe('pacote para o app (bundle)', () => {
+  it('lista o playvs-song.json e só os arquivos prontos, com link de download', async () => {
+    const s = await sobe('Bateria.wav', 100); await s.confirma();
+    await sobe('Pendente.wav', 50); // enviado mas não confirmado
+    const r = await j(await chama(`/api/songs/${musica}/bundle`, { token: a }));
+    expect(r.song).toMatchObject({ format: 1, id: musica, title: 'Aleluia', ownerId: 'a@ex.com' });
+    expect(r.files).toHaveLength(1);
+    expect(r.files[0]).toMatchObject({ name: 'Bateria.wav', size: 100, contentHash: 'h100', kind: 'banda', ready: true });
+    expect(r.files[0].url).toBe(`https://dl.test/site/a@ex.com/${musica}/Bateria.wav`);
+  });
+  it('só o dono; lixeira dá 404; sem Dropbox dá 503', async () => {
+    expect((await chama(`/api/songs/${musica}/bundle`, { token: b })).status).toBe(404);
+    env = { DB: env.DB };
+    expect((await chama(`/api/songs/${musica}/bundle`, { token: a })).status).toBe(503);
+    env = { DB: env.DB, dropbox: dbx };
+    await chama(`/api/songs/${musica}`, { token: a, method: 'DELETE' });
+    expect((await chama(`/api/songs/${musica}/bundle`, { token: a })).status).toBe(404);
+  });
+  it('a lista de músicas traz quantos arquivos prontos e o total em bytes', async () => {
+    const s = await sobe('A.wav', 100); await s.confirma();
+    const s2 = await sobe('B.wav', 30); await s2.confirma();
+    await sobe('C.wav', 7);
+    const m = (await j(await chama('/api/songs', { token: a }))).musicas[0];
+    expect([m.fileCount, m.totalBytes]).toEqual([2, 130]);
+  });
+  it('remover um arquivo muda a data de alteração (o app percebe que mudou)', async () => {
+    const s = await sobe('A.wav', 100); await s.confirma();
+    await env.DB!.prepare('UPDATE musicas SET alterado_em = 1').run();
+    await chama(`/api/songs/${musica}/files/${s.id}`, { token: a, method: 'DELETE' });
+    expect((await j(await chama(`/api/songs/${musica}`, { token: a }))).musica.updatedAt).not.toBe(new Date(1).toISOString());
+  });
+});

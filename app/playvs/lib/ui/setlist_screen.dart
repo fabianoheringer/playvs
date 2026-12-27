@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../controller/show_controller.dart';
 import '../model/app_data.dart';
+import 'site_dialog.dart';
 import 'stage_screen.dart' show formatTime;
 import 'theme.dart';
 
@@ -140,6 +141,13 @@ class _SetlistScreenState extends State<SetlistScreen> {
                       style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
                 ),
                 if (locked) const Text('Tocando: pare para mudar  ', style: TextStyle(color: PvColors.warning)),
+                OutlinedButton.icon(
+                  key: const Key('setlist-site'),
+                  onPressed: locked || importing ? null : () => showSiteDialog(context, c),
+                  icon: const Icon(Icons.cloud_download_outlined),
+                  label: const Text('Músicas do site'),
+                ),
+                const SizedBox(width: 8),
                 FilledButton.icon(
                   key: const Key('setlist-add'),
                   onPressed: locked || importing ? null : _addFolders,
