@@ -79,9 +79,10 @@ ChordChart _gridOnly(Song? song) {
   final info = song == null ? null : _infoCache.putIfAbsent(song.folder, () => readSongInfo(song.folder));
   final ts = RegExp(r'^(\d+)/(\d+)$').firstMatch(info?.timeSignature ?? '');
   return ChordChart(
-    bpm: a?.bpm ?? info?.bpm?.toDouble() ?? 120,
+    bpm: info?.bpm?.toDouble() ?? a?.bpm ?? 120,
     key: a?.key,
-    beatsPerBar: a?.beatsPerBar ?? (ts == null ? 4 : int.parse(ts.group(1)!)),
+    beatsPerBar: ts != null ? int.parse(ts.group(1)!) : a?.beatsPerBar ?? 4,
+    beatUnit: ts == null ? 4 : int.parse(ts.group(2)!),
     startSeconds: a?.startSeconds ?? 0,
   );
 }

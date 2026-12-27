@@ -10,6 +10,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 - A faixa de estado da interface fica só em Saídas. Nas outras telas aparece uma barra vermelha apenas quando há problema (falha de áudio, interface desconectada), com o botão "Ocultar".
 - Palco: sem seções nem acordes, mostra a linha do tempo da música inteira (onda e compassos) em vez do aviso.
 - Montagem: "Letras" e "Seções" já ficam ligados sem cifra (o BPM e o compasso vêm dos dados da música ou do detectado). Na linha do tempo, segurar e arrastar leva a barra de posição, para ajuste fino; Shift + roda anda a vista.
+- Correção: o BPM e o compasso dos dados da música (ex.: 6/8) valem na grade nova e em "Seções pela guia", em vez do compasso detectado (que mostrava 6/4).
 - Ainda não vão para a nuvem: seções, cifra e letras (só stems e dados da música).
 
 ## 0.15.1 – 27/12/2026

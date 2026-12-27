@@ -262,6 +262,13 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Seções sugeridas pela stem guia (spec 0006): a pessoa revisa no diálogo e o resultado
   /// substitui as seções do rascunho, que só vai para o disco ao salvar.
   Future<void> _suggestFromGuide(Song song, ChordChart d) async {
+    // Cifra ainda sem seções: BPM e compasso dos dados da música valem (o detectado pode errar).
+    if (d.sections.isEmpty) {
+      final base = _fromAnalysis(song);
+      d.bpm = base.bpm;
+      d.beatsPerBar = base.beatsPerBar;
+      d.beatUnit = base.beatUnit;
+    }
     final got = await showGuideSectionsDialog(context, song, d);
     if (got == null || !mounted) return;
     // Início pela pré-contagem da guia (R10), arredondado ao milissegundo.
@@ -381,13 +388,14 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Cifra nova com o que foi detectado nos WAVs (BPM, tom, compasso, início), sem seções.
   ChordChart _fromAnalysis(Song song) {
     final a = song.analysis;
-    // BPM e compasso dos dados da música valem quando nada foi detectado.
+    // Os dados da música (BPM e compasso) valem mais que o detectado.
     final info = readSongInfo(song.folder);
     final ts = RegExp(r'^(\d+)/(\d+)$').firstMatch(info?.timeSignature ?? '');
     return ChordChart(
-      bpm: a?.bpm ?? info?.bpm?.toDouble() ?? 120,
+      bpm: info?.bpm?.toDouble() ?? a?.bpm ?? 120,
       key: a?.key,
-      beatsPerBar: a?.beatsPerBar ?? (ts == null ? 4 : int.parse(ts.group(1)!)),
+      beatsPerBar: ts != null ? int.parse(ts.group(1)!) : a?.beatsPerBar ?? 4,
+      beatUnit: ts != null ? int.parse(ts.group(2)!) : 4,
       startSeconds: a?.startSeconds ?? 0,
     );
   }
