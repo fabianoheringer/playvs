@@ -129,7 +129,21 @@ class HomeShellState extends State<HomeShell> {
       child: Row(children: [
         const Icon(Icons.warning_amber, size: 18, color: PvColors.error),
         const SizedBox(width: 8),
-        Expanded(child: Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: PvColors.error))),
+        // Toque no texto abre a mensagem inteira (caminhos longos ficam cortados na barra).
+        Expanded(
+          child: InkWell(
+            key: const Key('problem-text'),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Aviso'),
+                content: SingleChildScrollView(child: SelectableText(t)),
+                actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar'))],
+              ),
+            ),
+            child: Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: PvColors.error)),
+          ),
+        ),
         TextButton(key: const Key('problem-hide'), onPressed: () => setState(() => _hiddenProblem = t), child: const Text('Ocultar')),
       ]),
     );
