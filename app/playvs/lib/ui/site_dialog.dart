@@ -48,6 +48,18 @@ String siteFolderFor(String root, SongInfo info) {
   }
 }
 
+/// Título sem acento, caixa nem espaços repetidos: a comparação para achar música repetida.
+String normalizeTitle(String v) {
+  const from = 'àáâãäåèéêëìíîïòóôõöùúûüçñ';
+  const to = 'aaaaaaeeeeiiiiooooouuuucn';
+  final b = StringBuffer();
+  for (final ch in v.toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    b.write(i < 0 ? ch : to[i]);
+  }
+  return b.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
 /// Onde ficam as músicas baixadas (cache) e as pastas das músicas enviadas pelo computador.
 String libraryCacheRoot(String dataDir) => p.join(dataDir, 'biblioteca');
 String uploadedRoot(String dataDir) => p.join(libraryCacheRoot(dataDir), '_enviadas');
@@ -72,6 +84,8 @@ class _SiteDialogState extends State<_SiteDialog> {
   double? _progress;
   String? _message;
   bool _error = false;
+  CancelToken? _cancel; // enquanto baixa ou envia
+  bool _canCancel = false;
 
   CloudStorage get _storage => CloudStorage(deps.session);
 
@@ -96,6 +110,8 @@ class _SiteDialogState extends State<_SiteDialog> {
       _error = error;
       _busy = false;
       _progress = null;
+      _cancel = null;
+      _canCancel = false;
     });
   }
 
@@ -144,34 +160,73 @@ class _SiteDialogState extends State<_SiteDialog> {
     });
   }
 
+  void _cancelNow() {
+    _cancel?.cancel();
+    setState(() => _message = 'Cancelando...');
+  }
+
   Future<void> _add(LibrarySong s) async {
     final dest = siteFolderFor(libraryCacheRoot(deps.dataDir), s.info);
+    // Já está no app (esta mesma música da nuvem, em qualquer pasta): não adiciona de novo.
+    final have = widget.c.songWithCloudId(s.info.id);
+    if (have != null && !p.equals(have.folder, dest)) {
+      if (widget.c.isInSetlist(have)) {
+        _say('"${s.info.title}" já está na setlist.');
+      } else {
+        widget.c.addToSetlist(have);
+        _say('"${s.info.title}" já estava no app: só entrou na setlist.');
+      }
+      return;
+    }
+    if (have != null && widget.c.isInSetlist(have)) {
+      _say('"${s.info.title}" já está na setlist.');
+      return;
+    }
+    final cancel = CancelToken();
     setState(() {
+      _cancel = cancel;
+      _canCancel = true;
       _busy = true;
       _progress = 0;
       _message = 'Baixando "${s.info.title}"...';
       _error = false;
     });
     try {
-      final changed = await _storage.sync(s.info.id, dest, onProgress: (done, total) {
+      final changed = await _storage.sync(s.info.id, dest, cancel: cancel, onProgress: (done, total) {
         if (mounted) setState(() => _progress = total == 0 ? 1 : done / total);
       });
+      if (mounted) setState(() => _canCancel = false); // a conversão não para no meio
       final existing = widget.c.songInFolder(dest);
       if (!changed && existing != null) {
+        widget.c.reloadChart(existing);
         widget.c.addToSetlist(existing);
-        _say('Pronto: "${s.info.title}" está na setlist.');
+        _say(_chartNote(_storage.lastChart, 'Pronto: "${s.info.title}" está na setlist.'));
         return;
       }
       if (mounted) setState(() => _message = 'Convertendo para 48 kHz e descartando o original...');
       final problems = await widget.c.addFolders([dest], discardOriginals: true);
-      if (widget.c.songInFolder(dest) != null) _storage.markImported(dest);
-      _say(problems.isEmpty ? 'Pronto: "${s.info.title}" está na setlist.' : 'Na setlist, mas: ${problems.join('; ')}', error: problems.isNotEmpty);
+      final added = widget.c.songInFolder(dest);
+      if (added != null) {
+        _storage.markImported(dest);
+        widget.c.reloadChart(added);
+      }
+      _say(problems.isEmpty ? _chartNote(_storage.lastChart, 'Pronto: "${s.info.title}" está na setlist.') : 'Na setlist, mas: ${problems.join('; ')}', error: problems.isNotEmpty);
+    } on SiteCancelled {
+      _say('Download cancelado. O que já veio fica guardado para continuar depois.');
     } on SiteException catch (e) {
       _say('${e.message} O que já veio não é baixado de novo.', error: true);
     } catch (e) {
       _say('O download parou: $e. O que já veio não é baixado de novo.', error: true);
     }
   }
+
+  String _chartNote(ChartSync r, String ok) => r == ChartSync.conflict
+      ? '$ok Atenção: a cifra mudou na nuvem e aqui; ficou a daqui. Resolva em Montagem > Sincronizar.'
+      : r == ChartSync.pulled
+          ? '$ok Seções, cifra e letras vieram da nuvem.'
+          : ok;
+
+  String _norm(String v) => normalizeTitle(v);
 
   /// Pastas do computador: copia só os WAV/MP3 para a pasta do app (a original não é tocada),
   /// converte para 48 kHz descartando a cópia, envia à nuvem e põe na setlist.
@@ -180,17 +235,32 @@ class _SiteDialogState extends State<_SiteDialog> {
     if (dirs.isEmpty) return;
     final ok = <String>[];
     final bad = <String>[];
+    final cancel = CancelToken();
+    setState(() => _cancel = cancel);
+    // Músicas que já existem: na nuvem (lista aberta) ou no app. Pelo título, sem acento nem caixa.
+    final known = <String, String>{
+      for (final s in _songs ?? const <LibrarySong>[]) _norm(s.info.title): 'na biblioteca',
+      for (final x in widget.c.data.songs.values) _norm(x.title): 'no app',
+    };
     for (final dir in dirs) {
       final name = p.basename(dir);
+      if (cancel.cancelled) break;
+      final dest = p.join(uploadedRoot(deps.dataDir), siteFolderName(name));
+      var info = readSongInfoSafe(dest);
+      // Retomar um envio que parou antes é permitido (a pasta já é desta música); música repetida não.
+      final resuming = info != null;
+      if (!resuming && known.containsKey(_norm(name))) {
+        bad.add('$name: já existe ${known[_norm(name)]}');
+        continue;
+      }
       setState(() {
         _busy = true;
+        _canCancel = true;
         _progress = null;
         _message = 'Lendo "$name"...';
         _error = false;
       });
       try {
-        final dest = p.join(uploadedRoot(deps.dataDir), siteFolderName(name));
-        var info = readSongInfoSafe(dest);
         if (info == null) {
           info = SongInfo(id: newUuid(), title: name);
           Directory(dest).createSync(recursive: true);
@@ -201,21 +271,30 @@ class _SiteDialogState extends State<_SiteDialog> {
           writeSongInfo(dest, info);
         }
         if (widget.c.songInFolder(dest) == null) {
-          if (mounted) setState(() => _message = 'Convertendo "$name" para 48 kHz...');
+          if (mounted) {
+            setState(() {
+              _canCancel = false;
+              _message = 'Convertendo "$name" para 48 kHz...';
+            });
+          }
           final problems = await widget.c.addFolders([dest], discardOriginals: true);
           if (widget.c.songInFolder(dest) == null) {
             bad.add('$name: ${problems.isEmpty ? 'não consegui importar' : problems.join('; ')}');
             continue;
           }
+          if (mounted) setState(() => _canCancel = true);
         }
         if (mounted) setState(() => _message = 'Enviando "$name" para a nuvem...');
-        await _storage.upload(dest, onProgress: (done, total) {
+        await _storage.uploadWithChart(dest, cancel: cancel, onProgress: (done, total) {
           if (mounted) setState(() => _progress = total == 0 ? 1 : done / total);
         });
         widget.c.addToSetlist(widget.c.songInFolder(dest)!);
         ok.add(name);
+      } on SiteCancelled {
+        bad.add('$name: cancelado (o que já subiu não repete)');
+        break;
       } on SiteException catch (e) {
-        bad.add('$name: ${e.message}');
+        bad.add('$name: ${e.code == 'musica_duplicada' ? 'já existe na biblioteca' : e.message}');
       } catch (e) {
         bad.add('$name: $e');
       }
@@ -223,9 +302,14 @@ class _SiteDialogState extends State<_SiteDialog> {
     await _load();
     final parts = [
       if (ok.isNotEmpty) 'Enviadas e na setlist: ${ok.join(', ')}.',
-      if (bad.isNotEmpty) 'Não deu: ${bad.join(' | ')}. Escolha a pasta de novo para tentar outra vez; o que já subiu não repete.',
+      if (bad.isNotEmpty) 'Não entrou: ${bad.join(' | ')}.',
     ];
     _say(parts.join(' '), error: bad.isNotEmpty);
+  }
+
+  bool _inSetlist(LibrarySong s) {
+    final have = widget.c.songWithCloudId(s.info.id);
+    return have != null && widget.c.isInSetlist(have);
   }
 
   List<LibrarySong> _filtered() {
@@ -299,11 +383,21 @@ class _SiteDialogState extends State<_SiteDialog> {
                   ].join(' · ')),
                   trailing: OutlinedButton(
                     key: Key('site-add-${s.info.id}'),
-                    onPressed: _busy || s.bytes == 0 ? null : () => _add(s),
-                    child: const Text('Adicionar'),
+                    onPressed: _busy || s.bytes == 0 || _inSetlist(s) ? null : () => _add(s),
+                    child: Text(_inSetlist(s) ? 'Na setlist' : 'Adicionar'),
                   ),
                 ),
               if (_progress != null) LinearProgressIndicator(key: const Key('site-progress'), value: _progress),
+              if (_busy && _cancel != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: const Key('site-cancel'),
+                    onPressed: _canCancel ? _cancelNow : null,
+                    icon: const Icon(Icons.close),
+                    label: const Text('Cancelar'),
+                  ),
+                ),
             ],
             if (_message != null) ...[
               const SizedBox(height: 8),

@@ -14,6 +14,8 @@ const MSGS = {
   cota_excedida: 'Cota de armazenamento excedida.',
   arquivo_grande: 'Arquivo acima de 1 GB.',
   nome_ja_existe: 'Já existe um arquivo com esse nome nesta música.',
+  musica_duplicada: 'Já existe uma música com esse título e artista na sua biblioteca.',
+  conflito: 'A cifra mudou em outro lugar.',
   dropbox_nao_configurado: 'O Dropbox ainda não foi ligado ao servidor.',
   dropbox_indisponivel: 'Dropbox indisponível, tente de novo.',
   tamanho_diferente: 'O envio veio incompleto; tente de novo.',

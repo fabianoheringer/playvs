@@ -19,6 +19,9 @@ import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
 import 'library_dialog.dart';
 import 'lyrics_panel.dart';
+import '../storage/cloud_storage.dart';
+import '../storage/site_session.dart';
+import 'site_dialog.dart';
 import 'song_info_dialog.dart';
 import 'theme.dart';
 import 'widgets/arrange_player.dart';
@@ -256,6 +259,68 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       c.arrangeDrafts.remove(song.id);
       setState(() => dirty = false);
       _say('Salvo.');
+      _cloudSync(song, afterSave: true); // seções, cifra e letras também vão para a nuvem
+    }
+  }
+
+  /// Sincroniza a cifra (seções, acordes, letras) com a nuvem. Depois de salvar só avisa o que
+  /// mudou; conflito (mudou nos dois lados) pergunta qual vale, e a local vai para um arquivo de segurança.
+  Future<void> _cloudSync(Song song, {bool afterSave = false}) async {
+    final deps = SiteDeps.instance;
+    if (!deps.session.signedIn) {
+      if (!afterSave) _say('Entre na conta em Setlist > Adicionar música para sincronizar com a nuvem.', error: true);
+      return;
+    }
+    if (!afterSave && dirty) {
+      _say('Salve ou descarte as alterações antes de sincronizar.', error: true);
+      return;
+    }
+    final info = c.infoOf(song);
+    if (info == null) return;
+    final cloud = CloudStorage(deps.session);
+    try {
+      var r = await cloud.syncChart(song.folder, info.id);
+      if (r == ChartSync.conflict && mounted) {
+        final useCloud = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('A cifra mudou na nuvem e aqui'),
+            content: const Text('Qual vale? Se escolher a da nuvem, a sua fica guardada ao lado '
+                '(playvs.cifra.local-antes-da-nuvem.txt).'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Decidir depois')),
+              TextButton(key: const Key('cloud-use-mine'), onPressed: () => Navigator.pop(context, false), child: const Text('Enviar a minha')),
+              FilledButton(key: const Key('cloud-use-cloud'), onPressed: () => Navigator.pop(context, true), child: const Text('Usar a da nuvem')),
+            ],
+          ),
+        );
+        if (useCloud == null) {
+          _say('A cifra mudou na nuvem e aqui; nada foi trocado. Use Sincronizar quando quiser decidir.', error: true);
+          return;
+        }
+        await cloud.resolveChart(song.folder, info.id, useCloud: useCloud);
+        r = useCloud ? ChartSync.pulled : ChartSync.pushed;
+      }
+      if (!mounted) return;
+      switch (r) {
+        case ChartSync.pulled:
+          c.reloadChart(song);
+          songId = null;
+          setState(() => _sync(song));
+          _say('Cifra atualizada com a da nuvem.');
+        case ChartSync.pushed:
+          _say(afterSave ? 'Salvo e enviado para a nuvem.' : 'Enviado para a nuvem.');
+        case ChartSync.inSync:
+          if (!afterSave) _say('Em dia com a nuvem.');
+        case ChartSync.notInCloud:
+          if (!afterSave) _say('Esta música ainda não está na nuvem: use Setlist > Adicionar música > Enviar do computador.', error: true);
+        default:
+          break;
+      }
+    } on SiteException catch (e) {
+      _say(afterSave ? 'Salvo no computador; a nuvem não foi atualizada: ${e.message}' : e.message, error: true);
+    } catch (e) {
+      _say('Não consegui sincronizar com a nuvem: $e', error: true);
     }
   }
 
@@ -568,6 +633,15 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               ),
             ),
           ],
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Sincronizar seções, cifra e letras com a nuvem',
+            child: IconButton(
+              key: const Key('arrange-cloud-sync'),
+              onPressed: c.isPlaying ? null : () => _cloudSync(song),
+              icon: const Icon(Icons.sync),
+            ),
+          ),
           const SizedBox(width: 8),
           FilledButton.icon(
             key: const Key('arrange-save'),

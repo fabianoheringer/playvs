@@ -20,3 +20,8 @@ orientação jurídica sobre compartilhamento, decidir cota e preço.
 
 Ordem recomendada: E0 → E1 → E2 → E3 (já dá para enviar stems) → E6 (valida o ciclo site → app
 com o Fabiano) → E5 → E4 → E7 → E8.
+
+## Adendo 27/12/2026: sincronização da cifra e música repetida
+- Seções, acordes e letras ficam no texto do `playvs.cifra.txt`, guardado na música (campo `cifra`, com versão). `GET/PUT /api/songs/:id/chart`; o PUT leva `baseRev` e, com versão velha, a API devolve 409 `conflito` com a atual (nada é sobrescrito em silêncio). O app guarda a última versão sincronizada em `playvs-site-sync.json` e, se mudou nos dois lados, pergunta qual vale (a local vai para um arquivo de segurança).
+- A edição da cifra no navegador continua na E5; por ora o site só guarda e o app edita.
+- Música repetida: título e artista iguais (sem acento nem caixa) a outra fora da lixeira do mesmo dono dão 409 `musica_duplicada` ao criar ou renomear. O app também compara com as músicas que já tem.
