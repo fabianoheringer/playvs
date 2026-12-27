@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.15.1 – 27/12/2026
+- Músicas do site: a lista mostra todas as músicas da conta; as que ainda não têm stems prontos no site aparecem avisadas e com o botão Baixar desligado.
+
 ## 0.15.0 – 27/12/2026
 - Músicas do site: na Setlist, o novo botão "Músicas do site" entra na sua conta do site PlayTracks (e-mail e senha criados pelo administrador), lista as músicas que já têm stems e baixa a que você escolher, já adicionando na setlist. O click e a guia escolhidos no site vão para o bus certo.
 - O download confere o tamanho e o hash de cada arquivo, retoma o que ficou pela metade e não baixa de novo o que já veio. Nunca com a música tocando. A sessão fica guardada protegida pelo Windows; "Sair da conta" apaga.

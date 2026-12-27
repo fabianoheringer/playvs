@@ -99,7 +99,7 @@ class _SiteDialogState extends State<_SiteDialog> {
       setState(() {
         _songs = s;
         _busy = false;
-        _message = s.isEmpty ? 'Nenhuma música com stems no site ainda.' : null;
+        _message = s.isEmpty ? 'Nenhuma música na sua conta do site ainda.' : null;
         _error = false;
       });
     } on SiteException catch (e) {
@@ -195,11 +195,11 @@ class _SiteDialogState extends State<_SiteDialog> {
                     if (s.info.artist.isNotEmpty) s.info.artist,
                     if (s.info.originalKey.isNotEmpty) 'Tom ${s.info.originalKey}',
                     if (s.info.bpm != null) '${s.info.bpm!.round()} BPM',
-                    _size(s.bytes),
+                    s.bytes == 0 ? 'sem stems prontos no site (envie pelo navegador)' : _size(s.bytes),
                   ].join(' · ')),
                   trailing: OutlinedButton(
                     key: Key('site-download-${s.info.id}'),
-                    onPressed: _busy ? null : () => _download(s),
+                    onPressed: _busy || s.bytes == 0 ? null : () => _download(s),
                     child: const Text('Baixar'),
                   ),
                 ),

@@ -15,6 +15,7 @@ class CloudStorage implements LibraryStorage {
   CloudStorage(this.session);
   final SiteSession session;
 
+  /// Todas as músicas da conta; as sem stems prontos vêm com `bytes == 0` (a tela mostra e não deixa baixar).
   @override
   Future<List<LibrarySong>> listSongs() async {
     final j = await session.getJson('/api/songs');
@@ -22,7 +23,6 @@ class CloudStorage implements LibraryStorage {
     for (final m in (j['musicas'] as List? ?? const [])) {
       final s = m as Map<String, dynamic>;
       final count = (s['fileCount'] as num?)?.toInt() ?? 0;
-      if (count == 0) continue; // sem stems ainda: não dá para tocar
       final bytes = (s['totalBytes'] as num?)?.toInt() ?? 0;
       out.add(LibrarySong(info: SongInfo.fromJson(s), bytes: bytes, version: '${s['updatedAt']}:$bytes:$count'));
     }

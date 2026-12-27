@@ -146,11 +146,11 @@ void main() {
   group('CloudStorage', () {
     setUp(() => session.signIn('a@ex.com', 'senha-correta'));
 
-    test('lista só as músicas com stems, com os dados do app', () async {
+    test('lista todas as músicas; as sem stems prontos vêm com 0 bytes', () async {
       final l = await CloudStorage(session).listSongs();
-      expect(l.map((s) => s.info.title), ['Aleluia']);
-      expect(l.single.info.originalKey, 'G');
-      expect(l.single.bytes, 10);
+      expect(l.map((s) => s.info.title), ['Aleluia', 'Sem stems']);
+      expect(l.first.info.originalKey, 'G');
+      expect([l.first.bytes, l.last.bytes], [10, 0]);
     });
 
     test('baixa os arquivos conferidos, grava playvs-song.json e os papéis para o importador', () async {
