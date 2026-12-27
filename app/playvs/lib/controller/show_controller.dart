@@ -15,6 +15,7 @@ import '../model/audio_analysis.dart';
 import '../model/chord_chart.dart';
 import '../model/importer.dart';
 import '../model/mix.dart';
+import '../model/song_info.dart';
 import '../model/store.dart';
 import '../model/waveform.dart';
 import 'stage_cues.dart';
@@ -912,8 +913,73 @@ class ShowController extends ChangeNotifier {
     return errors;
   }
 
+  // ------------------------------------------------ BPM e compasso: uma fonte só (dados da música)
+  final Map<String, (DateTime, SongInfo?)> _infos = {};
+
+  /// Dados da música (`playvs-song.json`), relidos só quando o arquivo muda. Nulo se não existe.
+  SongInfo? infoOf(Song song) {
+    final f = File(p.join(song.folder, kSongInfoName));
+    if (!f.existsSync()) return null;
+    final m = f.lastModifiedSync();
+    final hit = _infos[song.id];
+    if (hit != null && hit.$1 == m) return hit.$2;
+    SongInfo? info;
+    try {
+      info = readSongInfo(song.folder);
+    } catch (_) {
+      info = null;
+    }
+    _infos[song.id] = (m, info);
+    return info;
+  }
+
+  static final _tsRe = RegExp(r'^(\d+)\s*/\s*(4|8)$');
+
+  /// Põe na [chart] o BPM e o compasso dos dados da música: eles mandam em tudo (Palco, Montagem,
+  /// seções pela guia, acordes). O BPM e o compasso escritos na cifra em arquivo não valem mais.
+  void unifyTiming(Song song, ChordChart chart) {
+    final info = infoOf(song);
+    if (info == null) return;
+    final bpm = info.bpm;
+    if (bpm != null && bpm >= 20 && bpm <= 400) chart.bpm = bpm;
+    final m = _tsRe.firstMatch(info.timeSignature.trim());
+    if (m != null) {
+      chart.beatsPerBar = int.parse(m.group(1)!).clamp(1, 16);
+      chart.beatUnit = int.parse(m.group(2)!);
+    }
+  }
+
+  /// Grava BPM e/ou compasso nos dados da música (cria o arquivo se faltar) e atualiza a cifra
+  /// aberta na memória. [onlyIfEmpty]: só preenche o que os dados ainda não têm (sugestões).
+  void setSongTiming(Song song, {double? bpm, String? timeSignature, bool onlyIfEmpty = false}) {
+    final info = infoOf(song) ?? SongInfo(id: song.id, title: song.title);
+    var changed = false;
+    if (bpm != null && (!onlyIfEmpty || info.bpm == null)) {
+      info.bpm = bpm;
+      changed = true;
+    }
+    if (timeSignature != null && (!onlyIfEmpty || !_tsRe.hasMatch(info.timeSignature.trim()))) {
+      info.timeSignature = timeSignature;
+      changed = true;
+    }
+    if (!changed) return;
+    try {
+      writeSongInfo(song.folder, info);
+    } catch (_) {
+      return;
+    }
+    _infos.remove(song.id);
+    final chart = _charts[song.id];
+    if (chart != null) unifyTiming(song, chart);
+    notifyListeners();
+  }
+
   ChordChart? chartFor(Song song) {
-    if (_charts.containsKey(song.id)) return _charts[song.id];
+    if (_charts.containsKey(song.id)) {
+      final c = _charts[song.id];
+      if (c != null) unifyTiming(song, c); // dados da música podem ter mudado (diálogo, outro lugar)
+      return c;
+    }
     ChordChart? chart;
     chartErrors.remove(song.id);
     final path = song.chartPath ?? p.join(song.folder, kChartName);
@@ -921,6 +987,7 @@ class ShowController extends ChangeNotifier {
     if (f.existsSync()) {
       try {
         chart = ChordChart.parse(f.readAsStringSync());
+        unifyTiming(song, chart);
         song.chartPath = path;
       } on ChordChartError catch (e) {
         chartErrors[song.id] = e.toString();
@@ -944,6 +1011,9 @@ class ShowController extends ChangeNotifier {
 
   /// Grava a cifra na pasta da música; devolve o erro, ou nulo se deu certo.
   String? saveChart(Song song, ChordChart chart) {
+    // Cifra vinda de fora com BPM/compasso e dados da música vazios: os dados passam a ter esses valores.
+    setSongTiming(song, bpm: chart.bpm, timeSignature: '${chart.beatsPerBar}/${chart.beatUnit}', onlyIfEmpty: true);
+    unifyTiming(song, chart);
     final path = p.join(song.folder, kChartName);
     try {
       File(path).writeAsStringSync(chart.write(), flush: true);
@@ -1013,6 +1083,8 @@ class ShowController extends ChangeNotifier {
       final a = await _analyzer(AnalysisRequest.forSong(song));
       if (a == null) return null;
       song.analysis = a;
+      // O detectado só preenche o que os dados da música ainda não têm.
+      setSongTiming(song, bpm: a.bpm, timeSignature: a.beatsPerBar == null ? null : '${a.beatsPerBar}/4', onlyIfEmpty: true);
       save();
       return a;
     } catch (e) {
