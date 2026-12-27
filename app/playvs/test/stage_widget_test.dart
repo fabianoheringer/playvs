@@ -113,6 +113,9 @@ void main() {
     await pumpApp(tester, r);
     await tester.tap(find.byKey(const Key('btn-play')));
     await settle(tester, r);
+    // A faixa de estado só aparece em Saídas (pedido de 27/12/2026): confere lá, com a música tocando.
+    await tester.tap(find.byKey(const Key('tab-Saídas')));
+    await tester.pump();
     expect(find.textContaining('Falhas: 0'), findsOneWidget);
 
     r.engine.inject('DISK_UNDERRUN', detail: 'teclas');
@@ -181,7 +184,8 @@ void main() {
         await tester.tap(find.byKey(Key('tab-$tab')));
         await tester.pump();
         expect(tester.takeException(), isNull, reason: 'tela $tab em $size');
-        expect(find.byKey(const Key('status-failures')), findsOneWidget, reason: 'faixa de estado em $tab');
+        // A faixa de estado só aparece em Saídas.
+        expect(find.byKey(const Key('status-failures')), tab == 'Saídas' ? findsOneWidget : findsNothing, reason: 'faixa de estado em $tab');
       }
       await tester.pumpWidget(const SizedBox());
       r.dispose();
@@ -192,6 +196,9 @@ void main() {
     final r = makeRig(engine: FakeEngine(demoReason: 'ponte não carregou'));
     addTearDown(r.dispose);
     await pumpApp(tester, r);
+    expect(find.byKey(const Key('status-demo')), findsNothing); // fora de Saídas a faixa não aparece
+    await tester.tap(find.byKey(const Key('tab-Saídas')));
+    await tester.pump();
     expect(find.byKey(const Key('status-demo')), findsOneWidget);
     expect(find.textContaining('Sem motor: demonstração'), findsWidgets);
   });

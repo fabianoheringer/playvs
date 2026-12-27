@@ -77,7 +77,12 @@ void writeManifest(Song song) {
   tmp.renameSync(f.path);
 }
 
-Future<ImportResult> importFolder(Engine engine, String folder, {String? id, ImportProgress? onProgress}) async {
+/// Importa os WAV/MP3 da pasta: o que não está em 48 kHz é convertido para `playvs-48k/`.
+/// Com [discardOriginals] (pastas que o próprio app administra: cache da biblioteca na nuvem), o original
+/// convertido é apagado no fim: fica só o áudio no padrão do motor, o que poupa espaço e leitura.
+/// Nunca use em pasta do usuário: o original dele não pode ser apagado.
+Future<ImportResult> importFolder(Engine engine, String folder,
+    {String? id, ImportProgress? onProgress, bool discardOriginals = false}) async {
   final scan = await engine.scanFolder(folder);
   if (!scan.ok) return ImportResult(null, [scan.error]);
   final files = [for (final f in scan.json['files'] as List) f as Map<String, dynamic>];
@@ -155,6 +160,18 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
   }
   final info = await engine.songInfo(song.manifestPath);
   if (!info.ok) return ImportResult(null, [...problems, info.error]);
+  if (discardOriginals) {
+    for (final f in good) {
+      final origin = f['origin'];
+      if (origin is! String) continue; // já estava no padrão: o próprio arquivo é o usado
+      try {
+        final o = File(p.join(folder, origin));
+        if (o.existsSync()) o.deleteSync();
+      } catch (e) {
+        problems.add('$origin: não consegui apagar o original depois de converter: $e');
+      }
+    }
+  }
   return ImportResult(song, problems);
 }
 

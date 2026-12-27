@@ -780,8 +780,25 @@ class ShowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A música dessa pasta já está no app (importada antes)?
+  Song? songInFolder(String folder) {
+    for (final x in data.songs.values) {
+      if (p.equals(x.folder, folder)) return x;
+    }
+    return null;
+  }
+
+  /// Põe uma música que já está no app no fim da setlist atual (se ainda não estiver nela).
+  void addToSetlist(Song song) {
+    final s = ensureSetlist();
+    if (s.entries.any((e) => e.songId == song.id)) return;
+    s.entries.add(SetlistEntry(songId: song.id));
+    save();
+    notifyListeners();
+  }
+
   /// Importa pastas de WAVs e põe as músicas no fim da setlist atual. Devolve os problemas.
-  Future<List<String>> addFolders(List<String> folders) async {
+  Future<List<String>> addFolders(List<String> folders, {bool discardOriginals = false}) async {
     final problems = <String>[];
     final s = ensureSetlist();
     for (final f in folders) {
@@ -794,6 +811,7 @@ class ShowController extends ChangeNotifier {
           engine,
           f,
           id: existing.isEmpty ? null : existing.first.id,
+          discardOriginals: discardOriginals,
           onProgress: (done, total) {
             importStatus = 'Convertendo ${p.basename(f)} para 48 kHz: $done de $total';
             notifyListeners();
@@ -812,7 +830,8 @@ class ShowController extends ChangeNotifier {
       }
       data.songs[song.id] = song;
       _charts.remove(song.id);
-      s.entries.add(SetlistEntry(songId: song.id));
+      // Pasta administrada pelo app (cache da nuvem): reimportar não duplica a música na setlist.
+      if (!(discardOriginals && s.entries.any((e) => e.songId == song.id))) s.entries.add(SetlistEntry(songId: song.id));
     }
     importStatus = null;
     save();

@@ -120,7 +120,8 @@ class HomeShellState extends State<HomeShell> {
         listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
         builder: (context, _) => Column(children: [
           _TopBar(tab: tab, onTab: goTo, c: c, u: widget.updates),
-          StatusStrip(c: c),
+          // A faixa de estado só aparece em Saídas (pedido do Fabiano, 27/12/2026).
+          if (tab == 3) StatusStrip(c: c),
           Expanded(
             child: switch (tab) {
               0 => StageScreen(c: c),

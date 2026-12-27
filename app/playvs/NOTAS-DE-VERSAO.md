@@ -3,6 +3,13 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.16.0 – 27/12/2026
+- Biblioteca única na nuvem: em Setlist, "Adicionar música" abre a biblioteca da sua conta PlayTracks. "Adicionar" baixa a música (cópia guardada no computador só para tocar sem internet), já convertida para 48 kHz, e põe na setlist. "Enviar do computador" escolhe pastas de stems, converte, envia para a nuvem e põe na setlist; a pasta original não é mexida.
+- Importar stems agora converte para 48 kHz e descarta o original na cópia do app (economiza espaço e a próxima abertura é mais rápida). Pastas suas escolhidas direto não são apagadas.
+- Setlist: saíram "Músicas do site" e a barra lateral "Antes do show" (gerar músicas de teste, entrar no modo palco).
+- A faixa de estado da interface (falhas, aparelho) aparece só em Saídas.
+- Ainda não vão para a nuvem: seções, cifra e letras (só stems e dados da música).
+
 ## 0.15.1 – 27/12/2026
 - Músicas do site: a lista mostra todas as músicas da conta; as que ainda não têm stems prontos no site aparecem avisadas e com o botão Baixar desligado.
 
