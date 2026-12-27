@@ -90,15 +90,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/asc"
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
           chmod 600 "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
-      - name: Arquivar (assinatura automática pela chave)
+      # Arquivo sem assinar: assinar aqui criava um certificado de desenvolvimento novo a cada build
+      # (o executor é novo toda vez) e a conta Apple enchia. A assinatura de distribuição é gerenciada
+      # pela Apple (nuvem) no export, sem certificado novo.
+      - name: Arquivar (sem assinar)
         run: |
           xcodebuild archive \
             -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
       - name: Exportar e enviar ao TestFlight
         run: |
           cp ios/ExportOptions.plist "$RUNNER_TEMP/ExportOptions.plist"
