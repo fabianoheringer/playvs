@@ -306,17 +306,15 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   Future<void> _paste(Song song) async {
     final d = draft;
     final a = song.analysis;
-    final defaults = d != null
-        ? PasteDefaults(
-            bpm: d.bpm,
-            beatsPerBar: d.beatsPerBar,
-            beatUnit: d.beatUnit,
-            startSeconds: d.startSeconds,
-            sectionCount: d.sections.length)
-        : PasteDefaults(
-            bpm: a?.bpm,
-            beatsPerBar: a?.beatsPerBar ?? 4,
-            startSeconds: a?.startSeconds == null ? 0 : (a!.startSeconds! * 1000).round() / 1000);
+    // BPM e compasso: só dos dados da música (ou do detectado, se os dados ainda estão vazios).
+    final base = _fromAnalysis(song);
+    final info = c.infoOf(song);
+    final defaults = PasteDefaults(
+        bpm: d?.bpm ?? info?.bpm ?? a?.bpm,
+        beatsPerBar: d?.beatsPerBar ?? base.beatsPerBar,
+        beatUnit: d?.beatUnit ?? base.beatUnit,
+        startSeconds: d?.startSeconds ?? (a?.startSeconds == null ? 0 : (a!.startSeconds! * 1000).round() / 1000),
+        sectionCount: d?.sections.length ?? 0);
     final chart = await showChordPasteDialog(context, defaults);
     if (chart == null || !mounted) return;
     // O tom da cifra colada só entra se a cifra aberta não tinha um.

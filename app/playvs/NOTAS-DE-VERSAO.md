@@ -10,7 +10,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 - A faixa de estado da interface fica só em Saídas. Nas outras telas aparece uma barra vermelha apenas quando há problema (falha de áudio, interface desconectada), com o botão "Ocultar".
 - Palco: sem seções nem acordes, mostra a linha do tempo da música inteira (onda e compassos) em vez do aviso.
 - Montagem: "Letras" e "Seções" já ficam ligados sem cifra (o BPM e o compasso vêm dos dados da música ou do detectado). Na linha do tempo, segurar e arrastar leva a barra de posição, para ajuste fino; Shift + roda anda a vista.
-- BPM e compasso agora moram só nos dados da música e mandam em tudo (Palco, Montagem, seções pela guia, acordes). O valor escrito na cifra em arquivo é ignorado; a Montagem edita os dados; cifra, detecção ou "Usar o detectado" só preenchem o que os dados ainda não têm. Corrige o 6/8 que aparecia como 6/4.
+- BPM e compasso agora moram só nos dados da música e mandam em tudo (Palco, Montagem, seções pela guia, acordes). O valor escrito na cifra em arquivo é ignorado; a Montagem edita os dados; cifra, detecção ou "Usar o detectado" só preenchem o que os dados ainda não têm. O diálogo de colar cifra não pergunta mais o BPM (usa o dos dados da música). Corrige o 6/8 que aparecia como 6/4.
 - Ainda não vão para a nuvem: seções, cifra e letras (só stems e dados da música).
 
 ## 0.15.1 – 27/12/2026
