@@ -4,9 +4,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 
-import '../model/importer.dart' show kConvertedDir, kManifestName;
+import '../model/importer.dart' show kChartName, kConvertedDir, kManifestName;
 import '../model/song_info.dart';
 import 'dropbox_storage.dart' show dropboxContentHash;
 import 'library_storage.dart';
@@ -39,6 +40,10 @@ class CloudStorage implements LibraryStorage {
     await sync(songId, dest, onProgress: onProgress);
   }
 
+  /// Resultado da última [sync] para a cifra: `pulled` (veio da nuvem), `conflict` (mudou nos dois
+  /// lados; a local ficou) ou `none`.
+  ChartSync lastChart = ChartSync.inSync;
+
   Map<String, dynamic>? _readSync(String dest) {
     try {
       final j = jsonDecode(File(p.join(dest, kSiteSyncName)).readAsStringSync());
@@ -48,8 +53,15 @@ class CloudStorage implements LibraryStorage {
     }
   }
 
-  void _writeSync(String dest, Map<String, String> files, bool imported) =>
-      File(p.join(dest, kSiteSyncName)).writeAsStringSync(jsonEncode({'files': files, 'imported': imported}));
+  void _writeSync(String dest, Map<String, String> files, bool imported) {
+    final old = _readSync(dest);
+    File(p.join(dest, kSiteSyncName)).writeAsStringSync(jsonEncode({
+      'files': files,
+      'imported': imported,
+      if (old?['chartRev'] != null) 'chartRev': old!['chartRev'],
+      if (old?['chartHash'] != null) 'chartHash': old!['chartHash'],
+    }));
+  }
 
   /// Depois de importar (converter) a pasta no app: o cache está em dia e não precisa baixar de novo.
   void markImported(String dest) {
@@ -61,12 +73,16 @@ class CloudStorage implements LibraryStorage {
   /// Deixa a pasta [dest] igual à música no site. Devolve `false` se nada mudou desde a última
   /// importação (não precisa importar de novo) e `true` se baixou algo (importar, convertendo).
   /// Se o site mudou, o áudio antigo do cache é apagado e tudo vem de novo: simples e sempre correto.
-  Future<bool> sync(String songId, String dest, {Progress? onProgress}) async {
+  Future<bool> sync(String songId, String dest, {Progress? onProgress, CancelToken? cancel}) async {
     final j = await session.getJson('/api/songs/${Uri.encodeComponent(songId)}/bundle');
     final files = [for (final f in (j['files'] as List? ?? const [])) f as Map<String, dynamic>];
     if (files.isEmpty) throw SiteException('A música não tem arquivos prontos no site.');
     final remote = {for (final f in files) f['name'] as String: (f['contentHash'] ?? '') as String};
     final old = _readSync(dest);
+    // A cifra (seções, acordes, letras) vem junto: só substitui a local se ela não mudou desde a última sincronização.
+    Directory(dest).createSync(recursive: true);
+    final cj = j['chart'];
+    lastChart = cj is Map<String, dynamic> ? _pullChart(dest, (cj['rev'] as num).toInt(), (cj['text'] ?? '') as String) : ChartSync.inSync;
     final oldFiles = {for (final e in ((old?['files'] as Map?) ?? const {}).entries) e.key as String: e.value as String};
     final same = oldFiles.length == remote.length && remote.entries.every((e) => oldFiles[e.key] == e.value);
     if (old != null && old['imported'] == true && same && File(p.join(dest, kSongInfoName)).existsSync()) return false;
@@ -86,6 +102,7 @@ class CloudStorage implements LibraryStorage {
     final total = files.fold<int>(0, (s, f) => s + (f['size'] as num).toInt());
     var done = 0;
     for (final f in files) {
+      cancel?.check();
       final name = f['name'] as String;
       final size = (f['size'] as num).toInt();
       final hash = (f['contentHash'] ?? '') as String;
@@ -97,7 +114,7 @@ class CloudStorage implements LibraryStorage {
         onProgress?.call(done, total);
         continue; // viagem interrompida: o que já veio igual não repete
       }
-      await _fetch(f['url'] as String, dst, size, hash, (n) => onProgress?.call(done + n, total));
+      await _fetch(f['url'] as String, dst, size, hash, (n) => onProgress?.call(done + n, total), cancel);
       done += size;
       onProgress?.call(done, total);
     }
@@ -108,7 +125,7 @@ class CloudStorage implements LibraryStorage {
     return true;
   }
 
-  Future<void> _fetch(String url, File dst, int size, String hash, void Function(int) progress) async {
+  Future<void> _fetch(String url, File dst, int size, String hash, void Function(int) progress, CancelToken? cancel) async {
     final part = File('${dst.path}.part');
     for (var round = 0; round < 2; round++) {
       var have = part.existsSync() ? part.lengthSync() : 0;
@@ -126,6 +143,7 @@ class CloudStorage implements LibraryStorage {
         var got = res.statusCode == 206 ? have : 0;
         try {
           await for (final c in res) {
+            cancel?.check();
             sink.writeFromSync(c);
             got += c.length;
             progress(got);
@@ -159,11 +177,87 @@ class CloudStorage implements LibraryStorage {
     File(p.join(dest, 'poc-manifest.json')).writeAsStringSync(const JsonEncoder.withIndent('  ').convert({'stems': stems}));
   }
 
+  // ------------------------------------------------------------------ cifra (seções, acordes, letras)
+  static String _hash(String t) => sha256.convert(utf8.encode(t)).toString();
+
+  File _chartFile(String folder) => File(p.join(folder, kChartName));
+
+  String? _readChart(String folder) {
+    final f = _chartFile(folder);
+    return f.existsSync() ? f.readAsStringSync() : null;
+  }
+
+  void _saveChartState(String folder, int rev, String text) {
+    final st = _readSync(folder) ?? {'files': <String, dynamic>{}, 'imported': false};
+    st['chartRev'] = rev;
+    st['chartHash'] = _hash(text);
+    File(p.join(folder, kSiteSyncName)).writeAsStringSync(jsonEncode(st));
+  }
+
+  /// Compara a cifra local com a da nuvem desde a última sincronização: só a nuvem mudou → baixa;
+  /// só a local → o envio fica para [pushChart]; os dois → conflito (nada é sobrescrito).
+  ChartSync _pullChart(String folder, int cloudRev, String cloudText) {
+    final st = _readSync(folder);
+    final knownRev = (st?['chartRev'] as num?)?.toInt() ?? 0;
+    final knownHash = st?['chartHash'] as String?;
+    final local = _readChart(folder);
+    final localChanged = local != null && local.isNotEmpty && _hash(local) != knownHash;
+    if (cloudRev <= knownRev || cloudText.isEmpty) return localChanged ? ChartSync.pushNeeded : ChartSync.inSync;
+    if (localChanged) return ChartSync.conflict;
+    _chartFile(folder).writeAsStringSync(cloudText);
+    _saveChartState(folder, cloudRev, cloudText);
+    return ChartSync.pulled;
+  }
+
+  /// Sincroniza a cifra da pasta com a música [songId] na nuvem (nos dois sentidos).
+  Future<ChartSync> syncChart(String folder, String songId) async {
+    final id = Uri.encodeComponent(songId);
+    final Map<String, dynamic> cloud;
+    try {
+      cloud = await session.getJson('/api/songs/$id/chart');
+    } on SiteException catch (e) {
+      if (e.status == 404) return ChartSync.notInCloud; // música só local
+      rethrow;
+    }
+    final r = _pullChart(folder, (cloud['rev'] as num).toInt(), (cloud['text'] ?? '') as String);
+    if (r != ChartSync.pushNeeded) return r;
+    return _push(folder, id, (_readChart(folder))!, (cloud['rev'] as num).toInt());
+  }
+
+  Future<ChartSync> _push(String folder, String encodedId, String text, int baseRev) async {
+    try {
+      final j = await session.sendJson('PUT', '/api/songs/$encodedId/chart', {'text': text, 'baseRev': baseRev});
+      _saveChartState(folder, (j['rev'] as num).toInt(), text);
+      return ChartSync.pushed;
+    } on SiteException catch (e) {
+      if (e.code == 'conflito') return ChartSync.conflict;
+      rethrow;
+    }
+  }
+
+  /// Resolve um conflito: [useCloud] troca a local pela da nuvem (a local vai para um arquivo de
+  /// segurança ao lado); senão a local passa por cima da da nuvem.
+  Future<void> resolveChart(String folder, String songId, {required bool useCloud}) async {
+    final id = Uri.encodeComponent(songId);
+    final cloud = await session.getJson('/api/songs/$id/chart');
+    final rev = (cloud['rev'] as num).toInt();
+    if (useCloud) {
+      final local = _readChart(folder);
+      if (local != null) File(p.join(folder, 'playvs.cifra.local-antes-da-nuvem.txt')).writeAsStringSync(local);
+      final text = (cloud['text'] ?? '') as String;
+      _chartFile(folder).writeAsStringSync(text);
+      _saveChartState(folder, rev, text);
+    } else {
+      final r = await _push(folder, id, _readChart(folder) ?? '', rev);
+      if (r != ChartSync.pushed) throw SiteException('A cifra mudou de novo na nuvem. Tente outra vez.');
+    }
+  }
+
   /// Envia a música da pasta [folder] (já importada: com `playvs-manifest.json` e `playvs-song.json`)
   /// para a conta: dados da música e os stems já no padrão 48 kHz. O que já está no site com o mesmo
   /// tamanho não é enviado de novo. Cifra e seções ainda não vão para o site.
   @override
-  Future<void> upload(String folder, {Progress? onProgress}) async {
+  Future<void> upload(String folder, {Progress? onProgress, CancelToken? cancel}) async {
     final info = readSongInfo(folder);
     if (info == null) throw SiteException('A pasta não tem $kSongInfoName.');
     final mf = File(p.join(folder, kManifestName));
@@ -196,6 +290,7 @@ class CloudStorage implements LibraryStorage {
     final total = stems.fold<int>(0, (s, x) => s + x.file.lengthSync());
     var done = 0;
     for (final s in stems) {
+      cancel?.check();
       final size = s.file.lengthSync();
       final have = existing[s.name];
       if (have != null && have['ready'] == true && have['size'] == size) {
@@ -206,11 +301,22 @@ class CloudStorage implements LibraryStorage {
       if (have != null) await session.sendJson('DELETE', '/api/songs/$id/files/${have['id']}');
       final r = await session.sendJson('POST', '/api/songs/$id/files', {'name': s.name, 'size': size});
       final fid = (r['arquivo'] as Map<String, dynamic>)['id'] as String;
-      await session.postFile(r['uploadUrl'] as String, s.file, onProgress: (n) => onProgress?.call(done + n, total));
+      await session.postFile(r['uploadUrl'] as String, s.file, onProgress: (n) => onProgress?.call(done + n, total), cancel: cancel);
       await session.sendJson('POST', '/api/songs/$id/files/$fid/confirm');
       if (s.kind != 'banda') await session.sendJson('PATCH', '/api/songs/$id/files/$fid', {'kind': s.kind});
       done += size;
       onProgress?.call(done, total);
     }
   }
+
+  /// Depois dos stems, a cifra (seções, acordes e letras) também sobe, se a pasta tiver uma.
+  Future<ChartSync> uploadWithChart(String folder, {Progress? onProgress, CancelToken? cancel}) async {
+    await upload(folder, onProgress: onProgress, cancel: cancel);
+    final info = readSongInfo(folder);
+    if (info == null || _readChart(folder) == null) return ChartSync.inSync;
+    return syncChart(folder, info.id);
+  }
 }
+
+/// Estado da cifra depois de sincronizar.
+enum ChartSync { inSync, pulled, pushed, conflict, pushNeeded, notInCloud }

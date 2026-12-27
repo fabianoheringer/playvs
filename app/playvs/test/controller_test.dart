@@ -243,6 +243,20 @@ void main() {
     expect(r.c.chartFor(song)!.bpm, 80);
   });
 
+  test('música da nuvem já no app é reconhecida pelo id, e a setlist diz se ela já está lá', () async {
+    final r = makeRig(songs: 2);
+    addTearDown(r.dispose);
+    final song = r.c.data.songs['s1']!;
+    writeSongInfo(song.folder, SongInfo(id: 'nuvem-1', title: 'Aleluia'));
+    expect(r.c.songWithCloudId('nuvem-1'), same(song));
+    expect(r.c.songWithCloudId('outro'), isNull);
+    final listed = r.c.isInSetlist(song);
+    r.c.addToSetlist(song);
+    expect(r.c.isInSetlist(song), isTrue);
+    r.c.addToSetlist(song); // não duplica
+    expect(r.c.setlist!.entries.where((e) => e.songId == song.id).length, listed ? 1 : 1);
+  });
+
   test('revisão: duas batidas rápidas em próxima não pulam duas músicas', () async {
     final r = makeRig(songs: 3, transitions: {0: Transition.follow, 1: Transition.follow});
     addTearDown(r.dispose);

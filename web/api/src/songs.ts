@@ -5,6 +5,7 @@ import type { Usuario } from './index';
 
 // Mesmos nomes de campo do `playvs-song.json` do app (app/playvs/lib/model/song_info.dart).
 export const FORMATO = 1;
+const MAX_CIFRA = 200_000;
 const LIXEIRA_MS = 30 * 24 * 3600 * 1000;
 const CONHECIDOS = new Set([
   'format', 'id', 'title', 'artist', 'genre', 'originalKey', 'bpm', 'timeSignature',
@@ -15,7 +16,7 @@ interface Linha {
   id: string; dono_id: string; title: string; artist: string; genre: string; original_key: string;
   bpm: number | null; time_signature: string; duration_seconds: number | null; language: string;
   tags: string; notes: string; extra: string; criado_em: number; alterado_em: number; excluido_em: number | null;
-  n_arq?: number; bytes_arq?: number;
+  n_arq?: number; bytes_arq?: number; cifra?: string; cifra_rev?: number; cifra_em?: number | null;
 }
 
 const CONTAGEM = ', (SELECT COUNT(*) FROM arquivos a WHERE a.musica_id = musicas.id AND a.estado = \'ok\') AS n_arq, (SELECT COALESCE(SUM(a.tamanho), 0) FROM arquivos a WHERE a.musica_id = musicas.id AND a.estado = \'ok\') AS bytes_arq';
@@ -91,6 +92,17 @@ function valida(b: Record<string, unknown>, criando: boolean): Campos | string {
 export const buscaUma = (db: D1Database, id: string, dono: string) =>
   db.prepare(`SELECT ${COLUNAS}${CONTAGEM} FROM musicas WHERE id = ? AND dono_id = ?`).bind(id, dono).first<Linha>();
 
+/** Chave de comparação: sem acento, caixa, espaços repetidos nem pontuação das pontas. */
+export const chaveDe = (v: string) =>
+  v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Música já existente (fora da lixeira) do dono com o mesmo título e artista, ou nulo. */
+async function duplicada(db: D1Database, dono: string, title: string, artist: string, exceto?: string): Promise<{ id: string; title: string } | null> {
+  const r = await db.prepare('SELECT id, title, artist FROM musicas WHERE dono_id = ? AND excluido_em IS NULL').bind(dono).all<{ id: string; title: string; artist: string }>();
+  const k = chaveDe(title), a = chaveDe(artist);
+  return r.results.find((x) => x.id !== exceto && chaveDe(x.title) === k && chaveDe(x.artist) === a) ?? null;
+}
+
 async function insere(db: D1Database, id: string, dono: string, c: Campos, agora: number): Promise<void> {
   await db
     .prepare(
@@ -108,7 +120,7 @@ async function insere(db: D1Database, id: string, dono: string, c: Campos, agora
 export async function handleSongs(request: Request, db: D1Database, pathname: string, eu: Usuario, dbx: Dropbox | null = null): Promise<Response> {
   const url = new URL(request.url);
   const agora = Date.now();
-  const m = pathname.match(/^\/api\/songs(?:\/([^/]+)(?:\/(restore|duplicate|song-json))?)?$/);
+  const m = pathname.match(/^\/api\/songs(?:\/([^/]+)(?:\/(restore|duplicate|song-json|chart))?)?$/);
   if (!m) return erro(404, 'not_found');
   const [, id, acao] = m;
 
@@ -140,6 +152,9 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
       if (typeof c === 'string') return erro(400, c);
       const novoId = typeof b.id === 'string' ? b.id.toLowerCase() : crypto.randomUUID();
       if (!UUID.test(novoId)) return erro(400, 'dados_invalidos');
+      if (await buscaUma(db, novoId, eu.id)) return erro(409, 'id_ja_existe');
+      const dup = await duplicada(db, eu.id, c.title ?? '', c.artist ?? '');
+      if (dup) return erro(409, 'musica_duplicada', { existenteId: dup.id, titulo: dup.title });
       try {
         await insere(db, novoId, eu.id, c, agora);
       } catch {
@@ -154,6 +169,19 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
   if (!atual) return erro(404, 'nao_encontrado');
 
   if (acao === 'song-json' && request.method === 'GET') return json(arquivo(atual));
+  if (acao === 'chart') {
+    const linha = await db.prepare('SELECT cifra, cifra_rev, cifra_em FROM musicas WHERE id = ?').bind(id).first<{ cifra: string; cifra_rev: number; cifra_em: number | null }>();
+    const atualCifra = { text: linha?.cifra ?? '', rev: linha?.cifra_rev ?? 0, updatedAt: linha?.cifra_em ? new Date(linha.cifra_em).toISOString() : null };
+    if (request.method === 'GET') return json(atualCifra);
+    if (request.method !== 'PUT') return erro(405, 'method_not_allowed');
+    if (atual.excluido_em) return erro(409, 'na_lixeira');
+    const b = await corpo(request);
+    if (!b || typeof b.text !== 'string' || b.text.length > MAX_CIFRA || typeof b.baseRev !== 'number' || !Number.isInteger(b.baseRev)) return erro(400, 'dados_invalidos');
+    // Versão velha: alguém gravou antes. Devolve a atual para o app decidir (nada é sobrescrito em silêncio).
+    if (b.baseRev !== atualCifra.rev) return erro(409, 'conflito', { rev: atualCifra.rev, text: atualCifra.text });
+    await db.prepare('UPDATE musicas SET cifra = ?, cifra_rev = cifra_rev + 1, cifra_em = ?, alterado_em = ? WHERE id = ?').bind(b.text, agora, agora, id).run();
+    return json({ rev: atualCifra.rev + 1, updatedAt: new Date(agora).toISOString() });
+  }
   if (acao === 'restore' && request.method === 'POST') {
     await db.prepare('UPDATE musicas SET excluido_em = NULL, alterado_em = ? WHERE id = ?').bind(agora, id).run();
     return json({ musica: dto((await buscaUma(db, id, eu.id)) as Linha) });
@@ -177,6 +205,10 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
     if (!b) return erro(400, 'dados_invalidos');
     const c = valida(b, false);
     if (typeof c === 'string') return erro(400, c);
+    if (c.title !== undefined || c.artist !== undefined) {
+      const dup = await duplicada(db, eu.id, c.title ?? atual.title, c.artist ?? atual.artist, id);
+      if (dup) return erro(409, 'musica_duplicada', { existenteId: dup.id, titulo: dup.title });
+    }
     const n = {
       title: c.title ?? atual.title, artist: c.artist ?? atual.artist, genre: c.genre ?? atual.genre,
       original_key: c.originalKey ?? atual.original_key, bpm: c.bpm === undefined ? atual.bpm : c.bpm,

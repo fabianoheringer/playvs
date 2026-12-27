@@ -24,6 +24,8 @@ class FakeSite {
   final created = <Map<String, dynamic>>[]; // músicas criadas pelo app
   final uploaded = <String, List<int>>{}; // nome -> bytes recebidos
   final ready = <String>{};
+  String chartText = '';
+  int chartRev = 0;
   String get base => 'http://localhost:${server.port}';
 
   Future<void> start() async {
@@ -92,9 +94,20 @@ class FakeSite {
           ]
         });
       }
+      if ((path == '/api/songs/m1/chart' || path == '/api/songs/novo/chart') && r.method == 'GET') {
+        return json({'text': chartText, 'rev': chartRev});
+      }
+      if ((path == '/api/songs/m1/chart' || path == '/api/songs/novo/chart') && r.method == 'PUT') {
+        final b = jsonDecode(body) as Map<String, dynamic>;
+        if (b['baseRev'] != chartRev) return json({'error': 'conflito', 'rev': chartRev, 'text': chartText}, 409);
+        chartText = b['text'] as String;
+        chartRev++;
+        return json({'rev': chartRev});
+      }
       if (path == '/api/songs/m1/bundle') {
         return json({
           'song': {'format': 1, 'id': 'm1', 'title': 'Aleluia', 'artist': 'Coral', 'originalKey': 'G', 'tags': [], 'updatedAt': '2026-12-26T10:00:00.000Z', 'ownerId': 'u1', 'license': 'x'},
+          'chart': {'text': chartText, 'rev': chartRev},
           'files': [
             for (final e in files.entries)
               {
@@ -255,6 +268,91 @@ void main() {
       site.log.clear();
       await CloudStorage(session).upload(dir.path); // repetir não reenvia
       expect(site.log.where((l) => l.startsWith('POST /upload/')), isEmpty);
+    });
+  });
+
+  group('cifra (seções, acordes, letras) e cancelar', () {
+    test('a cifra da nuvem vem junto do download; mudança só local sobe; conflito não sobrescreve', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      site.chartText = 'bpm: 72\n[A]\n| G |';
+      site.chartRev = 1;
+      final dest = p.join(tmp.path, 'musica');
+      final cloud = CloudStorage(session);
+      await cloud.sync('m1', dest);
+      expect(cloud.lastChart, ChartSync.pulled);
+      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), site.chartText);
+
+      // Nada mudou: em dia.
+      expect(await cloud.syncChart(dest, 'm1'), ChartSync.inSync);
+
+      // Só a local mudou: sobe com a versão.
+      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('bpm: 72\n[A]\n| G | D |');
+      expect(await cloud.syncChart(dest, 'm1'), ChartSync.pushed);
+      expect(site.chartText, contains('| G | D |'));
+      expect(site.chartRev, 2);
+
+      // Só a nuvem mudou: baixa.
+      site.chartText = 'da nuvem';
+      site.chartRev = 3;
+      expect(await cloud.syncChart(dest, 'm1'), ChartSync.pulled);
+      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'da nuvem');
+
+      // Mudou nos dois: conflito, nada trocado; escolher a nuvem guarda a local ao lado.
+      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('minha');
+      site.chartText = 'outra da nuvem';
+      site.chartRev = 4;
+      expect(await cloud.syncChart(dest, 'm1'), ChartSync.conflict);
+      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'minha');
+      expect(site.chartText, 'outra da nuvem');
+      await cloud.resolveChart(dest, 'm1', useCloud: true);
+      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'outra da nuvem');
+      expect(File(p.join(dest, 'playvs.cifra.local-antes-da-nuvem.txt')).readAsStringSync(), 'minha');
+
+      // Escolher a minha manda a local por cima.
+      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('minha 2');
+      site.chartText = 'mais uma da nuvem';
+      site.chartRev = 5;
+      await cloud.resolveChart(dest, 'm1', useCloud: false);
+      expect(site.chartText, 'minha 2');
+    });
+
+    test('música que não está na nuvem não dá erro', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = Directory(p.join(tmp.path, 'solta'))..createSync();
+      expect(await CloudStorage(session).syncChart(dir.path, 'inexistente'), ChartSync.notInCloud);
+    });
+
+    test('cancelar para o download no meio e continuar depois não repete o que veio', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dest = p.join(tmp.path, 'musica');
+      final cancel = CancelToken();
+      var chunks = 0;
+      await expectLater(
+        CloudStorage(session).sync('m1', dest, cancel: cancel, onProgress: (d, t) {
+          if (++chunks == 2) cancel.cancel();
+        }),
+        throwsA(isA<SiteCancelled>()),
+      );
+      site.log.clear();
+      await CloudStorage(session).sync('m1', dest);
+      expect(File(p.join(dest, 'Bateria.wav')).readAsBytesSync(), site.files['Bateria.wav']);
+      expect(File(p.join(dest, 'Click.wav')).readAsBytesSync(), site.files['Click.wav']);
+      expect(File(p.join(dest, 'Voz guia.mp3')).readAsBytesSync(), site.files['Voz guia.mp3']);
+    });
+
+    test('envio cancelado antes de começar não manda nada', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = Directory(p.join(tmp.path, 'musica'))..createSync();
+      File(p.join(dir.path, 'Bateria.wav')).writeAsBytesSync(List.generate(50, (i) => i));
+      File(p.join(dir.path, 'playvs-manifest.json')).writeAsStringSync(jsonEncode({'stems': [{'file': 'Bateria.wav', 'role': 'bateria'}]}));
+      writeSongInfo(dir.path, SongInfo(id: 'novo', title: 'Nova'));
+      final cancel = CancelToken()..cancel();
+      await expectLater(CloudStorage(session).upload(dir.path, cancel: cancel), throwsA(isA<SiteCancelled>()));
+      expect(site.uploaded, isEmpty);
+    });
+
+    test('o título repetido é reconhecido sem acento, caixa e espaços', () {
+      expect(normalizeTitle('  Ação  de  GRAÇAS '), normalizeTitle('acao de gracas'));
     });
   });
 
