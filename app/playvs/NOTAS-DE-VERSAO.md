@@ -7,7 +7,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 - Biblioteca única na nuvem: em Setlist, "Adicionar música" abre a biblioteca da sua conta PlayTracks. "Adicionar" baixa a música (cópia guardada no computador só para tocar sem internet), já convertida para 48 kHz, e põe na setlist. "Enviar do computador" escolhe pastas de stems, converte, envia para a nuvem e põe na setlist; a pasta original não é mexida.
 - Importar stems agora converte para 48 kHz e descarta o original na cópia do app (economiza espaço e a próxima abertura é mais rápida). Pastas suas escolhidas direto não são apagadas.
 - Setlist: saíram "Músicas do site" e a barra lateral "Antes do show" (gerar músicas de teste, entrar no modo palco).
-- A faixa de estado da interface (falhas, aparelho) aparece só em Saídas.
+- A faixa de estado da interface fica só em Saídas. Nas outras telas aparece uma barra vermelha apenas quando há problema (falha de áudio, interface desconectada), com o botão "Ocultar".
 - Ainda não vão para a nuvem: seções, cifra e letras (só stems e dados da música).
 
 ## 0.15.1 – 27/12/2026

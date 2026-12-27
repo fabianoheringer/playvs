@@ -113,7 +113,8 @@ void main() {
     await pumpApp(tester, r);
     await tester.tap(find.byKey(const Key('btn-play')));
     await settle(tester, r);
-    // A faixa de estado só aparece em Saídas (pedido de 27/12/2026): confere lá, com a música tocando.
+    // A faixa de estado só aparece em Saídas (pedido de 27/12/2026); no Palco só a barra de problema.
+    expect(find.byKey(const Key('problem-bar')), findsNothing);
     await tester.tap(find.byKey(const Key('tab-Saídas')));
     await tester.pump();
     expect(find.textContaining('Falhas: 0'), findsOneWidget);
@@ -131,6 +132,14 @@ void main() {
     expect(find.textContaining('reabra em Saídas'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(Dialog), findsNothing);
+
+    // Fora de Saídas aparece a barra de problema, que pode ser ocultada.
+    await tester.tap(find.byKey(const Key('tab-Palco')));
+    await tester.pump();
+    expect(find.byKey(const Key('problem-bar')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('problem-hide')));
+    await tester.pump();
+    expect(find.byKey(const Key('problem-bar')), findsNothing);
   });
 
   testWidgets('A3: espaço toca e pausa mesmo com um botão focado, e não age digitando num campo', (tester) async {
