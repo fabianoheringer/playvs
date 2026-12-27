@@ -25,6 +25,10 @@ const Map<String, String> _msgs = {
   'dropbox_nao_configurado': 'O armazenamento do site ainda não foi ligado.',
   'dropbox_indisponivel': 'O armazenamento do site está indisponível. Tente de novo.',
   'nao_encontrado': 'Música não encontrada no site.',
+  'cota_excedida': 'A cota de armazenamento da sua conta acabou.',
+  'arquivo_grande': 'Arquivo acima de 1 GB.',
+  'tamanho_diferente': 'O envio chegou incompleto ao site. Tente de novo.',
+  'envio_nao_encontrado': 'O envio não chegou ao armazenamento. Tente de novo.',
 };
 
 class SiteTokenStore {
@@ -142,6 +146,46 @@ class SiteSession {
     final j = await _json(res);
     if (res.statusCode != 200) throw _fail(res, j);
     return j;
+  }
+
+  /// Chamada autenticada com corpo JSON (POST, PATCH, DELETE).
+  Future<Map<String, dynamic>> sendJson(String method, String path, [Object? body]) async {
+    final t = _token;
+    if (t == null) throw SiteException('Entre na sua conta do site.');
+    final HttpClientResponse res;
+    try {
+      final r = await _http.openUrl(method, Uri.parse('$api$path'));
+      r.headers.set('authorization', 'Bearer $t');
+      if (body != null) {
+        r.headers.contentType = ContentType.json;
+        r.write(jsonEncode(body));
+      }
+      res = await r.close();
+    } on SocketException {
+      throw SiteException('Sem conexão com o site.');
+    }
+    final j = await _json(res);
+    if (res.statusCode < 200 || res.statusCode >= 300) throw _fail(res, j);
+    return j;
+  }
+
+  /// Envia um arquivo ao link temporário de envio (sem o token da conta), em fluxo, com progresso.
+  Future<void> postFile(String url, File f, {void Function(int sent)? onProgress}) async {
+    final len = f.lengthSync();
+    final r = await _http.postUrl(Uri.parse(url));
+    r.headers.contentType = ContentType.binary;
+    r.contentLength = len;
+    var sent = 0;
+    await r.addStream(f.openRead().map((c) {
+      sent += c.length;
+      onProgress?.call(sent);
+      return c;
+    }));
+    final res = await r.close();
+    await res.drain<void>();
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw SiteException('O armazenamento recusou o envio de ${p.basename(f.path)} (${res.statusCode}).', status: res.statusCode);
+    }
   }
 
   /// Abre um link de download (já assinado, sem o token da conta).

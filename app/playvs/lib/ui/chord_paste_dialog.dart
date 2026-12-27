@@ -7,7 +7,7 @@ import '../model/chord_chart.dart';
 import '../model/chord_paste.dart';
 import 'theme.dart';
 
-/// O que vem da cifra aberta ou do detectado (R8).
+/// O que vem dos dados da música (BPM e compasso), da cifra aberta (início) ou do detectado (R8).
 class PasteDefaults {
   const PasteDefaults({this.bpm, this.beatsPerBar = 4, this.beatUnit = 4, this.startSeconds = 0, this.sectionCount = 0});
   final double? bpm;
@@ -32,7 +32,6 @@ class _PasteDialog extends StatefulWidget {
 
 class _PasteDialogState extends State<_PasteDialog> {
   final text = TextEditingController();
-  final bpmText = TextEditingController();
   PastedChart? parsed;
   String? error;
   bool alreadySounding = false;
@@ -44,18 +43,14 @@ class _PasteDialogState extends State<_PasteDialog> {
   @override
   void dispose() {
     text.dispose();
-    bpmText.dispose();
     for (final c in names.values) {
       c.dispose();
     }
     super.dispose();
   }
 
-  double? get bpm {
-    if (d.bpm != null) return d.bpm;
-    final v = double.tryParse(bpmText.text.trim().replaceAll(',', '.'));
-    return v != null && v >= 20 && v <= 400 ? v : null;
-  }
+  /// O BPM é o dos dados da música (fonte única); sem ele, não há como aplicar.
+  double? get bpm => d.bpm;
 
   void _read() {
     final t = text.text.trim();
@@ -165,21 +160,13 @@ class _PasteDialogState extends State<_PasteDialog> {
             ),
             const SizedBox(height: 10),
             Row(children: [
-              if (p != null && d.bpm == null) ...[
-                SizedBox(
-                  width: 120,
-                  child: TextField(
-                    key: const Key('paste-bpm'),
-                    controller: bpmText,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'BPM', isDense: true),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Text('Esta música ainda não tem BPM.', style: TextStyle(color: PvColors.warning)),
-              ],
-              const Spacer(),
+              if (p != null && d.bpm == null)
+                const Expanded(
+                  child: Text('Esta música ainda não tem BPM. Preencha em "Dados da música" (ícone i) e cole de novo.',
+                      key: Key('paste-no-bpm'), style: TextStyle(color: PvColors.warning)),
+                )
+              else
+                const Spacer(),
               TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
               const SizedBox(width: 8),
               FilledButton(

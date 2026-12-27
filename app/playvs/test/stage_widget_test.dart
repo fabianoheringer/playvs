@@ -113,6 +113,10 @@ void main() {
     await pumpApp(tester, r);
     await tester.tap(find.byKey(const Key('btn-play')));
     await settle(tester, r);
+    // A faixa de estado só aparece em Saídas (pedido de 27/12/2026); no Palco só a barra de problema.
+    expect(find.byKey(const Key('problem-bar')), findsNothing);
+    await tester.tap(find.byKey(const Key('tab-Saídas')));
+    await tester.pump();
     expect(find.textContaining('Falhas: 0'), findsOneWidget);
 
     r.engine.inject('DISK_UNDERRUN', detail: 'teclas');
@@ -128,6 +132,14 @@ void main() {
     expect(find.textContaining('reabra em Saídas'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(Dialog), findsNothing);
+
+    // Fora de Saídas aparece a barra de problema, que pode ser ocultada.
+    await tester.tap(find.byKey(const Key('tab-Palco')));
+    await tester.pump();
+    expect(find.byKey(const Key('problem-bar')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('problem-hide')));
+    await tester.pump();
+    expect(find.byKey(const Key('problem-bar')), findsNothing);
   });
 
   testWidgets('A3: espaço toca e pausa mesmo com um botão focado, e não age digitando num campo', (tester) async {
@@ -181,17 +193,29 @@ void main() {
         await tester.tap(find.byKey(Key('tab-$tab')));
         await tester.pump();
         expect(tester.takeException(), isNull, reason: 'tela $tab em $size');
-        expect(find.byKey(const Key('status-failures')), findsOneWidget, reason: 'faixa de estado em $tab');
+        // A faixa de estado só aparece em Saídas.
+        expect(find.byKey(const Key('status-failures')), tab == 'Saídas' ? findsOneWidget : findsNothing, reason: 'faixa de estado em $tab');
       }
       await tester.pumpWidget(const SizedBox());
       r.dispose();
     }
   });
 
+  testWidgets('sem seções nem acordes, o Palco mostra a linha do tempo da música inteira', (tester) async {
+    final r = makeRig();
+    addTearDown(r.dispose);
+    await pumpApp(tester, r);
+    expect(find.byKey(const Key('stage-sections')), findsOneWidget);
+    expect(find.byKey(const Key('cue-no-sections')), findsNothing);
+  });
+
   testWidgets('A9: sem ponte, abre em demonstração e avisa na faixa', (tester) async {
     final r = makeRig(engine: FakeEngine(demoReason: 'ponte não carregou'));
     addTearDown(r.dispose);
     await pumpApp(tester, r);
+    expect(find.byKey(const Key('status-demo')), findsNothing); // fora de Saídas a faixa não aparece
+    await tester.tap(find.byKey(const Key('tab-Saídas')));
+    await tester.pump();
     expect(find.byKey(const Key('status-demo')), findsOneWidget);
     expect(find.textContaining('Sem motor: demonstração'), findsWidgets);
   });

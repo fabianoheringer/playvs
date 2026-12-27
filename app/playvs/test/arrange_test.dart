@@ -271,9 +271,9 @@ void main() {
       expect(c.keyOf(s1), 'G');
       c.setTranspose(0, 2);
       expect(c.dayKey(0), 'A');
-      // A cifra vale mais que o detectado.
+      // Os dados da música (preenchidos pelo detectado) mandam no BPM; a cifra só manda no tom.
       c.saveChart(s1, ChordChart(bpm: 90, key: 'D'));
-      expect(c.bpmOf(s1), 90);
+      expect(c.bpmOf(s1), 72);
       expect(c.dayKey(0), 'E');
       // Gravado no app.json.
       final back = AppStore(p.join(r.dir.path, 'dados2')).load();

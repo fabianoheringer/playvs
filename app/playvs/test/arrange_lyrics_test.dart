@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'arrange_follow_test.dart' show playTo, selected;
 import 'arrange_refine_test.dart' show chart, pumpArrange, savedOf, settle;
+import 'package:playvs/model/song_info.dart';
+
 import 'helpers.dart';
 
 void main() {
@@ -66,13 +68,27 @@ void main() {
     expect(lyric(), 'letra da linha 1');
   });
 
-  testWidgets('sem cifra, Letras fica desligado (A8)', (tester) async {
+  testWidgets('sem cifra, Letras e Seções já ficam ligados (BPM vem dos dados da música)', (tester) async {
     final r = makeRig(seconds: 90);
     addTearDown(r.dispose);
     await pumpArrange(tester, r);
     final b = find.byKey(const Key('arrange-lyrics'));
     expect(b, findsOneWidget);
-    expect(tester.widget<OutlinedButton>(b).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(b).onPressed, isNotNull);
+  });
+
+  testWidgets('sem cifra, a grade nova usa o BPM e o compasso dos dados da música (6/8)', (tester) async {
+    final r = makeRig(seconds: 90);
+    addTearDown(r.dispose);
+    final song = r.c.currentSong!;
+    writeSongInfo(song.folder, SongInfo(id: 'x', title: 'T', bpm: 78, timeSignature: '6/8'));
+    await pumpArrange(tester, r);
+    await tester.tap(find.byKey(const Key('arrange-lyrics')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('lyrics-close')));
+    await tester.pump();
+    expect(find.textContaining('6/8'), findsWidgets);
+    expect(find.textContaining('6/4'), findsNothing);
   });
 
   testWidgets('cifra mudada por fora: campo sem edição acompanha; editado avisa e recarrega', (tester) async {

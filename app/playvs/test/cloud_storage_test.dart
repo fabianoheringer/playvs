@@ -21,12 +21,16 @@ class FakeSite {
   bool expired = false;
   String? corrupt; // nome cujo download chega adulterado
   String badName = '';
+  final created = <Map<String, dynamic>>[]; // músicas criadas pelo app
+  final uploaded = <String, List<int>>{}; // nome -> bytes recebidos
+  final ready = <String>{};
   String get base => 'http://localhost:${server.port}';
 
   Future<void> start() async {
     server = await HttpServer.bind('localhost', 0);
     server.listen((r) async {
-      final body = utf8.decode(await r.fold<List<int>>([], (a, b) => a..addAll(b)));
+      final raw = await r.fold<List<int>>([], (a, b) => a..addAll(b));
+      final body = utf8.decode(raw, allowMalformed: true);
       log.add('${r.method} ${r.uri.path}');
       void json(Object o, [int status = 200]) {
         r.response.statusCode = status;
@@ -56,7 +60,30 @@ class FakeSite {
         return r.response.close();
       }
       if (path == '/api/logout') return json({'ok': true});
+      if (path.startsWith('/upload/')) {
+        uploaded[Uri.decodeComponent(path.substring(8))] = raw;
+        return json({'ok': true});
+      }
       if (expired || r.headers.value('authorization') != 'Bearer tok1') return json({'error': 'nao_autenticado'}, 401);
+      if (path == '/api/songs' && r.method == 'POST') {
+        created.add(jsonDecode(body) as Map<String, dynamic>);
+        return json({'musica': {'id': (created.last['id'])}}, 201);
+      }
+      if (path == '/api/songs/novo/files' && r.method == 'GET') {
+        return json({'arquivos': [for (final n in ready) {'id': 'f-$n', 'name': n, 'size': uploaded[n]!.length, 'ready': true}]});
+      }
+      if (path == '/api/songs/novo/files' && r.method == 'POST') {
+        final b = jsonDecode(body) as Map<String, dynamic>;
+        return json({'arquivo': {'id': 'f-${b['name']}'}, 'uploadUrl': '$base/upload/${Uri.encodeComponent(b['name'] as String)}'}, 201);
+      }
+      if (path.startsWith('/api/songs/novo/files/') && r.method == 'POST') {
+        ready.add(Uri.decodeComponent(path.split('/')[5]).substring(2));
+        return json({'ok': true});
+      }
+      if (path.startsWith('/api/songs/novo/files/') && r.method == 'PATCH') {
+        kinds[Uri.decodeComponent(path.split('/')[5]).substring(2)] = (jsonDecode(body) as Map)['kind'] as String;
+        return json({'ok': true});
+      }
       if (path == '/api/songs') {
         return json({
           'musicas': [
@@ -146,11 +173,11 @@ void main() {
   group('CloudStorage', () {
     setUp(() => session.signIn('a@ex.com', 'senha-correta'));
 
-    test('lista só as músicas com stems, com os dados do app', () async {
+    test('lista todas as músicas; as sem stems prontos vêm com 0 bytes', () async {
       final l = await CloudStorage(session).listSongs();
-      expect(l.map((s) => s.info.title), ['Aleluia']);
-      expect(l.single.info.originalKey, 'G');
-      expect(l.single.bytes, 10);
+      expect(l.map((s) => s.info.title), ['Aleluia', 'Sem stems']);
+      expect(l.first.info.originalKey, 'G');
+      expect([l.first.bytes, l.last.bytes], [10, 0]);
     });
 
     test('baixa os arquivos conferidos, grava playvs-song.json e os papéis para o importador', () async {
@@ -203,8 +230,31 @@ void main() {
       expect(File(p.join(tmp.path, 'fuga.wav')).existsSync(), isFalse);
     });
 
-    test('o envio não existe no app (é pelo site)', () {
-      expect(() => CloudStorage(session).upload(tmp.path), throwsUnsupportedError);
+    test('envia os stems já convertidos, com o tipo certo, e não repete o que já subiu', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = Directory(p.join(tmp.path, 'musica'))..createSync();
+      final bytes = {'Bateria.wav': List.generate(50, (i) => i), 'Click.wav': List.generate(20, (i) => 200 + i)};
+      for (final e in bytes.entries) {
+        File(p.join(dir.path, e.key)).writeAsBytesSync(e.value);
+      }
+      File(p.join(dir.path, 'playvs-manifest.json')).writeAsStringSync(jsonEncode({
+        'stems': [
+          {'file': 'Bateria.wav', 'role': 'bateria'},
+          {'file': 'Click.wav', 'role': 'click'},
+        ]
+      }));
+      writeSongInfo(dir.path, SongInfo(id: 'novo', title: 'Nova'));
+      final seen = <int>[];
+      await CloudStorage(session).upload(dir.path, onProgress: (d, t) => seen.add(d));
+      expect(site.created.single['title'], 'Nova');
+      expect(site.uploaded['Bateria.wav'], bytes['Bateria.wav']);
+      expect(site.uploaded['Click.wav'], bytes['Click.wav']);
+      expect(site.kinds['Click.wav'], 'click');
+      expect(seen.last, 70);
+
+      site.log.clear();
+      await CloudStorage(session).upload(dir.path); // repetir não reenvia
+      expect(site.log.where((l) => l.startsWith('POST /upload/')), isEmpty);
     });
   });
 
