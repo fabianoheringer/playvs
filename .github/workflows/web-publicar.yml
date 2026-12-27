@@ -20,6 +20,11 @@ jobs:
         working-directory: web/api
         env:
           ADMIN_SETUP_TOKEN: ${{ secrets.ADMIN_SETUP_TOKEN }}
+      - name: Gravar o acesso ao Dropbox (código PTK1 do app)
+        run: printf '%s' "$DROPBOX_ACCESS_CODE" | npx wrangler secret put DROPBOX_ACCESS_CODE
+        working-directory: web/api
+        env:
+          DROPBOX_ACCESS_CODE: ${{ secrets.DROPBOX_ACCESS_CODE }}
       - run: npx wrangler deploy
         working-directory: web/api
       - name: Criar o projeto Pages se ainda não existir

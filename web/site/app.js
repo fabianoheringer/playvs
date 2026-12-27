@@ -11,6 +11,13 @@ const MSGS = {
   dados_invalidos: 'Dados inválidos.',
   na_lixeira: 'A música está na lixeira: restaure para editar.',
   nao_encontrado: 'Não encontrado.',
+  cota_excedida: 'Cota de armazenamento excedida.',
+  arquivo_grande: 'Arquivo acima de 1 GB.',
+  nome_ja_existe: 'Já existe um arquivo com esse nome nesta música.',
+  dropbox_nao_configurado: 'O Dropbox ainda não foi ligado ao servidor.',
+  dropbox_indisponivel: 'Dropbox indisponível, tente de novo.',
+  tamanho_diferente: 'O envio veio incompleto; tente de novo.',
+  envio_nao_encontrado: 'O envio não chegou ao Dropbox; tente de novo.',
   nao_pode_em_si_mesmo: 'Você não pode desativar nem rebaixar a si mesmo.',
 };
 let token = localStorage.getItem('pt_token');
@@ -35,10 +42,71 @@ const form = (f) => Object.fromEntries(new FormData(f));
 
 function sair() { token = null; eu = null; localStorage.removeItem('pt_token'); mostra('entrar'); }
 
+const fmtTam = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : (n / 1e6).toFixed(1) + ' MB');
 let editando = null;
+
+async function carregaArquivos() {
+  const id = editando;
+  const [{ arquivos }, me] = await Promise.all([api('/api/songs/' + id + '/files'), api('/api/me')]);
+  if (id !== editando) return;
+  $('cota').textContent = '(usado ' + fmtTam(me.usadoBytes) + ' de ' + fmtTam(me.quotaBytes) + ')';
+  const tb = $('a-lista');
+  tb.replaceChildren();
+  for (const a of arquivos) {
+    const tr = tb.insertRow();
+    tr.insertCell().textContent = a.name + (a.ready ? '' : ' (incompleto)');
+    const rot = document.createElement('input'); rot.value = a.label; rot.maxLength = 60; rot.style.width = '8rem';
+    const tipo = document.createElement('select');
+    for (const [v, t] of [['banda', 'Banda'], ['click', 'Click'], ['guia', 'Guia'], ['outro', 'Outro']]) tipo.add(new Option(t, v, false, v === a.kind));
+    const cor = document.createElement('input'); cor.type = 'color'; cor.value = a.color || '#888888'; cor.style.width = '3rem';
+    const salva = () => api('/api/songs/' + id + '/files/' + a.id, { method: 'PATCH', body: { label: rot.value, kind: tipo.value, color: cor.value } }).catch(falha);
+    rot.onchange = tipo.onchange = cor.onchange = salva;
+    tr.insertCell().append(rot); tr.insertCell().append(tipo); tr.insertCell().append(cor);
+    tr.insertCell().textContent = fmtTam(a.size);
+    const ac = tr.insertCell();
+    if (a.ready) ac.append(btn('Baixar', async () => { try { window.open((await api('/api/songs/' + id + '/files/' + a.id + '/download')).url, '_blank', 'noopener'); } catch (e) { falha(e); } }), ' ');
+    ac.append(btn('Remover', async () => {
+      if (!confirm('Remover "' + a.name + '"?')) return;
+      try { await api('/api/songs/' + id + '/files/' + a.id, { method: 'DELETE' }); carregaArquivos(); } catch (e) { falha(e); }
+    }));
+  }
+}
+
+function sobeArquivo(url, file, progresso) {
+  return new Promise((ok, erro) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    x.setRequestHeader('content-type', 'application/octet-stream');
+    x.upload.onprogress = (e) => e.lengthComputable && progresso(e.loaded / e.total);
+    x.onload = () => (x.status >= 200 && x.status < 300 ? ok() : erro(new Error('envio_falhou')));
+    x.onerror = () => erro(new Error('envio_falhou'));
+    x.send(file);
+  });
+}
+
+$('envio').onchange = async (ev) => {
+  const id = editando;
+  const arquivos = [...ev.target.files];
+  ev.target.value = '';
+  for (const file of arquivos) {
+    const estado = (t) => { $('envio-estado').textContent = t; };
+    try {
+      estado(file.name + ': preparando…');
+      const r = await api('/api/songs/' + id + '/files', { method: 'POST', body: { name: file.name, size: file.size } });
+      await sobeArquivo(r.uploadUrl, file, (p) => estado(file.name + ': ' + Math.round(p * 100) + '%'));
+      estado(file.name + ': conferindo…');
+      await api('/api/songs/' + id + '/files/' + r.arquivo.id + '/confirm', { method: 'POST' });
+      estado('');
+    } catch (e) {
+      estado(file.name + ': ' + (MSGS[e.message] || 'falhou o envio (' + e.message + ')') + ' Tente de novo.');
+      break;
+    }
+    if (id === editando) await carregaArquivos().catch(falha);
+  }
+};
 function btn(t, f) { const b = document.createElement('button'); b.className = 'sec'; b.textContent = t; b.onclick = f; return b; }
 function limpaForm() {
-  editando = null; $('f-musica').reset();
+  editando = null; $('arquivos').classList.add('oculto'); $('f-musica').reset();
   $('m-titulo').textContent = 'Nova música'; $('m-salvar').textContent = 'Criar música'; $('m-cancela').classList.add('oculto');
 }
 async function carregaMusicas() {
@@ -62,6 +130,7 @@ async function carregaMusicas() {
         for (const k of ['title', 'artist', 'genre', 'originalKey', 'timeSignature', 'language', 'notes']) f.elements[k].value = m[k] || '';
         f.elements.bpm.value = m.bpm ?? ''; f.elements.tags.value = m.tags.join(', ');
         $('m-titulo').textContent = 'Editar música'; $('m-salvar').textContent = 'Salvar'; $('m-cancela').classList.remove('oculto'); f.scrollIntoView();
+        $('arquivos').classList.remove('oculto'); carregaArquivos().catch(falha);
       }), ' ', btn('Duplicar', run(() => api('/api/songs/' + m.id + '/duplicate', { method: 'POST' }))), ' ',
         btn('Excluir', run(() => api('/api/songs/' + m.id, { method: 'DELETE' }))));
     }

@@ -41,7 +41,7 @@ marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); 
 |---|---|---|
 | R6 | Biblioteca: lista, busca e filtros por artista, gênero, tom, BPM, tags; criar, duplicar, excluir (lixeira de 30 dias) | Obrigatório |
 | R7 | Dados da música = `playvs-song.json` (0010): título, artista, gênero, tom, BPM, compasso, idioma, tags, observações; campos desconhecidos preservados | Obrigatório |
-| R8 | Upload de stems por arrastar e soltar (WAV/MP3/FLAC/M4A), em blocos e retomável, com barra de progresso; nome, cor e tipo do stem (click, guia, banda…) editáveis | Obrigatório |
+| R8 | Upload de stems por arrastar e soltar (WAV/MP3/FLAC/M4A), direto do navegador ao Dropbox por link temporário de envio (um arquivo por requisição, até 1 GiB; se cair, envia o arquivo de novo), com barra de progresso e conferência de tamanho e hash no fim; nome, cor e tipo do stem (click, guia, banda…) editáveis | Obrigatório |
 | R9 | Conversão no servidor para o formato que o motor toca (48 kHz, igual ao app), com aviso de stems de tamanhos/durações diferentes | Obrigatório |
 | R10 | Prévia de áudio no navegador (mix, solo/mudo por stem) só para conferir, nunca como player de palco | Obrigatório |
 | R11 | Seções: marcar na forma de onda, nomear, repetir (`xN`), mesma lógica da Montagem (0004 R21–R32); BPM e início do 1º compasso | Obrigatório |
