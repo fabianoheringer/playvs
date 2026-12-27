@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/model/app_data.dart';
 import 'package:playvs/model/audio_analysis.dart';
+import 'package:playvs/model/chord_audio.dart';
 
 /// WAV PCM 16 bits mono ou float 32 estéreo a 48 kHz.
 void writeWav(String path, Float64List x, {bool float = false, int channels = 1, int rate = 48000}) {
@@ -89,6 +90,7 @@ Float64List chords(List<List<int>> seq) {
 }
 
 void main() {
+  endLimitTests();
   late Directory dir;
   setUp(() => dir = Directory.systemTemp.createTempSync('playvs-analise-'));
   tearDown(() => dir.deleteSync(recursive: true));
@@ -185,5 +187,32 @@ void main() {
     expect(guessFromNames(['Musica Tom Bb']).key, 'Bb');
     expect(guessFromNames(['x key F#m']).key, 'F#m');
     expect(guessFromNames(['Tomada']).key, isNull);
+  });
+}
+
+// Fim marcado na Montagem: a análise lê só até ele, mesmo que os arquivos sejam mais longos.
+void endLimitTests() {
+  test('click e tom leem só até o fim marcado', () {
+    final dir = Directory.systemTemp.createTempSync('fim');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final f = p.join(dir.path, 'a.wav');
+    writeWav(f, Float64List(48000 * 20)..fillRange(0, 48000 * 20, 0.1));
+    expect(readClickEnvelope(f).peak.length, closeTo(20000, 2));
+    expect(readClickEnvelope(f, maxSeconds: 5).peak.length, closeTo(5000, 2));
+    expect(readTonalMix([f]).samples.length, 12000 * 20);
+    expect(readTonalMix([f], maxSeconds: 5).samples.length, 12000 * 5);
+  });
+
+  test('pedido de análise leva o fim marcado', () {
+    final song = Song(id: 'x', title: 'x', folder: '/m', manifestPath: '', frames: 48000 * 100, endFrame: 48000 * 30, stems: [
+      StemInfo(id: 'teclas', file: 't.wav', role: 'teclas', bus: 1),
+    ]);
+    final req = AnalysisRequest.forSong(song);
+    expect(req.maxSeconds, 30);
+    expect(AnalysisRequest.fromList(req.toList()).maxSeconds, 30);
+    expect(chordStemsOf(song).maxSeconds, 30);
+    song.endFrame = null;
+    expect(AnalysisRequest.forSong(song).maxSeconds, isNull);
+    expect(chordStemsOf(song).maxSeconds, isNull);
   });
 }

@@ -81,7 +81,13 @@ class SongAnalysis {
 
 /// Só tipos simples, para atravessar para o isolate.
 class AnalysisRequest {
-  AnalysisRequest({required this.folder, required this.title, required this.clickFiles, required this.tonalFiles});
+  AnalysisRequest({
+    required this.folder,
+    required this.title,
+    required this.clickFiles,
+    required this.tonalFiles,
+    this.maxSeconds,
+  });
 
   factory AnalysisRequest.forSong(Song song) {
     String path(StemInfo s) => p.isAbsolute(s.file) ? s.file : p.join(song.folder, s.file);
@@ -103,6 +109,8 @@ class AnalysisRequest {
       title: song.title,
       clickFiles: clicks,
       tonalFiles: tonal.take(kMaxTonalStems).toList(),
+      // Só até o fim marcado na Montagem; o áudio que sobra depois não conta.
+      maxSeconds: song.playFrames < song.frames ? song.playFrames / 48000.0 : null,
     );
   }
 
@@ -111,6 +119,7 @@ class AnalysisRequest {
     title: l[1] as String,
     clickFiles: (l[2] as List).cast<String>(),
     tonalFiles: (l[3] as List).cast<String>(),
+    maxSeconds: (l[4] as num?)?.toDouble(),
   );
 
   final String folder;
@@ -118,7 +127,10 @@ class AnalysisRequest {
   final List<String> clickFiles;
   final List<String> tonalFiles;
 
-  List<Object?> toList() => [folder, title, clickFiles, tonalFiles];
+  /// Limite de leitura em segundos (fim marcado); nulo = arquivo todo.
+  final double? maxSeconds;
+
+  List<Object?> toList() => [folder, title, clickFiles, tonalFiles, maxSeconds];
 }
 
 const int kMaxTonalStems = 10;
@@ -132,7 +144,7 @@ SongAnalysis analyzeSongFiles(AnalysisRequest req) {
   ClickTempo? tempo;
   for (final f in req.clickFiles) {
     try {
-      tempo = detectClickTempo(readClickEnvelope(f));
+      tempo = detectClickTempo(readClickEnvelope(f, maxSeconds: req.maxSeconds ?? 1e9));
     } catch (e) {
       notes.add('click: $e');
     }
@@ -144,7 +156,7 @@ SongAnalysis analyzeSongFiles(AnalysisRequest req) {
   String? key;
   if (req.tonalFiles.isNotEmpty) {
     try {
-      key = detectKey(readTonalMix(req.tonalFiles));
+      key = detectKey(readTonalMix(req.tonalFiles, maxSeconds: req.maxSeconds ?? 1e9));
     } catch (e) {
       notes.add('tom: $e');
     }
@@ -326,7 +338,7 @@ class ClickEnvelope {
   final double msPerHop;
 }
 
-ClickEnvelope readClickEnvelope(String path) {
+ClickEnvelope readClickEnvelope(String path, {double maxSeconds = 1e9}) {
   final peaks = <double>[];
   final zcs = <int>[];
   const hop = 48;
@@ -349,7 +361,7 @@ ClickEnvelope readClickEnvelope(String path) {
         zc = 0;
       }
     }
-  });
+  }, maxSeconds: maxSeconds);
   return ClickEnvelope(Float32List.fromList(peaks), Uint16List.fromList(zcs), 48 * 1000 / info.rate);
 }
 
@@ -504,7 +516,7 @@ class TonalMix {
   final double rate;
 }
 
-TonalMix readTonalMix(List<String> files) {
+TonalMix readTonalMix(List<String> files, {double maxSeconds = 1e9}) {
   Float64List? mix;
   var rate = 12000.0;
   var read = 0;
@@ -522,7 +534,7 @@ TonalMix readTonalMix(List<String> files) {
       lastError = e; // um stem ilegível não impede o tom pelos outros
       continue;
     }
-    final secs = math.min(info.frames / info.rate, 360.0);
+    final secs = math.min(math.min(info.frames / info.rate, 360.0), maxSeconds);
     final out = mix ??= Float64List((secs * info.rate / 4).floor());
     rate = info.rate / 4;
     var pos = 0;

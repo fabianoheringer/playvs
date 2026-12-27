@@ -152,7 +152,10 @@ class _GuideSectionsDialogState extends State<GuideSectionsDialog> {
       return;
     }
     try {
-      final a = await deps.loadAudio(p.join(widget.song.folder, stem.file));
+      var a = await deps.loadAudio(p.join(widget.song.folder, stem.file));
+      // Só até o fim marcado na Montagem; a guia que sobra depois não conta.
+      final limit = (widget.song.seconds * kGuideRate).floor();
+      if (a.length > limit) a = Float32List.sublistView(a, 0, limit);
       audio = a;
       cues = detectCues(a);
       countIn = detectCountIn(a, bpm: chart.bpm);

@@ -26,8 +26,6 @@ class MixerScreen extends StatelessWidget {
     if (song == null) {
       return const Center(child: Text('Escolha uma música na setlist.', style: TextStyle(fontSize: 20)));
     }
-    final click = [for (final s in song.stems) if (s.isClickBus) s];
-    final band = [for (final s in song.stems) if (!s.isClickBus) s];
     return Padding(
       padding: const EdgeInsets.all(10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -41,20 +39,45 @@ class MixerScreen extends StatelessWidget {
           Switch(key: const Key('mix-lock'), value: c.mixLocked, onChanged: c.setMixLocked),
         ]),
         const SizedBox(height: 8),
-        Expanded(
-          child: _Meters(
+        Expanded(child: MixerBoard(c: c, song: song)),
+      ]),
+    );
+  }
+}
+
+/// As faixas da música (grupos Click e guia e Banda, com o medidor de saída de cada bus). Na tela
+/// Mixer mostra tudo; [compact] (Palco) tira o ganho de entrada para caber embaixo da linha do
+/// tempo.
+class MixerBoard extends StatelessWidget {
+  const MixerBoard({super.key, required this.c, required this.song, this.compact = false, this.clickExtras, this.bandExtras});
+  final ShowController c;
+
+  /// Botões ao lado do título de cada grupo (o Palco põe aí os mudos rápidos).
+  final Widget? clickExtras;
+  final Widget? bandExtras;
+  final Song song;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final click = [for (final s in song.stems) if (s.isClickBus) s];
+    final band = [for (final s in song.stems) if (!s.isClickBus) s];
+    return _Meters(
             c: c,
             song: song,
-            builder: (levels, clipped, resetClip) => _StripScroller(children: [
+            builder: (levels, clipped, resetClip) => _StripScroller(compact: compact, children: [
               if (click.isNotEmpty)
                 _Group(
                   title: 'Click e guia',
+                  extras: clickExtras,
                   color: PvColors.click,
                   stems: click,
                   song: song,
                   c: c,
+                  compact: compact,
                   levels: levels.stems,
                   bus: _BusStrip(
+                    compact: compact,
                     key: const Key('meter-bus-click'),
                     level: levels.bus.isNotEmpty ? levels.bus[0] : Level.silent,
                     clipped: clipped[0],
@@ -64,12 +87,15 @@ class MixerScreen extends StatelessWidget {
               if (band.isNotEmpty)
                 _Group(
                   title: 'Banda',
+                  extras: bandExtras,
                   color: PvColors.chordNext,
                   stems: band,
                   song: song,
                   c: c,
+                  compact: compact,
                   levels: levels.stems,
                   bus: _BusStrip(
+                    compact: compact,
                     key: const Key('meter-bus-band'),
                     level: levels.bus.length > 1 ? levels.bus[1] : Level.silent,
                     clipped: clipped[1],
@@ -77,18 +103,16 @@ class MixerScreen extends StatelessWidget {
                   ),
                 ),
             ]),
-          ),
-        ),
-      ]),
-    );
+          );
   }
 }
 
 /// Faixas lado a lado com barra de rolagem sempre visível (spec 0004, R36): arrastar a barra ou
 /// girar a roda do mouse (fora de um knob) anda para os lados quando os stems não cabem.
 class _StripScroller extends StatefulWidget {
-  const _StripScroller({required this.children});
+  const _StripScroller({required this.children, this.compact = false});
   final List<Widget> children;
+  final bool compact;
 
   @override
   State<_StripScroller> createState() => _StripScrollerState();
@@ -123,9 +147,9 @@ class _StripScrollerState extends State<_StripScroller> {
           thumbVisibility: true,
           trackVisibility: true,
           interactive: true,
-          thickness: 12,
+          thickness: widget.compact ? 8 : 12,
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 18),
+            padding: EdgeInsets.only(bottom: widget.compact ? 12 : 18),
             child: ListView(
               key: const Key('mixer-strips'),
               controller: _controller,
@@ -195,7 +219,11 @@ class _Group extends StatelessWidget {
     required this.c,
     required this.levels,
     required this.bus,
+    this.compact = false,
+    this.extras,
   });
+  final bool compact;
+  final Widget? extras;
   final String title;
   final Color color;
   final List<StemInfo> stems;
@@ -207,18 +235,21 @@ class _Group extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         margin: const EdgeInsets.only(right: 12),
-        padding: const EdgeInsets.all(8),
+        padding: EdgeInsets.all(compact ? 6 : 8),
         decoration: BoxDecoration(
           color: PvColors.surface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: color.withValues(alpha: 0.5)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 15)),
-          const SizedBox(height: 6),
+          Row(children: [
+            Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: compact ? 13 : 15)),
+            if (extras != null) ...[const SizedBox(width: 10), extras!],
+          ]),
+          SizedBox(height: compact ? 3 : 6),
           Expanded(
             child: Row(children: [
-              for (final s in stems) _Strip(stem: s, song: song, c: c, level: levels[s.id] ?? Level.silent),
+              for (final s in stems) _Strip(stem: s, song: song, c: c, level: levels[s.id] ?? Level.silent, compact: compact),
               bus,
             ]),
           ),
@@ -227,7 +258,8 @@ class _Group extends StatelessWidget {
 }
 
 class _Strip extends StatelessWidget {
-  const _Strip({required this.stem, required this.song, required this.c, required this.level});
+  const _Strip({required this.stem, required this.song, required this.c, required this.level, this.compact = false});
+  final bool compact;
   final StemInfo stem;
   final Song song;
   final ShowController c;
@@ -238,11 +270,12 @@ class _Strip extends StatelessWidget {
     final m = song.mixOf(stem.id);
     final locked = c.mixLocked;
     return Container(
-      width: 100,
+      width: compact ? 84 : 100,
       margin: const EdgeInsets.only(right: 6),
       padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(color: PvColors.surfaceHigh, borderRadius: BorderRadius.circular(10)),
       child: Column(children: [
+        if (!compact) ...[
         Tooltip(
           message: 'Ganho de entrada: arraste para cima ou para baixo; dois toques voltam a 0 dB',
           child: GainKnob(
@@ -257,6 +290,7 @@ class _Strip extends StatelessWidget {
             key: Key('trim-text-${stem.id}'),
             style: TextStyle(fontSize: 12, color: m.trimDb != 0 ? PvColors.warning : PvColors.textDim)),
         const SizedBox(height: 4),
+        ],
         Text(m.mute ? 'mudo' : '${m.gainDb >= 0 ? '+' : ''}${m.gainDb.toStringAsFixed(1)} dB',
             style: TextStyle(fontSize: 13, color: m.mute ? PvColors.error : PvColors.textDim)),
         Expanded(
@@ -279,6 +313,7 @@ class _Strip extends StatelessWidget {
             ),
           ]),
         ),
+        if (!compact)
         Text(peakText(level),
             key: Key('peak-${stem.id}'),
             style: TextStyle(fontSize: 12, color: level.peak > 1.0 ? PvColors.error : PvColors.textDim)),
@@ -286,6 +321,7 @@ class _Strip extends StatelessWidget {
           _Toggle(
             key: Key('mute-${stem.id}'),
             text: 'M',
+            compact: compact,
             on: m.mute,
             color: PvColors.error,
             onTap: locked ? null : () => c.toggleMute(song, stem.id),
@@ -295,19 +331,20 @@ class _Strip extends StatelessWidget {
             _Toggle(
               key: Key('solo-${stem.id}'),
               text: 'S',
+              compact: compact,
               on: m.solo,
               color: PvColors.warning,
               onTap: locked ? null : () => c.toggleSolo(song, stem.id),
             ),
         ]),
-        const SizedBox(height: 6),
+        SizedBox(height: compact ? 2 : 6),
         Tooltip(
           message: '${stem.file} · ${stem.channels == 2 ? 'estéreo' : 'mono'} · papel ${stem.role}',
           child: Text(stem.id,
-              maxLines: 2,
+              maxLines: compact ? 1 : 2,
               textAlign: TextAlign.center,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              style: TextStyle(fontSize: compact ? 12 : 13, fontWeight: FontWeight.w600)),
         ),
       ]),
     );
@@ -315,7 +352,8 @@ class _Strip extends StatelessWidget {
 }
 
 class _Toggle extends StatelessWidget {
-  const _Toggle({super.key, required this.text, required this.on, required this.color, required this.onTap});
+  const _Toggle({super.key, required this.text, required this.on, required this.color, required this.onTap, this.compact = false});
+  final bool compact;
   final String text;
   final bool on;
   final Color color;
@@ -323,7 +361,7 @@ class _Toggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
         width: 36,
-        height: 44,
+        height: compact ? 36 : 44,
         child: TextButton(
           style: TextButton.styleFrom(
             padding: EdgeInsets.zero,
@@ -340,7 +378,8 @@ class _Toggle extends StatelessWidget {
 /// Medidor da saída do bus (depois do ganho do perfil, antes do limite): fica vermelho e marca
 /// CORTE quando passou de 0 dBFS, até a pessoa tocar.
 class _BusStrip extends StatelessWidget {
-  const _BusStrip({super.key, required this.level, required this.clipped, required this.onReset});
+  const _BusStrip({super.key, required this.level, required this.clipped, required this.onReset, this.compact = false});
+  final bool compact;
   final Level level;
   final bool clipped;
   final VoidCallback onReset;
@@ -352,7 +391,7 @@ class _BusStrip extends StatelessWidget {
           onTap: onReset,
           borderRadius: BorderRadius.circular(10),
           child: Container(
-            width: 64,
+            width: compact ? 54 : 64,
             padding: const EdgeInsets.symmetric(vertical: 6),
             decoration: BoxDecoration(
               color: PvColors.background,
@@ -364,7 +403,7 @@ class _BusStrip extends StatelessWidget {
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: PvColors.error)),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  padding: EdgeInsets.symmetric(vertical: compact ? 4 : 10),
                   child: LevelMeter(level: level, width: 20),
                 ),
               ),

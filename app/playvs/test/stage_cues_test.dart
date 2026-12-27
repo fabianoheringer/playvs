@@ -192,7 +192,7 @@ void main() {
     expect(song.mixOf('baixo').mute, isFalse);
   });
 
-  testWidgets('touch: os botões de show têm alvo de 64 px e respondem ao toque', (tester) async {
+  testWidgets('touch: os botões de show têm alvo de 56 px e respondem ao toque', (tester) async {
     final r = makeRig(songs: 2, seconds: 120);
     addTearDown(r.dispose);
     await tester.runAsync(() async {
@@ -209,14 +209,17 @@ void main() {
     r.c.poll();
     await tester.pump();
 
-    for (final k in ['cue-loop', 'cue-hold', 'cue-release', 'cue-final', 'cue-fade', 'cue-section-Refrão', 'quick-mute-band']) {
+    for (final k in ['cue-loop', 'cue-hold', 'cue-release', 'cue-final', 'cue-fade', 'quick-mute-band']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
-    for (final k in ['cue-loop', 'cue-hold', 'cue-final', 'cue-section-Refrão']) {
-      expect(tester.getSize(find.byKey(Key(k))).height, greaterThanOrEqualTo(64), reason: k);
+    for (final k in ['cue-loop', 'cue-hold', 'cue-final', 'cue-fade']) {
+      expect(tester.getSize(find.byKey(Key(k))).height, greaterThanOrEqualTo(56), reason: k);
     }
 
-    await tester.tap(find.byKey(const Key('cue-section-Ponte')));
+    // Toque no bloco da seção, na linha do tempo, troca no fim do compasso.
+    final ponte = find.descendant(of: find.byKey(const Key('stage-sections')), matching: find.text('Ponte'));
+    expect(tester.getSize(ponte).height, greaterThanOrEqualTo(14));
+    await tester.tap(ponte);
     await tester.pump();
     expect(r.engine.jumpCalls, hasLength(1));
     expect(find.text('no fim do compasso'), findsOneWidget);

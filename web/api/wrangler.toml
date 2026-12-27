@@ -1,0 +1,9 @@
+name = "playtracks-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "playtracks"
+database_id = "a31437a5-fdb2-4884-823a-1d11c69bd9b8"
+migrations_dir = "migrations"

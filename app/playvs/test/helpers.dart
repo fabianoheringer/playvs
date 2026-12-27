@@ -30,7 +30,13 @@ List<StemInfo> standardStems() => [
     ];
 
 /// [songs] músicas de [seconds] s; transições por índice (padrão "parar").
-Rig makeRig({int songs = 3, int seconds = 60, Map<int, String> transitions = const {}, FakeEngine? engine}) {
+Rig makeRig({
+  int songs = 3,
+  int seconds = 60,
+  Map<int, String> transitions = const {},
+  FakeEngine? engine,
+  WaveformLoader? waveformLoader,
+}) {
   final dir = Directory.systemTemp.createTempSync('playvs-teste-');
   final e = engine ?? FakeEngine();
   final data = AppData();
@@ -53,6 +59,6 @@ Rig makeRig({int songs = 3, int seconds = 60, Map<int, String> transitions = con
   data.setlists.add(setlist);
   data.currentSetlistId = setlist.id;
   final store = AppStore(p.join(dir.path, 'dados'));
-  final c = ShowController(engine: e, store: store, data: data, autoPoll: false);
+  final c = ShowController(engine: e, store: store, data: data, autoPoll: false, waveformLoader: waveformLoader);
   return Rig(dir, e, c);
 }

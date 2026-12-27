@@ -29,6 +29,7 @@ void main() {
         final r = makeRig();
         await tester.runAsync(() => r.c.openDevice());
         expect(r.c.loadChartText(r.c.currentSong!, _cifra), isNull);
+        r.c.setStagePanelOpen(true);
         await pumpApp(tester, r, size: size);
         expect(tester.takeException(), isNull, reason: 'overflow em $size');
 
@@ -59,6 +60,7 @@ void main() {
       addTearDown(r.dispose);
       await tester.runAsync(() => r.c.openDevice());
       expect(r.c.loadChartText(r.c.currentSong!, _cifra), isNull);
+      r.c.setStagePanelOpen(true);
       await pumpApp(tester, r);
 
       await tester.tap(find.byKey(const Key('stage-tab-lyrics')));
@@ -89,9 +91,9 @@ void main() {
       final back = AppData.fromJson(r.c.data.toJson());
       expect(back.stageTab, 'video');
       expect(back.stagePanelOpen, isFalse);
-      // app.json antigo abre com o painel expandido na aba Cifras.
+      // app.json antigo abre com o painel recolhido (spec 0011: o mixer ganha o espaço) na aba Cifras.
       final old = AppData.fromJson({'format': 1});
-      expect(old.stagePanelOpen, isTrue);
+      expect(old.stagePanelOpen, isFalse);
       expect(old.stageTab, 'cifras');
     });
   });
@@ -101,18 +103,15 @@ void main() {
     final t = chart.timeline();
     const width = 1000.0;
 
-    test('no início da seção ela está na linha do agora; 1 compasso depois tudo andou 1 compasso', () {
-      final a = SectionTimelineLayout.compute(chart, t, 2.0, width);
+    test('com o áudio andando, 1 compasso depois tudo andou 1 compasso e o cursor fica na linha do agora', () {
+      // 18 s: no Verso (10 a 42 s), já longe do começo.
+      final a = SectionTimelineLayout.compute(chart, t, 18.0, width);
       expect(a.nowX, closeTo(200, 1e-9));
       expect(a.pxPerBar, closeTo((width - a.nowX) / 16, 1e-9));
-      expect(a.current!.name, 'Intro');
-      final intro = a.blocks.firstWhere((b) => b.section.name == 'Intro');
-      expect(intro.left, closeTo(a.nowX, 1e-9));
-      expect(intro.bars, 2);
-      expect(intro.isCurrent, isTrue);
+      expect(a.current!.name, 'Verso');
 
-      final b = SectionTimelineLayout.compute(chart, t, 6.0, width);
-      for (final name in ['Intro', 'Verso', 'Refrão']) {
+      final b = SectionTimelineLayout.compute(chart, t, 22.0, width);
+      for (final name in ['Verso', 'Refrão']) {
         final x0 = a.blocks.firstWhere((s) => s.section.name == name).left;
         final x1 = b.blocks.firstWhere((s) => s.section.name == name).left;
         expect(x0 - x1, closeTo(a.pxPerBar, 1e-9), reason: name);
@@ -120,6 +119,17 @@ void main() {
       final verso = b.blocks.firstWhere((s) => s.section.name == 'Verso');
       expect(verso.bars, 8);
       expect(verso.width, closeTo(8 * a.pxPerBar, 1e-9));
+    });
+
+    test('no começo o início do áudio fica na borda esquerda, sem vazio, e o cursor anda até o agora', () {
+      final z = SectionTimelineLayout.compute(chart, t, 0.0, width);
+      expect(z.nowX, closeTo(0, 1e-9));
+      // O áudio (0 s) está em x = 0; o Intro, que começa em 2 s, 2 tempos depois.
+      final intro = z.blocks.firstWhere((s) => s.section.name == 'Intro');
+      expect(intro.left, closeTo(2 * z.pxPerBeat, 1e-9));
+      final mid = SectionTimelineLayout.compute(chart, t, 6.0, width);
+      expect(mid.nowX, greaterThan(0));
+      expect(mid.nowX, lessThan(200));
     });
 
     test('na contagem antes do 1º compasso o primeiro bloco fica à direita do agora', () {

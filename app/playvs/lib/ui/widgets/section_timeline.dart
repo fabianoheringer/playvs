@@ -1,10 +1,13 @@
 // Linha do tempo das seções no Palco (spec 0004, R25), no estilo do Playback: o agora fica parado
 // a 20% da largura e as seções andam da direita para a esquerda, 16 compassos à frente, com a
 // grade de compassos embaixo e uma faixa fina com a música inteira em cima.
+import 'dart:math' as math;
+
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../model/chord_chart.dart';
+import '../../model/waveform.dart';
 import '../theme.dart';
 
 class SectionBlock {
@@ -59,8 +62,12 @@ class SectionTimelineLayout {
       {int barsVisible = 16, double nowFraction = 0.2}) {
     final beat = chart.secondsToBeat(seconds);
     final bpb = chart.beatsPerBar;
-    final nowX = width * nowFraction;
-    final pxPerBeat = (width - nowX) / (barsVisible * bpb);
+    final nowX0 = width * nowFraction;
+    final pxPerBeat = (width - nowX0) / (barsVisible * bpb);
+    // Perto do começo o início do áudio fica colado na borda esquerda (sem vazio antes dele) e o
+    // cursor é que anda até a linha do agora.
+    final audioStartX = nowX0 + (chart.secondsToBeat(0) - beat) * pxPerBeat;
+    final nowX = audioStartX > 0 ? nowX0 - audioStartX : nowX0;
     double xOf(double b) => nowX + (b - beat) * pxPerBeat;
 
     TimedSection? current;
@@ -121,9 +128,21 @@ class SectionTimeline extends StatefulWidget {
     required this.playing,
     this.barsVisible = 16,
     this.chordLabel,
+    this.waveform,
+    this.onSection,
+    this.pendingSection,
   });
 
   final ChordChart chart;
+
+  /// Onda da banda (a mesma da Montagem), desenhada atrás das seções; sem ela, só os blocos.
+  final Waveform? waveform;
+
+  /// Toque num bloco: troca para a seção no fim do compasso. Sem isso, os blocos são só visuais.
+  final void Function(String name)? onSection;
+
+  /// Seção já pedida e esperando o fim do compasso.
+  final String? pendingSection;
 
   /// Lida a cada quadro enquanto toca.
   final double Function() positionSeconds;
@@ -178,24 +197,45 @@ class _SectionTimelineState extends State<SectionTimeline> with SingleTickerProv
       child: LayoutBuilder(builder: (context, box) {
         final l = SectionTimelineLayout.compute(widget.chart, t, widget.positionSeconds(), box.maxWidth,
             barsVisible: widget.barsVisible);
+        const rulerH = 18.0;
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(height: 8, child: _Overview(timeline: t, progress: l.progress)),
+          SizedBox(
+              height: 22,
+              child: _Overview(timeline: t, progress: l.progress, chart: widget.chart, waveform: widget.waveform)),
           Expanded(
             child: Stack(clipBehavior: Clip.hardEdge, children: [
               Positioned.fill(child: CustomPaint(painter: _GridPainter(l))),
+              if (widget.waveform != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: rulerH,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      key: const Key('timeline-wave'),
+                      painter: _WavePainter(widget.chart, widget.waveform!, l),
+                    ),
+                  ),
+                ),
               for (final b in l.blocks)
                 Positioned(
                   left: b.left,
                   width: b.width,
-                  top: 8,
-                  bottom: 22,
-                  child: _Block(block: b, layout: l),
+                  top: rulerH,
+                  bottom: 0,
+                  child: GestureDetector(
+                    key: Key('timeline-section-${b.index}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onSection == null ? null : () => widget.onSection!(b.section.name),
+                    child: _Block(block: b, layout: l, pending: widget.pendingSection == b.section.name),
+                  ),
                 ),
               if (widget.chordLabel != null && box.maxHeight >= 110)
                 for (final m in l.chords)
                   Positioned(
                     left: m.x + 6,
-                    bottom: 28,
+                    bottom: 6,
                     child: IgnorePointer(
                       child: Text(widget.chordLabel!(m.chord!),
                           style: TextStyle(
@@ -220,8 +260,37 @@ class _SectionTimelineState extends State<SectionTimeline> with SingleTickerProv
   }
 }
 
+/// Onda da banda atrás dos blocos: um traço por coluna de pixels, espelhado no meio da faixa.
+class _WavePainter extends CustomPainter {
+  _WavePainter(this.chart, this.wave, this.l);
+  final ChordChart chart;
+  final Waveform wave;
+  final SectionTimelineLayout l;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = PvColors.text.withValues(alpha: 0.28)
+      ..strokeWidth = 1.5;
+    final mid = size.height * 0.45;
+    final amp = size.height * 0.4;
+    for (var x = 0.0; x < size.width; x += 2) {
+      final b0 = l.beat + (x - l.nowX) / l.pxPerBeat;
+      final b1 = l.beat + (x + 2 - l.nowX) / l.pxPerBeat;
+      final v = wave.peakBetween(chart.beatToSeconds(b0), chart.beatToSeconds(b1));
+      if (v <= 0) continue;
+      final h = math.max(1.0, v * amp);
+      canvas.drawLine(Offset(x, mid - h), Offset(x, mid + h), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WavePainter old) => old.l.beat != l.beat || old.wave != wave || old.l.pxPerBeat != l.pxPerBeat;
+}
+
 class _Block extends StatelessWidget {
-  const _Block({required this.block, required this.layout});
+  const _Block({required this.block, required this.layout, this.pending = false});
+  final bool pending;
   final SectionBlock block;
   final SectionTimelineLayout layout;
 
@@ -239,7 +308,9 @@ class _Block extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: now ? 0.22 : 0.12),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: now ? color : color.withValues(alpha: 0.45), width: now ? 2 : 1),
+        border: Border.all(
+            color: pending ? PvColors.accent : (now ? color : color.withValues(alpha: 0.45)),
+            width: now || pending ? 2 : 1),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(children: [
@@ -270,7 +341,7 @@ class _Block extends StatelessWidget {
                     )),
               ),
               Flexible(
-                child: Text('${block.bars} comp.',
+                child: Text(pending ? 'no fim do compasso' : '${block.bars} comp.',
                     maxLines: 1,
                     overflow: TextOverflow.clip,
                     softWrap: false,
@@ -299,13 +370,13 @@ class _GridPainter extends CustomPainter {
       ..strokeWidth = 1.5;
     for (final b in l.barLines) {
       final major = b.sectionStart || (b.bar - 1) % 4 == 0;
-      canvas.drawLine(Offset(b.x, size.height - 20), Offset(b.x, size.height - (major ? 10 : 14)), major ? strong : thin);
+      canvas.drawLine(Offset(b.x, 18), Offset(b.x, major ? 8 : 12), major ? strong : thin);
       if ((b.bar - 1) % 4 == 0) {
         final tp = TextPainter(
           text: TextSpan(text: '${b.bar}', style: const TextStyle(fontSize: 11, color: PvColors.textDim)),
           textDirection: TextDirection.ltr,
         )..layout();
-        tp.paint(canvas, Offset(b.x + 3, size.height - tp.height - 2));
+        tp.paint(canvas, Offset(b.x + 3, 0));
       }
     }
   }
@@ -316,9 +387,11 @@ class _GridPainter extends CustomPainter {
 
 /// A música inteira numa faixa fina, com as seções e o cursor.
 class _Overview extends StatelessWidget {
-  const _Overview({required this.timeline, required this.progress});
+  const _Overview({required this.timeline, required this.progress, required this.chart, this.waveform});
   final ChordTimeline timeline;
   final double progress;
+  final ChordChart chart;
+  final Waveform? waveform;
 
   @override
   Widget build(BuildContext context) {
@@ -337,8 +410,39 @@ class _Overview extends StatelessWidget {
               color: sectionColor(s.name).withValues(alpha: 0.55),
             ),
           ),
+        if (waveform != null)
+          Positioned.fill(
+            child: CustomPaint(painter: _OverviewWavePainter(chart, waveform!, timeline.totalBeats)),
+          ),
         Positioned(left: progress * w - 1, width: 3, top: 0, bottom: 0, child: const ColoredBox(color: PvColors.text)),
       ]);
     });
   }
+}
+
+/// A música inteira em miniatura, para ver onde se está.
+class _OverviewWavePainter extends CustomPainter {
+  _OverviewWavePainter(this.chart, this.wave, this.totalBeats);
+  final ChordChart chart;
+  final Waveform wave;
+  final double totalBeats;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final total = totalBeats <= 0 ? 1.0 : totalBeats;
+    final paint = Paint()
+      ..color = PvColors.text.withValues(alpha: 0.5)
+      ..strokeWidth = 1;
+    final mid = size.height / 2;
+    for (var x = 0.0; x < size.width; x += 1.5) {
+      final v = wave.peakBetween(
+          chart.beatToSeconds(x / size.width * total), chart.beatToSeconds((x + 1.5) / size.width * total));
+      if (v <= 0) continue;
+      final h = math.max(0.5, v * mid);
+      canvas.drawLine(Offset(x, mid - h), Offset(x, mid + h), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_OverviewWavePainter old) => old.wave != wave || old.totalBeats != totalBeats;
 }

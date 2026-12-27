@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
+import '../model/song_info.dart';
 import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
@@ -261,6 +262,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Seções sugeridas pela stem guia (spec 0006): a pessoa revisa no diálogo e o resultado
   /// substitui as seções do rascunho, que só vai para o disco ao salvar.
   Future<void> _suggestFromGuide(Song song, ChordChart d) async {
+    c.unifyTiming(song, d); // BPM e compasso: os dados da música mandam
     final got = await showGuideSectionsDialog(context, song, d);
     if (got == null || !mounted) return;
     // Início pela pré-contagem da guia (R10), arredondado ao milissegundo.
@@ -286,6 +288,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
         if (!c.isPlaying) await c.play();
       });
       if (next == null || !mounted) return;
+      c.unifyTiming(song, next);
       final created = draft == null;
       _edit(() {
         draft = next;
@@ -303,21 +306,21 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   Future<void> _paste(Song song) async {
     final d = draft;
     final a = song.analysis;
-    final defaults = d != null
-        ? PasteDefaults(
-            bpm: d.bpm,
-            beatsPerBar: d.beatsPerBar,
-            beatUnit: d.beatUnit,
-            startSeconds: d.startSeconds,
-            sectionCount: d.sections.length)
-        : PasteDefaults(
-            bpm: a?.bpm,
-            beatsPerBar: a?.beatsPerBar ?? 4,
-            startSeconds: a?.startSeconds == null ? 0 : (a!.startSeconds! * 1000).round() / 1000);
+    // BPM e compasso: só dos dados da música (ou do detectado, se os dados ainda estão vazios).
+    final base = _fromAnalysis(song);
+    final info = c.infoOf(song);
+    final defaults = PasteDefaults(
+        bpm: d?.bpm ?? info?.bpm ?? a?.bpm,
+        beatsPerBar: d?.beatsPerBar ?? base.beatsPerBar,
+        beatUnit: d?.beatUnit ?? base.beatUnit,
+        startSeconds: d?.startSeconds ?? (a?.startSeconds == null ? 0 : (a!.startSeconds! * 1000).round() / 1000),
+        sectionCount: d?.sections.length ?? 0);
     final chart = await showChordPasteDialog(context, defaults);
     if (chart == null || !mounted) return;
     // O tom da cifra colada só entra se a cifra aberta não tinha um.
     if (d?.key != null && chart.key == null) chart.key = d!.key;
+    c.setSongTiming(song, bpm: chart.bpm, timeSignature: '${chart.beatsPerBar}/${chart.beatUnit}', onlyIfEmpty: true);
+    c.unifyTiming(song, chart);
     _edit(() {
       draft = chart;
       section = 0;
@@ -380,10 +383,14 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Cifra nova com o que foi detectado nos WAVs (BPM, tom, compasso, início), sem seções.
   ChordChart _fromAnalysis(Song song) {
     final a = song.analysis;
+    // Os dados da música (BPM e compasso) valem mais que o detectado.
+    final info = readSongInfo(song.folder);
+    final ts = RegExp(r'^(\d+)/(\d+)$').firstMatch(info?.timeSignature ?? '');
     return ChordChart(
-      bpm: a?.bpm ?? 120,
+      bpm: info?.bpm?.toDouble() ?? a?.bpm ?? 120,
       key: a?.key,
-      beatsPerBar: a?.beatsPerBar ?? 4,
+      beatsPerBar: ts != null ? int.parse(ts.group(1)!) : a?.beatsPerBar ?? 4,
+      beatUnit: ts != null ? int.parse(ts.group(2)!) : 4,
       startSeconds: a?.startSeconds ?? 0,
     );
   }
@@ -437,10 +444,14 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     final a = song.analysis;
     final d = draft;
     if (a == null || d == null) return;
+    c.setSongTiming(song, bpm: a.bpm, timeSignature: a.beatsPerBar == null ? null : '${a.beatsPerBar}/4');
     _edit(() {
       if (a.bpm != null) d.bpm = a.bpm!;
       if (a.key != null) d.key = a.key;
-      if (a.beatsPerBar != null) d.beatsPerBar = a.beatsPerBar!;
+      if (a.beatsPerBar != null) {
+        d.beatsPerBar = a.beatsPerBar!;
+        d.beatUnit = 4;
+      }
       if (a.startSeconds != null) d.startSeconds = (a.startSeconds! * 1000).round() / 1000;
     });
     _say('BPM, tom, compasso e início trocados pelo detectado.');
@@ -521,10 +532,13 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           ),
           const SizedBox(width: 8),
           Tooltip(
-            message: d == null ? 'Comece a cifra (com o BPM) antes' : 'Letra da música inteira, por seção',
+            message: 'Letra da música inteira, por seção',
             child: OutlinedButton.icon(
               key: const Key('arrange-lyrics'),
-              onPressed: d == null ? null : () => setState(() => lyricsMode = !lyricsMode),
+              onPressed: () => setState(() {
+                draft ??= _fromAnalysis(song); // BPM e compasso vêm dos dados da música
+                lyricsMode = !lyricsMode;
+              }),
               icon: Icon(lyricsMode ? Icons.grid_view : Icons.lyrics),
               label: Text(lyricsMode ? 'Compassos' : 'Letras'),
             ),
@@ -533,14 +547,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           Tooltip(
             message: guideStemOf(song) == null
                 ? 'Esta música não tem stem guia'
-                : d == null
-                    ? 'Comece a cifra (com o BPM) antes'
-                    : c.isPlaying
+                : c.isPlaying
                         ? 'Pare a música para analisar'
                         : 'Seções pela guia: acha as falas (Intro, Verso, Refrão...) e propõe as seções',
             child: OutlinedButton.icon(
               key: const Key('arrange-guide-sections'),
-              onPressed: guideStemOf(song) == null || d == null || c.isPlaying ? null : () => _suggestFromGuide(song, d),
+              onPressed: guideStemOf(song) == null || c.isPlaying ? null : () => _suggestFromGuide(song, d ?? _fromAnalysis(song)),
               icon: const Icon(Icons.record_voice_over),
               label: const Text('Seções'),
             ),
@@ -963,16 +975,22 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           _say('Tom inválido: $k', error: true);
         }
       }),
-      row('BPM', d.bpm.toString(), () async {
-        final v = double.tryParse((await _ask('BPM', d.bpm.toString()) ?? '').replaceAll(',', '.'));
-        if (v != null && v >= 20 && v <= 400) _edit(() => d.bpm = v);
+      // BPM e compasso moram nos dados da música: editar aqui grava lá (vale para o Palco e tudo mais).
+      row('BPM', formatBpm(d.bpm), () async {
+        final v = double.tryParse((await _ask('BPM', formatBpm(d.bpm)) ?? '').replaceAll(',', '.'));
+        if (v != null && v >= 20 && v <= 400) {
+          c.setSongTiming(song, bpm: v);
+          setState(() => d.bpm = v);
+        }
       }),
       row('Compasso', '${d.beatsPerBar}/${d.beatUnit}', () async {
         final v = await _ask('Compasso', '${d.beatsPerBar}/${d.beatUnit}', hint: 'N/4 ou N/8');
         final m = RegExp(r'^(\d+)\s*/\s*(4|8)$').firstMatch(v?.trim() ?? '');
         if (m != null) {
-          _edit(() {
-            d.beatsPerBar = int.parse(m.group(1)!).clamp(1, 16);
+          final n = int.parse(m.group(1)!).clamp(1, 16);
+          c.setSongTiming(song, timeSignature: '$n/${m.group(2)}');
+          setState(() {
+            d.beatsPerBar = n;
             d.beatUnit = int.parse(m.group(2)!);
           });
         }

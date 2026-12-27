@@ -100,24 +100,14 @@ void main() {
     expect(saved.sections[1].lines.first.lyric, 'Linha um de teste');
   });
 
-  testWidgets('sem BPM, Aplicar espera o BPM (A5)', (tester) async {
+  testWidgets('sem BPM nos dados da música, Aplicar fica desligado e avisa (A5)', (tester) async {
     final r = makeRig();
     addTearDown(r.dispose);
     await pumpArrange(tester, r);
     await openPaste(tester, _pasted);
-    FilledButton apply() => tester.widget<FilledButton>(find.byKey(const Key('paste-apply')));
-    expect(apply().onPressed, isNull);
-    await tester.enterText(find.byKey(const Key('paste-bpm')), '84');
-    await tester.pump();
-    expect(apply().onPressed, isNotNull);
-    await tester.tap(find.byKey(const Key('paste-apply')));
-    await tester.pumpAndSettle();
-    // Sem seções antes: não pergunta.
-    expect(find.byKey(const Key('paste-confirm')), findsNothing);
-    await tester.tap(find.byKey(const Key('arrange-save')));
-    await tester.pump();
-    final saved = ChordChart.parse(File(p.join(r.c.currentSong!.folder, kChartName)).readAsStringSync());
-    expect(saved.bpm, 84);
+    expect(find.byKey(const Key('paste-bpm')), findsNothing); // BPM só nos dados da música
+    expect(find.byKey(const Key('paste-no-bpm')), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('paste-apply'))).onPressed, isNull);
   });
 
   testWidgets('tocando, o botão fica desligado (A7, A10)', (tester) async {

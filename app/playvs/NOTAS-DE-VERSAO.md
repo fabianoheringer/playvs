@@ -3,6 +3,31 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.16.0 – 27/12/2026
+- Biblioteca única na nuvem: em Setlist, "Adicionar música" abre a biblioteca da sua conta PlayTracks. "Adicionar" baixa a música (cópia guardada no computador só para tocar sem internet), já convertida para 48 kHz, e põe na setlist. "Enviar do computador" escolhe pastas de stems, converte, envia para a nuvem e põe na setlist; a pasta original não é mexida.
+- Importar stems agora converte para 48 kHz e descarta o original na cópia do app (economiza espaço e a próxima abertura é mais rápida). Pastas suas escolhidas direto não são apagadas.
+- Setlist: saíram "Músicas do site" e a barra lateral "Antes do show" (gerar músicas de teste, entrar no modo palco).
+- A faixa de estado da interface fica só em Saídas. Nas outras telas aparece uma barra vermelha apenas quando há problema (falha de áudio, interface desconectada), com o botão "Ocultar".
+- Palco: sem seções nem acordes, mostra a linha do tempo da música inteira (onda e compassos) em vez do aviso.
+- Montagem: "Letras" e "Seções" já ficam ligados sem cifra (o BPM e o compasso vêm dos dados da música ou do detectado). Na linha do tempo, segurar e arrastar leva a barra de posição, para ajuste fino; Shift + roda anda a vista.
+- BPM e compasso agora moram só nos dados da música e mandam em tudo (Palco, Montagem, seções pela guia, acordes). O valor escrito na cifra em arquivo é ignorado; a Montagem edita os dados; cifra, detecção ou "Usar o detectado" só preenchem o que os dados ainda não têm. O diálogo de colar cifra não pergunta mais o BPM (usa o dos dados da música). Corrige o 6/8 que aparecia como 6/4.
+- Ainda não vão para a nuvem: seções, cifra e letras (só stems e dados da música).
+
+## 0.15.1 – 27/12/2026
+- Músicas do site: a lista mostra todas as músicas da conta; as que ainda não têm stems prontos no site aparecem avisadas e com o botão Baixar desligado.
+
+## 0.15.0 – 27/12/2026
+- Músicas do site: na Setlist, o novo botão "Músicas do site" entra na sua conta do site PlayTracks (e-mail e senha criados pelo administrador), lista as músicas que já têm stems e baixa a que você escolher, já adicionando na setlist. O click e a guia escolhidos no site vão para o bus certo.
+- O download confere o tamanho e o hash de cada arquivo, retoma o que ficou pela metade e não baixa de novo o que já veio. Nunca com a música tocando. A sessão fica guardada protegida pelo Windows; "Sair da conta" apaga.
+- O envio de músicas continua pelo site (no navegador); a biblioteca do Dropbox continua como antes.
+
+## 0.14.0 – 25/12/2026
+- Palco com cara de player: em cima ficam os controles (anterior, tocar, parar, próxima, loop, segurar, seguir, final e fade) com o nome da música, o tom, o BPM e o tempo; embaixo, a setlist em cartões na horizontal, uma só linha do tempo com compassos, seções, a onda do áudio e os acordes, e o mixer com as faixas da música.
+- Toque no bloco de uma seção na linha do tempo para trocar para ela no fim do compasso (no lugar dos botões com o nome de cada seção). A onda aparece com a música parada (é lida uma vez e guardada).
+- Os mudos rápidos (banda toda, click e guia) ficam ao lado do título de cada grupo do mixer, e a trava da mix é o cadeado da barra de cima. O ganho de entrada continua na aba Mixer.
+- O painel Cifras, Vídeo e Lyrics abre recolhido; abra com um toque nas abas. A letra no painel usa uma linha só.
+- Linha do tempo: no começo da música não sobra mais espaço vazio antes da onda; o cursor anda da borda esquerda até a posição fixa.
+
 ## 0.13.0 – 15/12/2026
 - Letras: a Montagem não repete mais a letra de outra seção ao trocar de seção, e o Palco não mostra a última letra quando a seção não tem letra (intro, instrumental etc.).
 - Montagem: o botão "Tirar marca aqui" desfaz um início de seção marcado errado; os compassos voltam para a seção anterior.
