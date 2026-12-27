@@ -1,11 +1,19 @@
 import { cors, corpo, erro, json, texto } from './http';
+import { dropboxReal, type Dropbox } from './dropbox';
+import { handleFiles, usoDe } from './files';
 import { handleSongs } from './songs';
 import { confereSenha, hashSenha, hashToken, iguais, novoToken } from './auth';
 
 export interface Env {
   DB?: D1Database;
   SETUP_TOKEN?: string;
+  /** Código de acesso PTK1 do Dropbox (segredo). */
+  DROPBOX_ACCESS_CODE?: string;
+  /** Só para testes. */
+  dropbox?: Dropbox;
 }
+
+const dropboxDe = (env: Env): Dropbox | null => env.dropbox ?? (env.DROPBOX_ACCESS_CODE ? dropboxReal(env.DROPBOX_ACCESS_CODE) : null);
 
 const SESSAO_MS = 30 * 24 * 3600 * 1000;
 const JANELA_MS = 15 * 60 * 1000;
@@ -105,7 +113,7 @@ async function admin(request: Request, db: D1Database, pathname: string, eu: Usu
     }
     return erro(405, 'method_not_allowed');
   }
-  const m = pathname.match(/^\/api\/admin\/users\/([\w-]+)$/);
+  const m = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
   if (m && request.method === 'PATCH') {
     const id = m[1] as string;
     const b = await corpo(request);
@@ -120,6 +128,9 @@ async function admin(request: Request, db: D1Database, pathname: string, eu: Usu
     }
     if (typeof b.nome === 'string' && texto(b.nome)) await db.prepare('UPDATE usuarios SET nome = ? WHERE id = ?').bind(texto(b.nome), id).run();
     if (b.papel === 'admin' || b.papel === 'usuario') await db.prepare('UPDATE usuarios SET papel = ? WHERE id = ?').bind(b.papel, id).run();
+    if (typeof b.quotaBytes === 'number' && Number.isInteger(b.quotaBytes) && b.quotaBytes >= 0) {
+      await db.prepare('UPDATE usuarios SET quota_bytes = ? WHERE id = ?').bind(b.quotaBytes, id).run();
+    }
     if (typeof b.ativo === 'boolean') {
       await db.prepare('UPDATE usuarios SET ativo = ? WHERE id = ?').bind(b.ativo ? 1 : 0, id).run();
       if (!b.ativo) await db.prepare('DELETE FROM sessoes WHERE usuario_id = ?').bind(id).run();
@@ -162,14 +173,18 @@ export async function handle(request: Request, env: Env): Promise<Response> {
 
   const eu = await usuarioDaSessao(request, db);
   if (!eu) return erro(401, 'nao_autenticado');
-  if (pathname === '/api/me' && request.method === 'GET') return json({ usuario: publico(eu) });
+  if (pathname === '/api/me' && request.method === 'GET') {
+    const q = await db.prepare('SELECT quota_bytes FROM usuarios WHERE id = ?').bind(eu.id).first<{ quota_bytes: number }>();
+    return json({ usuario: publico(eu), usadoBytes: await usoDe(db, eu.id), quotaBytes: q?.quota_bytes ?? 0 });
+  }
   if (pathname === '/api/logout' && request.method === 'POST') {
     const th = await hashToken((request.headers.get('authorization') ?? '').slice(7));
     await db.prepare('DELETE FROM sessoes WHERE token_hash = ?').bind(th).run();
     return json({ ok: true });
   }
   if (pathname.startsWith('/api/admin/')) return admin(request, db, pathname, eu);
-  if (pathname === '/api/songs' || pathname.startsWith('/api/songs/')) return handleSongs(request, db, pathname, eu);
+  if (/^\/api\/songs\/[^/]+\/files(\/|$)/.test(pathname)) return handleFiles(request, db, dropboxDe(env), pathname, eu);
+  if (pathname === '/api/songs' || pathname.startsWith('/api/songs/')) return handleSongs(request, db, pathname, eu, dropboxDe(env));
   return erro(404, 'not_found');
 }
 

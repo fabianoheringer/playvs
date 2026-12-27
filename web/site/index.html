@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://playtracks-api.playtracks.workers.dev">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://playtracks-api.playtracks.workers.dev https://content.dropboxapi.com https://*.dropboxusercontent.com">
 <title>PlayTracks</title>
 <style>
 body{font-family:system-ui;background:#111;color:#eee;margin:0;display:grid;place-items:start center;padding:2rem}
@@ -45,6 +45,12 @@ input{width:100%;box-sizing:border-box} button{cursor:pointer;background:#2b6cff
     <input name="timeSignature" placeholder="Compasso (ex.: 4/4)" maxlength="20"><input name="language" placeholder="Idioma" maxlength="40">
     <input name="tags" placeholder="Tags separadas por vírgula"><input name="notes" placeholder="Observações" maxlength="5000">
     <button id="m-salvar">Criar música</button> <button type="button" class="sec oculto" id="m-cancela">Cancelar edição</button></form>
+    <section id="arquivos" class="oculto">
+      <h3>Arquivos (stems) <small id="cota"></small></h3>
+      <input id="envio" type="file" multiple accept=".wav,.mp3,.flac,.m4a,.ogg,audio/*" style="width:auto">
+      <p id="envio-estado" class="msg"></p>
+      <table><thead><tr><th>Arquivo</th><th>Rótulo</th><th>Tipo</th><th>Cor</th><th>Tamanho</th><th></th></tr></thead><tbody id="a-lista"></tbody></table>
+    </section>
   </section>
   <section id="admin" class="oculto">
     <h2>Contas</h2>

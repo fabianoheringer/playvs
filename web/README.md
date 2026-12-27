@@ -12,3 +12,11 @@
 4b. Crie no GitHub o segredo `ADMIN_SETUP_TOKEN` (uma frase aleatória longa); é o código para criar o primeiro administrador no site.
 5. (O projeto Pages é criado pelo próprio workflow; não precisa criar à mão.)
 6. Rode o workflow "Web: publicar" (manual).
+
+## Dropbox (E3)
+
+O servidor guarda os stems no seu Dropbox, em `Apps/PlayTracks/site/<usuário>/<música>/`, sem misturar com a biblioteca do app.
+1. No app PlayTracks (Windows): Biblioteca → "Gerar código de acesso para testadores" → copie o código `PTK1…`.
+2. No GitHub, em Settings → Secrets → Actions, crie o segredo `DROPBOX_ACCESS_CODE` com esse código.
+3. Rode "Web publicar".
+O código dá acesso só à pasta Apps/PlayTracks; para cortar o acesso, revogue o app no Dropbox.

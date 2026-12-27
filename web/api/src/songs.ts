@@ -1,4 +1,6 @@
 import { corpo, erro, json } from './http';
+import type { Dropbox } from './dropbox';
+import { apagaArquivosDe } from './files';
 import type { Usuario } from './index';
 
 // Mesmos nomes de campo do `playvs-song.json` do app (app/playvs/lib/model/song_info.dart).
@@ -99,7 +101,7 @@ async function insere(db: D1Database, id: string, dono: string, c: Campos, agora
 }
 
 /** Músicas são privadas do dono (compartilhar é a E7); a de outro usuário aparece como inexistente. */
-export async function handleSongs(request: Request, db: D1Database, pathname: string, eu: Usuario): Promise<Response> {
+export async function handleSongs(request: Request, db: D1Database, pathname: string, eu: Usuario, dbx: Dropbox | null = null): Promise<Response> {
   const url = new URL(request.url);
   const agora = Date.now();
   const m = pathname.match(/^\/api\/songs(?:\/([^/]+)(?:\/(restore|duplicate|song-json))?)?$/);
@@ -108,6 +110,8 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
 
   if (!id) {
     if (request.method === 'GET') {
+      const velhas = await db.prepare('SELECT id FROM musicas WHERE dono_id = ? AND excluido_em IS NOT NULL AND excluido_em < ?').bind(eu.id, agora - LIXEIRA_MS).all<{ id: string }>();
+      await apagaArquivosDe(db, dbx, eu.id, velhas.results.map((x) => x.id));
       await db.prepare('DELETE FROM musicas WHERE dono_id = ? AND excluido_em IS NOT NULL AND excluido_em < ?').bind(eu.id, agora - LIXEIRA_MS).run();
       const lixeira = url.searchParams.get('trash') === '1';
       const onde = ['dono_id = ?', lixeira ? 'excluido_em IS NOT NULL' : 'excluido_em IS NULL'];
@@ -186,6 +190,7 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
   if (request.method === 'DELETE') {
     if (url.searchParams.get('permanent') === '1') {
       if (!atual.excluido_em) return erro(409, 'fora_da_lixeira');
+      await apagaArquivosDe(db, dbx, eu.id, [id]);
       await db.prepare('DELETE FROM musicas WHERE id = ?').bind(id).run();
       return json({ ok: true });
     }
