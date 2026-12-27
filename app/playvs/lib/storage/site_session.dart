@@ -83,7 +83,7 @@ class SiteTokenStore {
 class SiteSession {
   SiteSession(this.store, {String? api, HttpClient? http})
       : api = api ?? kSiteApi,
-        _http = http ?? HttpClient() {
+        _client = http {
     final d = store.load();
     _token = d?['token'] as String?;
     email = d?['email'] as String?;
@@ -91,7 +91,9 @@ class SiteSession {
   }
   final SiteTokenStore store;
   final String api;
-  final HttpClient _http;
+  // Só cria o cliente HTTP quando a primeira chamada precisar (sem conta aberta, nada de rede).
+  HttpClient? _client;
+  HttpClient get _http => _client ??= HttpClient();
   String? _token;
   String? email;
   String? name;
