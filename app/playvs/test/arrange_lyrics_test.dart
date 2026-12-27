@@ -66,13 +66,13 @@ void main() {
     expect(lyric(), 'letra da linha 1');
   });
 
-  testWidgets('sem cifra, Letras fica desligado (A8)', (tester) async {
+  testWidgets('sem cifra, Letras e Seções já ficam ligados (BPM vem dos dados da música)', (tester) async {
     final r = makeRig(seconds: 90);
     addTearDown(r.dispose);
     await pumpArrange(tester, r);
     final b = find.byKey(const Key('arrange-lyrics'));
     expect(b, findsOneWidget);
-    expect(tester.widget<OutlinedButton>(b).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(b).onPressed, isNotNull);
   });
 
   testWidgets('cifra mudada por fora: campo sem edição acompanha; editado avisa e recarrega', (tester) async {

@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
+import '../model/song_info.dart';
 import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
@@ -380,10 +381,13 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Cifra nova com o que foi detectado nos WAVs (BPM, tom, compasso, início), sem seções.
   ChordChart _fromAnalysis(Song song) {
     final a = song.analysis;
+    // BPM e compasso dos dados da música valem quando nada foi detectado.
+    final info = readSongInfo(song.folder);
+    final ts = RegExp(r'^(\d+)/(\d+)$').firstMatch(info?.timeSignature ?? '');
     return ChordChart(
-      bpm: a?.bpm ?? 120,
+      bpm: a?.bpm ?? info?.bpm?.toDouble() ?? 120,
       key: a?.key,
-      beatsPerBar: a?.beatsPerBar ?? 4,
+      beatsPerBar: a?.beatsPerBar ?? (ts == null ? 4 : int.parse(ts.group(1)!)),
       startSeconds: a?.startSeconds ?? 0,
     );
   }
@@ -521,10 +525,13 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           ),
           const SizedBox(width: 8),
           Tooltip(
-            message: d == null ? 'Comece a cifra (com o BPM) antes' : 'Letra da música inteira, por seção',
+            message: 'Letra da música inteira, por seção',
             child: OutlinedButton.icon(
               key: const Key('arrange-lyrics'),
-              onPressed: d == null ? null : () => setState(() => lyricsMode = !lyricsMode),
+              onPressed: () => setState(() {
+                draft ??= _fromAnalysis(song); // BPM e compasso vêm dos dados da música
+                lyricsMode = !lyricsMode;
+              }),
               icon: Icon(lyricsMode ? Icons.grid_view : Icons.lyrics),
               label: Text(lyricsMode ? 'Compassos' : 'Letras'),
             ),
@@ -533,14 +540,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           Tooltip(
             message: guideStemOf(song) == null
                 ? 'Esta música não tem stem guia'
-                : d == null
-                    ? 'Comece a cifra (com o BPM) antes'
-                    : c.isPlaying
+                : c.isPlaying
                         ? 'Pare a música para analisar'
                         : 'Seções pela guia: acha as falas (Intro, Verso, Refrão...) e propõe as seções',
             child: OutlinedButton.icon(
               key: const Key('arrange-guide-sections'),
-              onPressed: guideStemOf(song) == null || d == null || c.isPlaying ? null : () => _suggestFromGuide(song, d),
+              onPressed: guideStemOf(song) == null || c.isPlaying ? null : () => _suggestFromGuide(song, d ?? _fromAnalysis(song)),
               icon: const Icon(Icons.record_voice_over),
               label: const Text('Seções'),
             ),

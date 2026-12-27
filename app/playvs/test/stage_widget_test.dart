@@ -201,6 +201,14 @@ void main() {
     }
   });
 
+  testWidgets('sem seções nem acordes, o Palco mostra a linha do tempo da música inteira', (tester) async {
+    final r = makeRig();
+    addTearDown(r.dispose);
+    await pumpApp(tester, r);
+    expect(find.byKey(const Key('stage-sections')), findsOneWidget);
+    expect(find.byKey(const Key('cue-no-sections')), findsNothing);
+  });
+
   testWidgets('A9: sem ponte, abre em demonstração e avisa na faixa', (tester) async {
     final r = makeRig(engine: FakeEngine(demoReason: 'ponte não carregou'));
     addTearDown(r.dispose);

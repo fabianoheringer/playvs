@@ -97,6 +97,11 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
     });
   }
 
+  void _scrub(TimelineView view, double x) {
+    _follow = true;
+    widget.onSeek(view.tOf(x).clamp(0, widget.totalSeconds).toDouble());
+  }
+
   void fit() => setState(() {
     _seconds = widget.totalSeconds > 0 ? widget.totalSeconds : null;
     _left = 0;
@@ -152,11 +157,9 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
                     onTapUp: widget.enabled
                         ? (d) => widget.onSeek(view.tOf(d.localPosition.dx).clamp(0, widget.totalSeconds).toDouble())
                         : null,
-                    onHorizontalDragUpdate: (d) => setState(() {
-                      _follow = false;
-                      _left -= d.delta.dx / view.pixelsPerSecond;
-                      _clampLeft();
-                    }),
+                    // Segurar e arrastar leva a barra de posição (ajuste fino); Shift + roda anda a vista.
+                    onHorizontalDragStart: widget.enabled ? (d) => _scrub(view, d.localPosition.dx) : null,
+                    onHorizontalDragUpdate: widget.enabled ? (d) => _scrub(view, d.localPosition.dx) : null,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: CustomPaint(

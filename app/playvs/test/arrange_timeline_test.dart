@@ -166,6 +166,13 @@ void main() {
     expect(lastSeekFrame(r.engine.calls) / 48000, closeTo(15, 30 / rect.width));
     expect(painter(tester).currentBar, 3); // 14 a 18 s
 
+    // Segurar e arrastar leva a barra de posição (ajuste fino).
+    final g = await tester.startGesture(Offset(rect.left + rect.width / 2, rect.top + 60));
+    await g.moveTo(Offset(rect.left + rect.width * 0.75, rect.top + 60));
+    await g.up();
+    await settle(tester, r);
+    expect(lastSeekFrame(r.engine.calls) / 48000, closeTo(22.5, 0.5));
+
     // Zoom: aproximar mantém o cursor na tela; "ver tudo" mostra a música toda.
     await tester.tap(find.byKey(const Key('arrange-zoom-in')));
     await tester.pump();

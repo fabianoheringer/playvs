@@ -9,6 +9,7 @@ import '../controller/stage_cues.dart';
 import '../engine/engine.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
+import '../model/song_info.dart';
 import 'theme.dart';
 import 'widgets/chord_strip.dart';
 import 'widgets/hold_button.dart';
@@ -50,26 +51,17 @@ class StageScreen extends StatelessWidget {
           const SizedBox(height: 8),
           Expanded(
             flex: 3,
-            child: chart != null
-                ? SectionTimeline(
-                    key: const Key('stage-sections'),
-                    chart: chart,
-                    positionSeconds: c.positionSeconds,
-                    playing: c.status.transport == Transport.playing,
-                    chordLabel: (ch) => chordLabel(ch, transpose, key),
-                    waveform: song == null ? null : c.waveformOf(song),
-                    pendingSection: q.pendingTarget,
-                    onSection: q.available && !q.fading ? q.jumpTo : null,
-                  )
-                : _Panel(
-                    child: const Center(
-                      child: Text(
-                        'Marque as seções e os acordes na Montagem para ver a linha do tempo',
-                        key: Key('cue-no-sections'),
-                        style: TextStyle(fontSize: 15, color: PvColors.textDim),
-                      ),
-                    ),
-                  ),
+            // Sem seções nem acordes, a linha do tempo da música inteira aparece mesmo assim (onda e compassos).
+            child: SectionTimeline(
+              key: const Key('stage-sections'),
+              chart: chart ?? _gridOnly(song),
+              positionSeconds: c.positionSeconds,
+              playing: c.status.transport == Transport.playing,
+              chordLabel: (ch) => chordLabel(ch, transpose, key),
+              waveform: song == null ? null : c.waveformOf(song),
+              pendingSection: q.pendingTarget,
+              onSection: q.available && !q.fading ? q.jumpTo : null,
+            ),
           ),
           const SizedBox(height: 8),
           Expanded(flex: 5, child: _MixerPanel(c: c)),
@@ -77,6 +69,21 @@ class StageScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Cifra vazia só com a grade (BPM, compasso e início detectados ou dos dados da música).
+final Map<String, SongInfo?> _infoCache = {}; // evita ler o disco a cada quadro do Palco
+
+ChordChart _gridOnly(Song? song) {
+  final a = song?.analysis;
+  final info = song == null ? null : _infoCache.putIfAbsent(song.folder, () => readSongInfo(song.folder));
+  final ts = RegExp(r'^(\d+)/(\d+)$').firstMatch(info?.timeSignature ?? '');
+  return ChordChart(
+    bpm: a?.bpm ?? info?.bpm?.toDouble() ?? 120,
+    key: a?.key,
+    beatsPerBar: a?.beatsPerBar ?? (ts == null ? 4 : int.parse(ts.group(1)!)),
+    startSeconds: a?.startSeconds ?? 0,
+  );
 }
 
 class _Panel extends StatelessWidget {
