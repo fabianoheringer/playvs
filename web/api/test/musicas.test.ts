@@ -107,4 +107,50 @@ describe('músicas', () => {
     expect(f).toMatchObject({ format: 1, id: m.id, title: 'Aleluia', originalKey: 'G', license: 'própria', ownerId: 'a@ex.com' });
     expect(f.createdAt).toBeUndefined();
   });
+
+  describe('duplicadas', () => {
+    it('recusa criar outra com o mesmo título e artista (sem acento, caixa e espaços)', async () => {
+      await nova(a, { title: 'Aleluia', artist: 'Coral Ação' });
+      const r = await chama('/api/songs', { token: a, body: { title: '  ALELUIA ', artist: 'coral acao' } });
+      expect(r.status).toBe(409);
+      const e = await j(r);
+      expect(e.error).toBe('musica_duplicada');
+      expect(e.existenteId).toBeTruthy();
+      // Outro artista ou outro usuário pode.
+      expect((await chama('/api/songs', { token: a, body: { title: 'Aleluia', artist: 'Outro' } })).status).toBe(201);
+      expect((await chama('/api/songs', { token: b, body: { title: 'Aleluia', artist: 'Coral Ação' } })).status).toBe(201);
+    });
+    it('a da lixeira não conta, e renomear para uma existente é recusado', async () => {
+      const m = await nova(a, { title: 'Um' });
+      await chama(`/api/songs/${m.id}`, { token: a, method: 'DELETE' });
+      expect((await chama('/api/songs', { token: a, body: { title: 'Um' } })).status).toBe(201);
+      const dois = await nova(a, { title: 'Dois' });
+      const r = await chama(`/api/songs/${dois.id}`, { token: a, method: 'PATCH', body: { title: 'um' } });
+      expect(r.status).toBe(409);
+    });
+    it('mesmo id continua dando id_ja_existe (o app completa a música)', async () => {
+      const id = crypto.randomUUID();
+      await chama('/api/songs', { token: a, body: { id, title: 'X' } });
+      expect((await j(await chama('/api/songs', { token: a, body: { id, title: 'X' } }))).error).toBe('id_ja_existe');
+    });
+  });
+
+  describe('cifra (seções, acordes e letras)', () => {
+    it('grava com versão, devolve a atual no conflito e vai junto do bundle', async () => {
+      const m = await nova(a);
+      const get = async () => j(await chama(`/api/songs/${m.id}/chart`, { token: a }));
+      expect(await get()).toMatchObject({ text: '', rev: 0 });
+      const put = (text: string, baseRev: number, t = a) => chama(`/api/songs/${m.id}/chart`, { token: t, method: 'PUT', body: { text, baseRev } });
+      const r1 = await put('bpm: 72\n[A]\n| G |', 0);
+      expect(r1.status).toBe(200);
+      expect((await j(r1)).rev).toBe(1);
+      const velho = await put('outra', 0);
+      expect(velho.status).toBe(409);
+      expect(await j(velho)).toMatchObject({ error: 'conflito', rev: 1, text: 'bpm: 72\n[A]\n| G |' });
+      expect((await put('v2', 1)).status).toBe(200);
+      expect(await get()).toMatchObject({ text: 'v2', rev: 2 });
+      expect((await chama(`/api/songs/${m.id}/chart`, { token: b, method: 'PUT', body: { text: 'x', baseRev: 2 } })).status).toBe(404);
+      expect((await put('x'.repeat(200_001), 2)).status).toBe(400);
+    });
+  });
 });

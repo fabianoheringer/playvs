@@ -789,6 +789,24 @@ class ShowController extends ChangeNotifier {
     return null;
   }
 
+  /// A música da nuvem com esse id já está no app (em qualquer pasta)? Evita duplicar a mesma música.
+  Song? songWithCloudId(String cloudId) {
+    for (final x in data.songs.values) {
+      if (infoOf(x)?.id == cloudId) return x;
+    }
+    return null;
+  }
+
+  /// A música já está na setlist atual?
+  bool isInSetlist(Song song) => setlist?.entries.any((e) => e.songId == song.id) ?? false;
+
+  /// Relê a cifra do disco (mudou por fora, ex.: veio da nuvem).
+  void reloadChart(Song song) {
+    _charts.remove(song.id);
+    chartErrors.remove(song.id);
+    notifyListeners();
+  }
+
   /// Põe uma música que já está no app no fim da setlist atual (se ainda não estiver nela).
   void addToSetlist(Song song) {
     final s = ensureSetlist();

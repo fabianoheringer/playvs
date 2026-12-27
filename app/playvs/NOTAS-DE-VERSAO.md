@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.17.0 – 27/12/2026
+- Seções, cifra e letras agora sincronizam com a nuvem: "Adicionar" traz a cifra junto da música, "Enviar do computador" manda a cifra com os stems, e salvar na Montagem envia para a nuvem (com a conta aberta). O botão de sincronizar da Montagem puxa ou envia o que mudou. Se a cifra mudou nos dois lados, o app pergunta qual vale e guarda a sua ao lado; nada é sobrescrito sem avisar.
+- Música repetida não entra de novo: a que já está no app ou na setlist aparece como "Na setlist", e o envio do computador e o site recusam título e artista que já existem.
+- Download e envio de música têm o botão Cancelar; o que já veio fica guardado para continuar.
+
 ## 0.16.0 – 27/12/2026
 - Biblioteca única na nuvem: em Setlist, "Adicionar música" abre a biblioteca da sua conta PlayTracks. "Adicionar" baixa a música (cópia guardada no computador só para tocar sem internet), já convertida para 48 kHz, e põe na setlist. "Enviar do computador" escolhe pastas de stems, converte, envia para a nuvem e põe na setlist; a pasta original não é mexida.
 - Importar stems agora converte para 48 kHz e descarta o original na cópia do app (economiza espaço e a próxima abertura é mais rápida). Pastas suas escolhidas direto não são apagadas.

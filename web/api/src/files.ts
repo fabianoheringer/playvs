@@ -49,7 +49,8 @@ async function bundle(db: D1Database, dbx: Dropbox | null, musicaId: string, eu:
     const files = await Promise.all(
       r.results.map(async (a) => ({ ...dto(a), url: await dbx.linkDeDownload(caminhoDa(eu.id, musicaId, a.nome)) })),
     );
-    return json({ song: arquivo(l), files });
+    const c = await db.prepare('SELECT cifra, cifra_rev FROM musicas WHERE id = ?').bind(musicaId).first<{ cifra: string; cifra_rev: number }>();
+    return json({ song: arquivo(l), files, chart: { text: c?.cifra ?? '', rev: c?.cifra_rev ?? 0 } });
   } catch {
     return erro(502, 'dropbox_indisponivel');
   }

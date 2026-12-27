@@ -11,11 +11,29 @@ import 'secret_box.dart';
 const String kSiteApi = 'https://playtracks-api.playtracks.workers.dev';
 
 class SiteException implements Exception {
-  SiteException(this.message, {this.status});
+  SiteException(this.message, {this.status, this.code, this.data});
   final String message;
   final int? status;
+
+  /// Código de erro da API (ex.: `conflito`, `musica_duplicada`) e a resposta inteira.
+  final String? code;
+  final Map<String, dynamic>? data;
   @override
   String toString() => message;
+}
+
+/// A pessoa cancelou (botão Cancelar): o que já veio fica para continuar depois.
+class SiteCancelled extends SiteException {
+  SiteCancelled() : super('Cancelado.');
+}
+
+/// Passado a download e envio; `cancel()` faz parar no próximo pedaço.
+class CancelToken {
+  bool cancelled = false;
+  void cancel() => cancelled = true;
+  void check() {
+    if (cancelled) throw SiteCancelled();
+  }
 }
 
 const Map<String, String> _msgs = {
@@ -25,6 +43,8 @@ const Map<String, String> _msgs = {
   'dropbox_nao_configurado': 'O armazenamento do site ainda não foi ligado.',
   'dropbox_indisponivel': 'O armazenamento do site está indisponível. Tente de novo.',
   'nao_encontrado': 'Música não encontrada no site.',
+  'musica_duplicada': 'Já existe uma música com esse título e artista na biblioteca.',
+  'conflito': 'A cifra mudou em outro lugar.',
   'cota_excedida': 'A cota de armazenamento da sua conta acabou.',
   'arquivo_grande': 'Arquivo acima de 1 GB.',
   'tamanho_diferente': 'O envio chegou incompleto ao site. Tente de novo.',
@@ -95,7 +115,8 @@ class SiteSession {
       store.clear();
     }
     final code = (j['error'] ?? '') as String;
-    return SiteException(_msgs[code] ?? 'O site respondeu ${res.statusCode}${code.isEmpty ? '' : ' ($code)'}.', status: res.statusCode);
+    return SiteException(_msgs[code] ?? 'O site respondeu ${res.statusCode}${code.isEmpty ? '' : ' ($code)'}.',
+        status: res.statusCode, code: code, data: j);
   }
 
   Future<void> signIn(String email, String password) async {
@@ -170,13 +191,14 @@ class SiteSession {
   }
 
   /// Envia um arquivo ao link temporário de envio (sem o token da conta), em fluxo, com progresso.
-  Future<void> postFile(String url, File f, {void Function(int sent)? onProgress}) async {
+  Future<void> postFile(String url, File f, {void Function(int sent)? onProgress, CancelToken? cancel}) async {
     final len = f.lengthSync();
     final r = await _http.postUrl(Uri.parse(url));
     r.headers.contentType = ContentType.binary;
     r.contentLength = len;
     var sent = 0;
     await r.addStream(f.openRead().map((c) {
+      cancel?.check();
       sent += c.length;
       onProgress?.call(sent);
       return c;
