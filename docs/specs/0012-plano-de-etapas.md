@@ -11,7 +11,7 @@ Spec: 0012 (Aprovada). Nada começa sem o ADR-009 aceito.
 | E3 (feita) | Armazenamento: Dropbox pelo Worker (código PTK1 do app), envio direto do navegador por link temporário (até 1 GiB por arquivo, sem retomar: reenvia o arquivo), tamanho e hash conferidos, cota por usuário, rótulo/cor/tipo do stem | R3, R8, R24 | Envio só vira pronto depois da conferência; arquivo incompleto é recusado; acima da cota é recusado |
 | E4 | Prévia no navegador (mix, solo/mudo) e metadados dos stems | R10 | Toca a mesma mix do app para a mesma música |
 | E5 | Seções, BPM/início, cifra colada e letra por seção (reuso do Dart da Montagem) | R11, R12, R13 | Música editada no site abre no Windows idêntica |
-| E6 | `CloudStorage` no app Windows/iPad: entrar com a conta, listar, baixar, enviar | R17–R19 | Música do site toca no app com o site fora do ar |
+| E6 (feita, app 0.15.0) | `CloudStorage` no app Windows/iPad: entrar com a conta, listar, baixar, enviar | R17–R19 | Música do site toca no app com o site fora do ar |
 | E7 | Compartilhar com usuários/banda, papéis `editor`/`leitor`, histórico de versões | R2, R15, R16 | Usuário B não vê música de A sem convite |
 | E8 | Termos, denúncia, painel admin, auditoria, exclusão de conta, privacidade | R4, R21–R26 | Excluir conta remove D1 e arquivos |
 

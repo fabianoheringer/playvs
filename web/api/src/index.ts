@@ -183,7 +183,7 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     return json({ ok: true });
   }
   if (pathname.startsWith('/api/admin/')) return admin(request, db, pathname, eu);
-  if (/^\/api\/songs\/[^/]+\/files(\/|$)/.test(pathname)) return handleFiles(request, db, dropboxDe(env), pathname, eu);
+  if (/^\/api\/songs\/[^/]+\/(files(\/|$)|bundle$)/.test(pathname)) return handleFiles(request, db, dropboxDe(env), pathname, eu);
   if (pathname === '/api/songs' || pathname.startsWith('/api/songs/')) return handleSongs(request, db, pathname, eu, dropboxDe(env));
   return erro(404, 'not_found');
 }

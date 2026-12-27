@@ -15,12 +15,14 @@ interface Linha {
   id: string; dono_id: string; title: string; artist: string; genre: string; original_key: string;
   bpm: number | null; time_signature: string; duration_seconds: number | null; language: string;
   tags: string; notes: string; extra: string; criado_em: number; alterado_em: number; excluido_em: number | null;
+  n_arq?: number; bytes_arq?: number;
 }
 
-const COLUNAS = 'id, dono_id, title, artist, genre, original_key, bpm, time_signature, duration_seconds, language, tags, notes, extra, criado_em, alterado_em, excluido_em';
+const CONTAGEM = ', (SELECT COUNT(*) FROM arquivos a WHERE a.musica_id = musicas.id AND a.estado = \'ok\') AS n_arq, (SELECT COALESCE(SUM(a.tamanho), 0) FROM arquivos a WHERE a.musica_id = musicas.id AND a.estado = \'ok\') AS bytes_arq';
+export const COLUNAS = 'id, dono_id, title, artist, genre, original_key, bpm, time_signature, duration_seconds, language, tags, notes, extra, criado_em, alterado_em, excluido_em';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const dto = (l: Linha) => ({
+export const dto = (l: Linha) => ({
   id: l.id,
   title: l.title,
   artist: l.artist,
@@ -35,11 +37,13 @@ const dto = (l: Linha) => ({
   updatedAt: new Date(l.alterado_em).toISOString(),
   createdAt: new Date(l.criado_em).toISOString(),
   deletedAt: l.excluido_em ? new Date(l.excluido_em).toISOString() : null,
+  fileCount: l.n_arq ?? 0,
+  totalBytes: l.bytes_arq ?? 0,
 });
 
 /** O que vai no playvs-song.json: os campos do app, os desconhecidos preservados e o dono. */
-const arquivo = (l: Linha) => {
-  const { createdAt: _c, deletedAt: _d, ...base } = dto(l);
+export const arquivo = (l: Linha) => {
+  const { createdAt: _c, deletedAt: _d, fileCount: _f, totalBytes: _t, ...base } = dto(l);
   return { ...(JSON.parse(l.extra) as object), format: FORMATO, ...base, ownerId: l.dono_id };
 };
 
@@ -84,8 +88,8 @@ function valida(b: Record<string, unknown>, criando: boolean): Campos | string {
   return c;
 }
 
-const buscaUma = (db: D1Database, id: string, dono: string) =>
-  db.prepare(`SELECT ${COLUNAS} FROM musicas WHERE id = ? AND dono_id = ?`).bind(id, dono).first<Linha>();
+export const buscaUma = (db: D1Database, id: string, dono: string) =>
+  db.prepare(`SELECT ${COLUNAS}${CONTAGEM} FROM musicas WHERE id = ? AND dono_id = ?`).bind(id, dono).first<Linha>();
 
 async function insere(db: D1Database, id: string, dono: string, c: Campos, agora: number): Promise<void> {
   await db
@@ -126,7 +130,7 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
         const v = (url.searchParams.get(param) ?? '').trim();
         if (v) { onde.push(`${col} = ? COLLATE NOCASE`); args.push(v); }
       }
-      const r = await db.prepare(`SELECT ${COLUNAS} FROM musicas WHERE ${onde.join(' AND ')} ORDER BY title COLLATE NOCASE`).bind(...args).all<Linha>();
+      const r = await db.prepare(`SELECT ${COLUNAS}${CONTAGEM} FROM musicas WHERE ${onde.join(' AND ')} ORDER BY title COLLATE NOCASE`).bind(...args).all<Linha>();
       return json({ musicas: r.results.map(dto) });
     }
     if (request.method === 'POST') {

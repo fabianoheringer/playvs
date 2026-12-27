@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.15.0 – 27/12/2026
+- Músicas do site: na Setlist, o novo botão "Músicas do site" entra na sua conta do site PlayTracks (e-mail e senha criados pelo administrador), lista as músicas que já têm stems e baixa a que você escolher, já adicionando na setlist. O click e a guia escolhidos no site vão para o bus certo.
+- O download confere o tamanho e o hash de cada arquivo, retoma o que ficou pela metade e não baixa de novo o que já veio. Nunca com a música tocando. A sessão fica guardada protegida pelo Windows; "Sair da conta" apaga.
+- O envio de músicas continua pelo site (no navegador); a biblioteca do Dropbox continua como antes.
+
 ## 0.14.0 – 25/12/2026
 - Palco com cara de player: em cima ficam os controles (anterior, tocar, parar, próxima, loop, segurar, seguir, final e fade) com o nome da música, o tom, o BPM e o tempo; embaixo, a setlist em cartões na horizontal, uma só linha do tempo com compassos, seções, a onda do áudio e os acordes, e o mixer com as faixas da música.
 - Toque no bloco de uma seção na linha do tempo para trocar para ela no fim do compasso (no lugar dos botões com o nome de cada seção). A onda aparece com a música parada (é lida uma vez e guardada).

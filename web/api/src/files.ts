@@ -1,6 +1,7 @@
 import type { Dropbox } from './dropbox';
 import { corpo, erro, json } from './http';
 import type { Usuario } from './index';
+import { arquivo, buscaUma } from './songs';
 
 const MAX_ARQUIVO = 1024 ** 3; // 1 GiB por stem
 const EXTENSOES = new Set(['wav', 'mp3', 'flac', 'm4a', 'ogg']);
@@ -38,7 +39,25 @@ export async function apagaArquivosDe(db: D1Database, dbx: Dropbox | null, dono:
   }
 }
 
+/** Tudo que o app precisa para baixar uma música: playvs-song.json e os arquivos prontos, com links temporários. */
+async function bundle(db: D1Database, dbx: Dropbox | null, musicaId: string, eu: Usuario): Promise<Response> {
+  const l = await buscaUma(db, musicaId, eu.id);
+  if (!l || l.excluido_em) return erro(404, 'nao_encontrado');
+  if (!dbx) return erro(503, 'dropbox_nao_configurado');
+  const r = await db.prepare(`SELECT ${COLS} FROM arquivos WHERE musica_id = ? AND estado = 'ok' ORDER BY nome COLLATE NOCASE`).bind(musicaId).all<Arq>();
+  try {
+    const files = await Promise.all(
+      r.results.map(async (a) => ({ ...dto(a), url: await dbx.linkDeDownload(caminhoDa(eu.id, musicaId, a.nome)) })),
+    );
+    return json({ song: arquivo(l), files });
+  } catch {
+    return erro(502, 'dropbox_indisponivel');
+  }
+}
+
 export async function handleFiles(request: Request, db: D1Database, dbx: Dropbox | null, pathname: string, eu: Usuario): Promise<Response> {
+  const b = pathname.match(/^\/api\/songs\/([^/]+)\/bundle$/);
+  if (b) return request.method === 'GET' ? bundle(db, dbx, b[1] as string, eu) : erro(405, 'method_not_allowed');
   const m = pathname.match(/^\/api\/songs\/([^/]+)\/files(?:\/([^/]+)(?:\/(confirm|download))?)?$/);
   if (!m) return erro(404, 'not_found');
   const [, musicaId, arqId, acao] = m as [string, string, string | undefined, 'confirm' | 'download' | undefined];
@@ -117,6 +136,7 @@ export async function handleFiles(request: Request, db: D1Database, dbx: Dropbox
   if (request.method === 'DELETE') {
     if (dbx) await dbx.apaga(caminho).catch(() => undefined);
     await db.prepare('DELETE FROM arquivos WHERE id = ?').bind(a.id).run();
+    await db.prepare('UPDATE musicas SET alterado_em = ? WHERE id = ?').bind(agora, musicaId).run();
     return json({ ok: true });
   }
   if (request.method === 'GET') return json({ arquivo: dto(a) });
