@@ -797,6 +797,16 @@ class ShowController extends ChangeNotifier {
     return null;
   }
 
+  /// Música do app com o mesmo título e artista (sem acento nem caixa), para não duplicar a que já existe.
+  Song? songLike(String title, String artist, String Function(String) norm) {
+    final t = norm(title), a = norm(artist);
+    for (final x in data.songs.values) {
+      final i = infoOf(x);
+      if (norm(i?.title.isNotEmpty == true ? i!.title : x.title) == t && norm(i?.artist ?? '') == a) return x;
+    }
+    return null;
+  }
+
   /// A música já está na setlist atual?
   bool isInSetlist(Song song) => setlist?.entries.any((e) => e.songId == song.id) ?? false;
 
