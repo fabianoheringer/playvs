@@ -11,6 +11,7 @@ Workers da Cloudflare não rodam o modelo; o app Windows pode, mas devagar sem G
 - Execução v1: função em GPU sob demanda (Modal, cobrança por segundo), chamada pela API do site (Cloudflare Worker) com fila, cota por conta e teto mensal de gasto.
 - Áudio de entrada apagado ao fim do trabalho; saída WAV 48 kHz/24 bits entra na biblioteca única da nuvem (0013).
 - Link do YouTube: não roda em servidor. Se aprovado, só no app Windows, na máquina do usuário (fase 2).
+- Mudar o tom: no mesmo trabalho; biblioteca de licença permissiva (SoundTouch LGPL ou reamostragem), nunca Rubber Band GPL. Limites de cota e gasto configuráveis, desligados por padrão.
 - Contrato de API independente do fornecedor, para trocar de nuvem ou rodar local (ONNX) depois.
 
 ## Alternativas

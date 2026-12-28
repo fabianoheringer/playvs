@@ -66,5 +66,11 @@ Premissa **a medir**: música de 4 min leva 20–60 s de GPU (L4/A10) mais 10–
 | 3 | Separação local no Windows (ONNX) | 2–3 semanas |
 | 4 | Perfil "melhor voz" (RoFormer), "sem voz/sem bateria" refinado | 1 semana |
 
-## 8. Recomendação
+## 8. Mudar o tom (R13)
+Viável no mesmo trabalho da GPU/CPU da nuvem. Bibliotecas: **Rubber Band** é GPL (só com licença comercial paga), então fora; **SoundTouch** é LGPL (aceitável ligada dinamicamente) e o **librosa/pyrubberband** dependem do Rubber Band. Opção a testar na fase 0: SoundTouch e reamostragem com compensação de tempo (`ffmpeg atempo` + `asetrate`), comparando em escuta cega. Custo: segundos de CPU por stem, desprezível frente à separação. Melhor qualidade: mudar o tom por stem (voz separada soa melhor que a mixagem inteira), vantagem do fluxo de stems sobre o Moises em músicas já mixadas.
+
+## 9. Origem do custo (esclarecimento)
+O custo estimado é de **processamento em GPU por música** (Modal, por segundo), não de licença: Demucs e `audio-separator` são MIT, grátis. O custo de licença é zero; o que pode custar é Rubber Band (GPL) se escolhido, por isso fica de fora.
+
+## 10. Recomendação
 Aprovar a fase 0 e a fase 1 por arquivo (sem YouTube), com o ADR-010 aceito. Decidir o link do YouTube só depois de ver a qualidade e de consultar um advogado sobre o uso em show.
