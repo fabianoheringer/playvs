@@ -37,13 +37,17 @@ input{width:100%;box-sizing:border-box} button{cursor:pointer;background:#2b6cff
     <label><input type="checkbox" id="lixeira" style="width:auto"> Lixeira</label></p>
     <table><thead><tr><th>Título</th><th>Artista</th><th>Gênero</th><th>Tom</th><th>BPM</th><th></th></tr></thead><tbody id="m-lista"></tbody></table>
     <p id="m-vazia" class="oculto">Nenhuma música.</p>
-    <h3 id="m-titulo">Nova música</h3>
+    <h3 id="m-titulo">Criar nova música</h3>
     <form id="f-musica"><input name="title" placeholder="Título" maxlength="200" required>
     <input name="artist" placeholder="Artista" maxlength="200"><input name="genre" placeholder="Gênero" maxlength="100">
     <input name="originalKey" placeholder="Tom original (ex.: G, Am)" maxlength="20">
     <input name="bpm" type="number" min="20" max="400" step="0.1" placeholder="BPM">
     <input name="timeSignature" placeholder="Compasso (ex.: 4/4)" maxlength="20"><input name="language" placeholder="Idioma" maxlength="40">
     <input name="tags" placeholder="Tags separadas por vírgula"><input name="notes" placeholder="Observações" maxlength="5000">
+    <section id="novos" class="oculto"><h4>Stems da nova música</h4>
+    <input id="novos-arq" type="file" multiple accept=".wav,.mp3,.zip" style="width:auto">
+    <p><small>WAV, MP3 ou um .zip com os stems dentro (.rar não: converta para .zip). Zip de até 1,5 GB.</small></p>
+    <table><tbody id="novos-lista"></tbody></table></section>
     <button id="m-salvar">Criar música</button> <button type="button" class="sec oculto" id="m-cancela">Cancelar edição</button></form>
     <section id="arquivos" class="oculto">
       <h3>Arquivos (stems) <small id="cota"></small></h3>
@@ -63,5 +67,7 @@ input{width:100%;box-sizing:border-box} button{cursor:pointer;background:#2b6cff
   </section>
 </section>
 </main>
+<script src="fflate.min.js"></script>
+<script src="criar.js"></script>
 <script src="app.js"></script>
 </body></html>
