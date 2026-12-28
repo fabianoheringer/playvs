@@ -9,6 +9,8 @@ export interface Env {
   SETUP_TOKEN?: string;
   /** Código de acesso PTK1 do Dropbox (segredo). */
   DROPBOX_ACCESS_CODE?: string;
+  /** "desligado" suspende o bloqueio por senhas erradas (só para testes; ver wrangler.toml). Qualquer outro valor mantém o bloqueio. */
+  BLOQUEIO_LOGIN?: string;
   /** Só para testes. */
   dropbox?: Dropbox;
 }
@@ -73,7 +75,7 @@ async function criaUsuario(db: D1Database, email: string, nome: string, senha: s
   return json({ usuario: publico(u as Usuario) }, 201);
 }
 
-async function login(request: Request, db: D1Database): Promise<Response> {
+async function login(request: Request, db: D1Database, bloqueio: boolean): Promise<Response> {
   const b = await corpo(request);
   const email = texto(b?.email).toLowerCase();
   const senha = typeof b?.senha === 'string' ? b.senha : '';
@@ -83,7 +85,7 @@ async function login(request: Request, db: D1Database): Promise<Response> {
     .prepare('SELECT COUNT(*) AS n FROM login_falhas WHERE chave = ? AND em > ?')
     .bind(email, agora - JANELA_MS)
     .first<{ n: number }>();
-  if ((falhas?.n ?? 0) >= MAX_FALHAS) return erro(429, 'muitas_tentativas');
+  if (bloqueio && (falhas?.n ?? 0) >= MAX_FALHAS) return erro(429, 'muitas_tentativas');
   const u = await db
     .prepare('SELECT id, email, nome, papel, ativo, criado_em, senha_hash FROM usuarios WHERE email = ?')
     .bind(email)
@@ -169,7 +171,7 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     if ((n?.n ?? 0) > 0) return erro(409, 'ja_configurado');
     return criaUsuario(db, texto(b.email).toLowerCase(), texto(b.nome), typeof b.senha === 'string' ? b.senha : '', 'admin');
   }
-  if (pathname === '/api/login' && request.method === 'POST') return login(request, db);
+  if (pathname === '/api/login' && request.method === 'POST') return login(request, db, env.BLOQUEIO_LOGIN !== 'desligado');
 
   const eu = await usuarioDaSessao(request, db);
   if (!eu) return erro(401, 'nao_autenticado');
