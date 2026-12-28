@@ -135,7 +135,9 @@ class ShowController extends ChangeNotifier {
 
   /// Posição da música atual em segundos, interpolada entre leituras quando toca.
   double positionSeconds([DateTime? now]) {
-    if (!status.open || !loaded) return 0;
+    if (!status.open) return 0;
+    // Recarregando por um pedido de posição (clique ou arraste na Montagem): vale o ponto pedido.
+    if (!loaded) return _seeking ? (_seekTarget ?? 0) : 0;
     var s = status.songPositionSample / rate;
     // Logo depois de mudar a posição, o motor ainda pode mostrar a antiga por alguns blocos.
     final seek = _seekFrame;
@@ -463,6 +465,7 @@ class ShowController extends ChangeNotifier {
   /// e volta a tocar; parado, só posiciona. Pedidos seguidos (arrastar a barra) viram o último.
   Future<void> seekCurrent(double seconds) async {
     _pendingSeek = seconds;
+    _seekTarget = seconds; // enquanto o motor recarrega, a posição mostrada é a pedida (não volta a 0)
     if (_seeking) return;
     _seeking = true;
     try {
@@ -473,8 +476,11 @@ class ShowController extends ChangeNotifier {
       }
     } finally {
       _seeking = false;
+      _seekTarget = null;
+      notifyListeners();
     }
   }
+  double? _seekTarget;
 
   /// "Fim da música aqui" (spec 0004, R37): a música [song] passa a acabar em [seconds]; nulo
   /// ("Tirar o fim") volta ao fim dos arquivos. Só o manifesto e o app.json mudam. Tocando, para

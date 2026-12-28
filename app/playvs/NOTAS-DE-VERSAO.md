@@ -4,7 +4,7 @@ Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o ap
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
 ## 0.17.1 – 28/12/2026
-- Montagem: o cursor da linha do tempo não pisca nem muda a vista a cada clique. Clicar ou arrastar põe o cursor exatamente onde está o mouse, na hora, e a linha só anda sozinha quando a música toca. Arrastar (segurando o botão) leva o cursor com precisão.
+- Montagem: o cursor da linha do tempo não pisca, não some e o compasso destacado não volta para o primeiro. Apertar, segurar ou arrastar põe o cursor exatamente onde está o mouse e o mantém ali enquanto o botão está apertado (mesmo com o motor recarregando); a vista só anda sozinha quando a música toca.
 - Música repetida: além da mesma música da nuvem e da já na setlist, agora também recusa uma música do app com o mesmo título e artista.
 
 ## 0.17.0 – 27/12/2026
