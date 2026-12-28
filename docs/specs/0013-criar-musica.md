@@ -1,6 +1,6 @@
 # Spec 0013 — Criar nova música (app e site)
 
-Status: Rascunho (27–28/12/2026) · Pedido do Fabiano em 28/12/2026 · Relacionada: 0012 (gerenciador web)
+Status: Aprovada em 28/12/2026 (só .zip) · Pedido do Fabiano em 28/12/2026 · Relacionada: 0012 (gerenciador web)
 
 ## Objetivo
 Criar uma música do zero com os dados e os stems de uma vez, pelo app Windows ou pelo site, caindo na mesma biblioteca da nuvem. Hoje o app tem "Enviar do computador" (só pasta, título = nome da pasta, sem dados); isso vira "Criar nova música".
