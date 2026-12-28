@@ -12,12 +12,18 @@ import 'package:material_ui/material_ui.dart';
 import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
+import '../model/song_info.dart';
+import '../model/audio_analysis.dart' show TempoPlan;
+import '../model/tempo_map.dart';
 import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
 import 'library_dialog.dart';
 import 'lyrics_panel.dart';
+import '../storage/cloud_storage.dart';
+import '../storage/site_session.dart';
+import 'site_dialog.dart';
 import 'song_info_dialog.dart';
 import 'theme.dart';
 import 'widgets/arrange_player.dart';
@@ -160,7 +166,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       return;
     }
     final chart = c.chartFor(song);
-    draft = chart == null ? null : ChordChart.parse(chart.write());
+    draft = chart == null ? null : (ChordChart.parse(chart.write())..tempoChanges = chart.tempoChanges);
     dirty = false;
     message = c.chartErrors[song.id];
     messageIsError = message != null;
@@ -255,12 +261,75 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       c.arrangeDrafts.remove(song.id);
       setState(() => dirty = false);
       _say('Salvo.');
+      _cloudSync(song, afterSave: true); // seções, cifra e letras também vão para a nuvem
+    }
+  }
+
+  /// Sincroniza a cifra (seções, acordes, letras) com a nuvem. Depois de salvar só avisa o que
+  /// mudou; conflito (mudou nos dois lados) pergunta qual vale, e a local vai para um arquivo de segurança.
+  Future<void> _cloudSync(Song song, {bool afterSave = false}) async {
+    final deps = SiteDeps.instance;
+    if (!deps.session.signedIn) {
+      if (!afterSave) _say('Entre na conta em Setlist > Adicionar música para sincronizar com a nuvem.', error: true);
+      return;
+    }
+    if (!afterSave && dirty) {
+      _say('Salve ou descarte as alterações antes de sincronizar.', error: true);
+      return;
+    }
+    final info = c.infoOf(song);
+    if (info == null) return;
+    final cloud = CloudStorage(deps.session);
+    try {
+      var r = await cloud.syncChart(song.folder, info.id);
+      if (r == ChartSync.conflict && mounted) {
+        final useCloud = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('A cifra mudou na nuvem e aqui'),
+            content: const Text('Qual vale? Se escolher a da nuvem, a sua fica guardada ao lado '
+                '(playvs.cifra.local-antes-da-nuvem.txt).'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Decidir depois')),
+              TextButton(key: const Key('cloud-use-mine'), onPressed: () => Navigator.pop(context, false), child: const Text('Enviar a minha')),
+              FilledButton(key: const Key('cloud-use-cloud'), onPressed: () => Navigator.pop(context, true), child: const Text('Usar a da nuvem')),
+            ],
+          ),
+        );
+        if (useCloud == null) {
+          _say('A cifra mudou na nuvem e aqui; nada foi trocado. Use Sincronizar quando quiser decidir.', error: true);
+          return;
+        }
+        await cloud.resolveChart(song.folder, info.id, useCloud: useCloud);
+        r = useCloud ? ChartSync.pulled : ChartSync.pushed;
+      }
+      if (!mounted) return;
+      switch (r) {
+        case ChartSync.pulled:
+          c.reloadChart(song);
+          songId = null;
+          setState(() => _sync(song));
+          _say('Cifra atualizada com a da nuvem.');
+        case ChartSync.pushed:
+          _say(afterSave ? 'Salvo e enviado para a nuvem.' : 'Enviado para a nuvem.');
+        case ChartSync.inSync:
+          if (!afterSave) _say('Em dia com a nuvem.');
+        case ChartSync.notInCloud:
+          if (!afterSave) _say('Esta música ainda não está na nuvem: use Setlist > Adicionar música > Criar nova música.', error: true);
+        default:
+          break;
+      }
+    } on SiteException catch (e) {
+      _say(afterSave ? 'Salvo no computador; a nuvem não foi atualizada: ${e.message}' : e.message, error: true);
+    } catch (e) {
+      _say('Não consegui sincronizar com a nuvem: $e', error: true);
     }
   }
 
   /// Seções sugeridas pela stem guia (spec 0006): a pessoa revisa no diálogo e o resultado
   /// substitui as seções do rascunho, que só vai para o disco ao salvar.
   Future<void> _suggestFromGuide(Song song, ChordChart d) async {
+    c.unifyTiming(song, d); // BPM e compasso: os dados da música mandam
     final got = await showGuideSectionsDialog(context, song, d);
     if (got == null || !mounted) return;
     // Início pela pré-contagem da guia (R10), arredondado ao milissegundo.
@@ -286,6 +355,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
         if (!c.isPlaying) await c.play();
       });
       if (next == null || !mounted) return;
+      c.unifyTiming(song, next);
       final created = draft == null;
       _edit(() {
         draft = next;
@@ -303,21 +373,21 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   Future<void> _paste(Song song) async {
     final d = draft;
     final a = song.analysis;
-    final defaults = d != null
-        ? PasteDefaults(
-            bpm: d.bpm,
-            beatsPerBar: d.beatsPerBar,
-            beatUnit: d.beatUnit,
-            startSeconds: d.startSeconds,
-            sectionCount: d.sections.length)
-        : PasteDefaults(
-            bpm: a?.bpm,
-            beatsPerBar: a?.beatsPerBar ?? 4,
-            startSeconds: a?.startSeconds == null ? 0 : (a!.startSeconds! * 1000).round() / 1000);
+    // BPM e compasso: só dos dados da música (ou do detectado, se os dados ainda estão vazios).
+    final base = _fromAnalysis(song);
+    final info = c.infoOf(song);
+    final defaults = PasteDefaults(
+        bpm: d?.bpm ?? info?.bpm ?? a?.bpm,
+        beatsPerBar: d?.beatsPerBar ?? base.beatsPerBar,
+        beatUnit: d?.beatUnit ?? base.beatUnit,
+        startSeconds: d?.startSeconds ?? (a?.startSeconds == null ? 0 : (a!.startSeconds! * 1000).round() / 1000),
+        sectionCount: d?.sections.length ?? 0);
     final chart = await showChordPasteDialog(context, defaults);
     if (chart == null || !mounted) return;
     // O tom da cifra colada só entra se a cifra aberta não tinha um.
     if (d?.key != null && chart.key == null) chart.key = d!.key;
+    c.setSongTiming(song, bpm: chart.bpm, timeSignature: '${chart.beatsPerBar}/${chart.beatUnit}', onlyIfEmpty: true);
+    c.unifyTiming(song, chart);
     _edit(() {
       draft = chart;
       section = 0;
@@ -380,10 +450,14 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   /// Cifra nova com o que foi detectado nos WAVs (BPM, tom, compasso, início), sem seções.
   ChordChart _fromAnalysis(Song song) {
     final a = song.analysis;
+    // Os dados da música (BPM e compasso) valem mais que o detectado.
+    final info = readSongInfo(song.folder);
+    final ts = RegExp(r'^(\d+)/(\d+)$').firstMatch(info?.timeSignature ?? '');
     return ChordChart(
-      bpm: a?.bpm ?? 120,
+      bpm: info?.bpm?.toDouble() ?? a?.bpm ?? 120,
       key: a?.key,
-      beatsPerBar: a?.beatsPerBar ?? 4,
+      beatsPerBar: ts != null ? int.parse(ts.group(1)!) : a?.beatsPerBar ?? 4,
+      beatUnit: ts != null ? int.parse(ts.group(2)!) : 4,
       startSeconds: a?.startSeconds ?? 0,
     );
   }
@@ -433,14 +507,30 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     _say('O 1º compasso começa em ${formatPrecise(d.startSeconds)}.');
   }
 
+  /// Aplica o andamento por trechos achado pelo click (spec 0014): BPM do começo e mudanças.
+  void _useTempoPlan(Song song, ChordChart d, TempoPlan plan) {
+    c.setSongTiming(song, bpm: plan.bpm);
+    c.setTempoChanges(song, plan.changes);
+    final got = c.chartFor(song);
+    setState(() {
+      d.bpm = plan.bpm;
+      d.tempoChanges = got?.tempoChanges ?? plan.changes;
+    });
+    _say('BPM ${formatBpm(plan.bpm)} e ${plan.changes.length} mudança(s) aplicados.');
+  }
+
   void _useDetected(Song song) {
     final a = song.analysis;
     final d = draft;
     if (a == null || d == null) return;
+    c.setSongTiming(song, bpm: a.bpm, timeSignature: a.beatsPerBar == null ? null : '${a.beatsPerBar}/4');
     _edit(() {
       if (a.bpm != null) d.bpm = a.bpm!;
       if (a.key != null) d.key = a.key;
-      if (a.beatsPerBar != null) d.beatsPerBar = a.beatsPerBar!;
+      if (a.beatsPerBar != null) {
+        d.beatsPerBar = a.beatsPerBar!;
+        d.beatUnit = 4;
+      }
       if (a.startSeconds != null) d.startSeconds = (a.startSeconds! * 1000).round() / 1000;
     });
     _say('BPM, tom, compasso e início trocados pelo detectado.');
@@ -521,10 +611,13 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           ),
           const SizedBox(width: 8),
           Tooltip(
-            message: d == null ? 'Comece a cifra (com o BPM) antes' : 'Letra da música inteira, por seção',
+            message: 'Letra da música inteira, por seção',
             child: OutlinedButton.icon(
               key: const Key('arrange-lyrics'),
-              onPressed: d == null ? null : () => setState(() => lyricsMode = !lyricsMode),
+              onPressed: () => setState(() {
+                draft ??= _fromAnalysis(song); // BPM e compasso vêm dos dados da música
+                lyricsMode = !lyricsMode;
+              }),
               icon: Icon(lyricsMode ? Icons.grid_view : Icons.lyrics),
               label: Text(lyricsMode ? 'Compassos' : 'Letras'),
             ),
@@ -533,14 +626,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           Tooltip(
             message: guideStemOf(song) == null
                 ? 'Esta música não tem stem guia'
-                : d == null
-                    ? 'Comece a cifra (com o BPM) antes'
-                    : c.isPlaying
+                : c.isPlaying
                         ? 'Pare a música para analisar'
                         : 'Seções pela guia: acha as falas (Intro, Verso, Refrão...) e propõe as seções',
             child: OutlinedButton.icon(
               key: const Key('arrange-guide-sections'),
-              onPressed: guideStemOf(song) == null || d == null || c.isPlaying ? null : () => _suggestFromGuide(song, d),
+              onPressed: guideStemOf(song) == null || c.isPlaying ? null : () => _suggestFromGuide(song, d ?? _fromAnalysis(song)),
               icon: const Icon(Icons.record_voice_over),
               label: const Text('Seções'),
             ),
@@ -556,6 +647,15 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
               ),
             ),
           ],
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Sincronizar seções, cifra e letras com a nuvem',
+            child: IconButton(
+              key: const Key('arrange-cloud-sync'),
+              onPressed: c.isPlaying ? null : () => _cloudSync(song),
+              icon: const Icon(Icons.sync),
+            ),
+          ),
           const SizedBox(width: 8),
           FilledButton.icon(
             key: const Key('arrange-save'),
@@ -941,6 +1041,30 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     ]));
   }
 
+  /// "Mudar BPM aqui" (spec 0014): vale do compasso selecionado (ou do 1º da seção) em diante.
+  Future<void> _changeTempoHere(ChordChart d) async {
+    final song = c.currentSong;
+    if (song == null || d.sections.isEmpty) return;
+    final bar = d.barOfEntry(section) + (selectedBar ?? 0);
+    if (bar < 1) {
+      _say('No 1º compasso vale o BPM da música: use a linha "BPM" em Tempo e tom.', error: true);
+      return;
+    }
+    final now = d.bpmAtBeat(bar * d.beatsPerBar.toDouble());
+    final v = double.tryParse((await _ask('BPM a partir do compasso ${bar + 1}', formatBpm(now),
+                hint: 'Vale deste compasso em diante, até a próxima mudança.') ??
+            '')
+        .replaceAll(',', '.'));
+    if (v == null || !validTempoBpm(v)) return;
+    if (v == now) {
+      _say('Já é esse BPM neste ponto.', error: true);
+      return;
+    }
+    c.setTempoChanges(song, [...d.tempoChanges.where((x) => x.bar != bar), TempoChange(bar, v)]);
+    setState(() => d.tempoChanges = c.chartFor(song)?.tempoChanges ?? d.tempoChanges);
+    _say('A partir do compasso ${bar + 1}: ${formatBpm(now)} → ${formatBpm(v)} BPM.');
+  }
+
   Widget _header(ChordChart d, Song song) {
     Widget row(String label, String value, Future<void> Function() onEdit) => ListTile(
           dense: true,
@@ -963,16 +1087,39 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           _say('Tom inválido: $k', error: true);
         }
       }),
-      row('BPM', d.bpm.toString(), () async {
-        final v = double.tryParse((await _ask('BPM', d.bpm.toString()) ?? '').replaceAll(',', '.'));
-        if (v != null && v >= 20 && v <= 400) _edit(() => d.bpm = v);
+      // BPM e compasso moram nos dados da música: editar aqui grava lá (vale para o Palco e tudo mais).
+      row('BPM', formatBpm(d.bpm), () async {
+        final v = double.tryParse((await _ask('BPM', formatBpm(d.bpm)) ?? '').replaceAll(',', '.'));
+        if (v != null && v >= 20 && v <= 400) {
+          c.setSongTiming(song, bpm: v);
+          setState(() => d.bpm = v);
+        }
       }),
+      for (final ch in d.tempoChanges)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text('A partir do compasso ${ch.bar + 1}', style: const TextStyle(color: PvColors.textDim)),
+          subtitle: Text('${formatBpm(ch.bpm)} BPM',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: PvColors.text)),
+          trailing: IconButton(
+            key: Key('arrange-tempo-remove-${ch.bar}'),
+            tooltip: 'Voltar ao BPM de antes',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () {
+              c.setTempoChanges(song, [...d.tempoChanges.where((x) => x.bar != ch.bar)]);
+              setState(() => d.tempoChanges = c.chartFor(song)?.tempoChanges ?? const []);
+            },
+          ),
+        ),
       row('Compasso', '${d.beatsPerBar}/${d.beatUnit}', () async {
         final v = await _ask('Compasso', '${d.beatsPerBar}/${d.beatUnit}', hint: 'N/4 ou N/8');
         final m = RegExp(r'^(\d+)\s*/\s*(4|8)$').firstMatch(v?.trim() ?? '');
         if (m != null) {
-          _edit(() {
-            d.beatsPerBar = int.parse(m.group(1)!).clamp(1, 16);
+          final n = int.parse(m.group(1)!).clamp(1, 16);
+          c.setSongTiming(song, timeSignature: '$n/${m.group(2)}');
+          setState(() {
+            d.beatsPerBar = n;
             d.beatUnit = int.parse(m.group(2)!);
           });
         }
@@ -986,8 +1133,17 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       _detected(d, song),
       const Divider(),
       Text('${t.sections.length} seções tocadas, ${(t.totalBeats / d.beatsPerBar).round()} compassos, '
-          '${(t.totalBeats * d.secondsPerBeat / 60).toStringAsFixed(1)} min',
+          '${((d.beatToSeconds(t.totalBeats) - d.startSeconds) / 60).toStringAsFixed(1)} min',
           style: const TextStyle(color: PvColors.textDim)),
+      ListTile(
+        key: const Key('arrange-tempo'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Mudar BPM daqui em diante', style: TextStyle(color: PvColors.textDim)),
+        subtitle: const Text('No compasso marcado (ou no 1º da seção)'),
+        trailing: const Icon(Icons.speed, size: 18),
+        onTap: d.sections.isEmpty ? null : () => _changeTempoHere(d),
+      ),
     ]));
   }
 }
@@ -1022,7 +1178,21 @@ extension on _ArrangeScreenState {
       ),
       if (a?.note != null && parts.isNotEmpty)
         Text(a!.note!, style: const TextStyle(color: PvColors.textDim, fontSize: 12)),
+      if (a?.tempoPlan != null)
+        Text(
+          'O andamento muda: ${formatBpm(a!.tempoPlan!.bpm)} BPM, '
+          '${[for (final ch in a.tempoPlan!.changes) '${formatBpm(ch.bpm)} no compasso ${ch.bar + 1}'].join(', ')}',
+          key: const Key('arrange-tempo-plan'),
+          style: const TextStyle(fontSize: 13),
+        ),
       Wrap(spacing: 4, children: [
+        if (a?.tempoPlan != null &&
+            (a!.tempoPlan!.bpm != d.bpm || a.tempoPlan!.changes.toString() != d.tempoChanges.toString()))
+          TextButton(
+            key: const Key('arrange-use-tempo-plan'),
+            onPressed: () => _useTempoPlan(song, d, a.tempoPlan!),
+            child: const Text('Aplicar mudanças de BPM'),
+          ),
         if (differs)
           TextButton(
             key: const Key('arrange-use-detected'),

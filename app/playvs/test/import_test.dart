@@ -104,6 +104,20 @@ void main() {
     expect(e.convertJobs, [(p.join(folder, 'baixo.wav'), p.join(folder, kConvertedDir, 'baixo.wav'))]);
   });
 
+  test('discardOriginals apaga os originais convertidos e mantém os que já estão em 48 kHz', () async {
+    final r = await importFolder(e, folder, discardOriginals: true);
+    expect(r.song, isNotNull, reason: r.problems.join('\n'));
+    expect(File(p.join(folder, 'baixo.wav')).existsSync(), isFalse);
+    expect(File(p.join(folder, 'teclas.wav')).existsSync(), isFalse);
+    expect(File(p.join(folder, 'click.wav')).existsSync(), isTrue);
+    expect(File(p.join(folder, 'velho.wav')).existsSync(), isTrue); // não entrou: não é apagado
+  });
+
+  test('sem discardOriginals os originais ficam', () async {
+    await importFolder(e, folder);
+    expect(File(p.join(folder, 'baixo.wav')).existsSync(), isTrue);
+  });
+
   test('reconversão que falha não deixa o convertido velho entrar', () async {
     expect((await importFolder(e, folder)).song!.stems.length, 3);
     File(p.join(folder, 'teclas.wav')).writeAsStringSync('teclas novas');
@@ -196,5 +210,21 @@ void main() {
     final r = await importFolder(e, empty);
     expect(r.song, isNull);
     expect(r.problems, ['nenhum WAV ou MP3 na pasta $empty']);
+  });
+
+  test('música baixada da biblioteca (só manifesto e convertidos) importa pelo manifesto', () async {
+    final folder = p.join(dir.path, 'baixada');
+    Directory(p.join(folder, 'playvs-48k')).createSync(recursive: true);
+    File(p.join(folder, kManifestName)).writeAsStringSync('{}');
+    e.folders[folder] = [];
+    e.songs[p.join(folder, kManifestName)] = FakeSong(96000, title: 'Gratidão', stems: [
+      {'id': 'click', 'file': 'playvs-48k/click.wav', 'role': 'click', 'bus': 1, 'channels': 1},
+      {'id': 'bateria', 'file': 'playvs-48k/bateria.wav', 'role': 'band', 'bus': 2, 'channels': 2},
+    ]);
+    final r = await importFolder(e, folder);
+    expect(r.problems, isEmpty);
+    expect(r.song!.title, 'Gratidão');
+    expect(r.song!.stems.map((s) => s.file), ['playvs-48k/click.wav', 'playvs-48k/bateria.wav']);
+    expect(r.song!.frames, 96000);
   });
 }

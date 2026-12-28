@@ -1,13 +1,10 @@
-// Tela Setlist (spec 0003, tela 3; spec 0004): setlists, músicas com tom do dia e transição, e o
-// "Antes do show". Mudanças na lista só com o transporte parado.
-import 'dart:io';
-
-import 'package:file_selector/file_selector.dart';
+// Tela Setlist (spec 0003, tela 3; spec 0004): setlists, músicas com tom do dia e transição.
+// "Adicionar música" abre a biblioteca na nuvem (spec 0012). Mudanças na lista só com o transporte parado.
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 
 import '../controller/show_controller.dart';
 import '../model/app_data.dart';
+import 'site_dialog.dart';
 import 'stage_screen.dart' show formatTime;
 import 'theme.dart';
 
@@ -40,30 +37,6 @@ class _SetlistScreenState extends State<SetlistScreen> {
         ],
       ),
     );
-  }
-
-  Future<void> _addFolders() async {
-    final folders = await getDirectoryPaths(confirmButtonText: 'Adicionar');
-    final list = [for (final f in folders) ?f];
-    if (list.isEmpty) return;
-    setState(() => importing = true);
-    final r = await c.addFolders(list);
-    if (mounted) {
-      setState(() {
-        importing = false;
-        problems = r;
-      });
-    }
-  }
-
-  Future<void> _generate() async {
-    final docs = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '.';
-    final folder = await getDirectoryPath(
-        initialDirectory: Directory(p.join(docs, 'Documents')).existsSync() ? p.join(docs, 'Documents') : docs,
-        confirmButtonText: 'Gerar aqui');
-    if (folder == null) return;
-    final err = await c.generateTestSongs(p.join(folder, 'playvs-musicas-de-teste'), 3, 2);
-    if (err != null && mounted) setState(() => problems = ['Gerador: $err']);
   }
 
   @override
@@ -142,9 +115,9 @@ class _SetlistScreenState extends State<SetlistScreen> {
                 if (locked) const Text('Tocando: pare para mudar  ', style: TextStyle(color: PvColors.warning)),
                 FilledButton.icon(
                   key: const Key('setlist-add'),
-                  onPressed: locked || importing ? null : _addFolders,
-                  icon: const Icon(Icons.create_new_folder_outlined),
-                  label: Text(importing ? (c.importStatus ?? 'Importando...') : 'Adicionar músicas'),
+                  onPressed: locked || importing ? null : () => showSiteDialog(context, c),
+                  icon: const Icon(Icons.library_add_outlined),
+                  label: Text(importing ? (c.importStatus ?? 'Importando...') : 'Adicionar música'),
                 ),
               ]),
               const SizedBox(height: 8),
@@ -167,9 +140,6 @@ class _SetlistScreenState extends State<SetlistScreen> {
             ]),
           ),
         ),
-        const SizedBox(width: 10),
-        // Antes do show
-        SizedBox(width: 240, child: _BeforeShow(c: c, onStage: widget.onStage, onGenerate: _generate)),
       ]),
     );
   }
@@ -343,59 +313,3 @@ class _Row extends StatelessWidget {
   }
 }
 
-class _BeforeShow extends StatelessWidget {
-  const _BeforeShow({required this.c, required this.onStage, required this.onGenerate});
-  final ShowController c;
-  final VoidCallback onStage;
-  final VoidCallback onGenerate;
-
-  @override
-  Widget build(BuildContext context) {
-    final songs = [for (var i = 0; i < c.entries.length; i++) c.songAt(i)];
-    final missing = songs.where((s) => s == null || s.error != null).length;
-    final noChart = songs.where((s) => s != null && c.chartFor(s) == null).length;
-    final g = c.genStatus;
-    Widget check(bool ok, String text) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(ok ? Icons.check_circle : Icons.error_outline, size: 20, color: ok ? PvColors.accent : PvColors.warning),
-            const SizedBox(width: 8),
-            Expanded(child: Text(text, style: const TextStyle(fontSize: 15))),
-          ]),
-        );
-    return _Box(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Antes do show', style: TextStyle(fontSize: 15, color: PvColors.textDim, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 6),
-        check(c.isOpen, c.isOpen ? 'Interface aberta' : 'Interface fechada (abra em Saídas)'),
-        check(missing == 0, missing == 0 ? 'Todas as músicas carregam' : '$missing música(s) com erro'),
-        check(noChart == 0, noChart == 0 ? 'Todas com cifra' : '$noChart música(s) sem cifra'),
-        check(c.failures == 0, c.failures == 0 ? 'Nenhuma falha de áudio' : '${c.failures} falha(s) de áudio'),
-        check(true, 'Modo avião e notificações: confira no Windows'),
-        const Spacer(),
-        if (g != null && g.running)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text('Gerando música ${g.song} de ${g.songs}, stem ${g.stem} de ${g.stems}...',
-                style: const TextStyle(color: PvColors.textDim)),
-          ),
-        OutlinedButton.icon(
-          key: const Key('setlist-generate'),
-          onPressed: c.isPlaying || (g?.running ?? false) ? null : onGenerate,
-          icon: const Icon(Icons.science_outlined),
-          label: const Text('Gerar músicas de teste'),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 56,
-          child: FilledButton.icon(
-            key: const Key('setlist-to-stage'),
-            onPressed: onStage,
-            icon: const Icon(Icons.play_circle_outline),
-            label: const Text('Entrar no modo palco', style: TextStyle(fontSize: 17)),
-          ),
-        ),
-      ]),
-    );
-  }
-}

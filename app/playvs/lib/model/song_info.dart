@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'tempo_map.dart';
+
 const String kSongInfoName = 'playvs-song.json';
 
 /// Sobe quando o formato muda; a leitura de formatos antigos continua (spec 0010).
@@ -19,6 +21,7 @@ class SongInfo {
     this.genre = '',
     this.originalKey = '',
     this.bpm,
+    List<TempoChange>? tempoChanges,
     this.timeSignature = '',
     this.durationSeconds,
     this.language = '',
@@ -26,13 +29,14 @@ class SongInfo {
     this.notes = '',
     this.updatedAt,
     Map<String, dynamic>? extra,
-  })  : tags = tags ?? [],
+  })  : tempoChanges = tempoChanges ?? [],
+        tags = tags ?? [],
         extra = extra ?? {};
 
   factory SongInfo.fromJson(Map<String, dynamic> j) {
     const known = {
       'format', 'id', 'title', 'artist', 'genre', 'originalKey', 'bpm', 'timeSignature',
-      'durationSeconds', 'language', 'tags', 'notes', 'updatedAt',
+      'durationSeconds', 'language', 'tags', 'notes', 'updatedAt', 'tempoChanges',
     };
     final id = j['id'];
     if (id is! String || id.isEmpty) throw const FormatException('playvs-song.json sem id');
@@ -43,6 +47,7 @@ class SongInfo {
       genre: (j['genre'] ?? '') as String,
       originalKey: (j['originalKey'] ?? '') as String,
       bpm: (j['bpm'] as num?)?.toDouble(),
+      tempoChanges: tempoChangesFromJson(j['tempoChanges']),
       timeSignature: (j['timeSignature'] ?? '') as String,
       durationSeconds: (j['durationSeconds'] as num?)?.toDouble(),
       language: (j['language'] ?? '') as String,
@@ -60,6 +65,9 @@ class SongInfo {
   String genre;
   String originalKey;
   double? bpm;
+
+  /// Mudanças de BPM a partir de um compasso (spec 0014); vazio = um BPM só.
+  List<TempoChange> tempoChanges;
   String timeSignature;
   double? durationSeconds;
   String language;
@@ -79,6 +87,7 @@ class SongInfo {
         'genre': genre,
         'originalKey': originalKey,
         if (bpm != null) 'bpm': bpm,
+        if (tempoChanges.isNotEmpty) 'tempoChanges': [for (final c in tempoChanges) c.toJson()],
         'timeSignature': timeSignature,
         if (durationSeconds != null) 'durationSeconds': durationSeconds,
         'language': language,

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://playtracks-api.playtracks.workers.dev https://content.dropboxapi.com https://*.dropboxusercontent.com">
+<title>PlayTracks</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<p id="aviso" popover="manual" class="oculto" role="status" aria-live="polite"></p>
+
+<section id="entrar" class="oculto">
+  <div class="cx">
+    <div class="marca"><i></i>PlayTracks</div>
+    <h1>Entrar</h1>
+    <p>Suas músicas e stems, em um só lugar.</p>
+    <form id="f-login">
+      <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+      <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
+      <button class="p">Entrar</button>
+    </form>
+    <p class="dica">Sem conta? Peça ao administrador. <a id="ir-setup">Primeiro acesso</a></p>
+    <p id="api" class="dica oculto">O servidor não responde. Tente de novo em instantes.</p>
+  </div>
+</section>
+
+<section id="setup" class="oculto">
+  <div class="cx">
+    <div class="marca"><i></i>PlayTracks</div>
+    <h1>Criar o administrador</h1>
+    <form id="f-setup">
+      <label>Código de instalação<input name="token" type="password" required></label>
+      <label>Nome<input name="nome" required></label>
+      <label>E-mail<input name="email" type="email" required></label>
+      <label>Senha (mínimo 10 caracteres)<input name="senha" type="password" minlength="10" autocomplete="new-password" required></label>
+      <button class="p">Criar administrador</button>
+      <button type="button" class="sec" id="volta-login">Voltar</button>
+    </form>
+  </div>
+</section>
+
+<section id="painel" class="oculto">
+  <header class="topo"><div class="topo-in">
+    <div class="marca"><i></i>PlayTracks</div>
+    <nav aria-label="Seções">
+      <button type="button" id="aba-musicas" aria-current="page">Músicas</button>
+      <button type="button" id="aba-contas" class="oculto">Contas</button>
+    </nav>
+    <div class="quem"><span id="quem"></span><button class="sec mini" id="sair">Sair</button></div>
+  </div></header>
+
+  <main>
+    <section id="musicas">
+      <div class="cab">
+        <h2>Suas músicas</h2>
+        <input id="busca" type="search" placeholder="Buscar por título, artista ou tag" aria-label="Buscar músicas">
+        <button class="p" id="nova">Nova música</button>
+      </div>
+      <div class="filtros">
+        <button type="button" class="sec" id="f-todas" aria-pressed="true">Músicas</button>
+        <button type="button" class="sec" id="f-lixeira" aria-pressed="false">Lixeira</button>
+      </div>
+      <ul class="lista" id="m-lista"></ul>
+      <div id="m-vazia" class="vazio oculto"></div>
+    </section>
+
+    <section id="admin" class="oculto">
+      <div class="cab"><h2>Contas</h2></div>
+      <div class="painel-c">
+        <h3>Quem tem acesso</h3>
+        <div class="rolagem"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th></th></tr></thead><tbody id="lista"></tbody></table></div>
+      </div>
+      <div class="painel-c">
+        <h3>Nova conta</h3>
+        <form id="f-nova">
+          <label>Nome<input name="nome" required></label>
+          <label>E-mail<input name="email" type="email" required></label>
+          <label>Senha inicial (mínimo 10)<input name="senha" type="password" minlength="10" autocomplete="new-password" required></label>
+          <label>Papel<select name="papel"><option value="usuario">Usuário</option><option value="admin">Administrador</option></select></label>
+          <button class="p">Criar conta</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="dlg" aria-labelledby="m-titulo">
+    <div class="dlg">
+      <div class="dlg-cab"><h3 id="m-titulo">Nova música</h3><button type="button" class="sec mini" id="fecha" aria-label="Fechar">Fechar</button></div>
+      <input type="checkbox" id="lixeira" hidden>
+      <form id="f-musica" class="dlg" style="padding:0">
+        <div class="grade">
+          <label class="larga">Título<input name="title" maxlength="200" required></label>
+          <label>Artista<input name="artist" maxlength="200"></label>
+          <label>Tom (ex.: G, Am)<input name="originalKey" maxlength="20"></label>
+          <label>BPM<input name="bpm" type="number" min="20" max="400" step="0.1"></label>
+          <label>Compasso (ex.: 4/4)<input name="timeSignature" maxlength="20"></label>
+        </div>
+        <details class="mais"><summary>Mais detalhes</summary>
+          <div class="grade">
+            <label>Gênero<input name="genre" maxlength="100"></label>
+            <label>Idioma<input name="language" maxlength="40"></label>
+            <label class="larga">Tags (separadas por vírgula)<input name="tags"></label>
+            <label class="larga">Observações<textarea name="notes" maxlength="5000" rows="3"></textarea></label>
+          </div>
+        </details>
+        <section id="novos" class="stems oculto">
+          <h4>Stems</h4>
+          <input id="novos-arq" type="file" multiple accept=".wav,.mp3,.zip" aria-label="Escolher stems">
+          <small>Escolha arquivos WAV ou MP3, ou um .zip com todos. O .zip pode ter até 1,5 GB. Para .rar, converta para .zip antes.</small>
+          <div class="rolagem"><table><tbody id="novos-lista"></tbody></table></div>
+        </section>
+        <div class="rodape">
+          <button type="button" class="sec" id="m-cancela">Cancelar</button>
+          <button class="p" id="m-salvar">Criar música</button>
+        </div>
+      </form>
+      <section id="arquivos" class="stems oculto">
+        <h4>Stems desta música <small id="cota"></small></h4>
+        <input id="envio" type="file" multiple accept=".wav,.mp3,.flac,.m4a,.ogg,audio/*" aria-label="Enviar mais stems">
+        <p id="envio-estado" class="dica"></p>
+        <div class="rolagem"><table><thead><tr><th>Arquivo</th><th>Nome na mesa</th><th>Tipo</th><th>Cor</th><th>Tamanho</th><th></th></tr></thead><tbody id="a-lista"></tbody></table></div>
+      </section>
+    </div>
+  </dialog>
+</section>
+
+<script src="fflate.min.js"></script>
+<script src="criar.js"></script>
+<script src="app.js"></script>
+</body></html>

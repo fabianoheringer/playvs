@@ -7,6 +7,7 @@
 // - O tom vem dos stems tonais da banda (sem bateria, click e guia): perfil de croma (energia de
 //   cada nota) comparado com os perfis de Krumhansl-Kessler das 24 tonalidades.
 // - Sem click, BPM e tom podem vir do nome da pasta ou dos arquivos ("72 BPM", "Tom G").
+import 'tempo_map.dart';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -17,7 +18,7 @@ import 'package:path/path.dart' as p;
 import 'app_data.dart';
 
 /// Versão do algoritmo: subir faz o app analisar de novo as músicas já analisadas.
-const int kAnalysisVersion = 1;
+const int kAnalysisVersion = 2; // 2: plano de andamento pelo click (spec 0014)
 
 class SongAnalysis {
   SongAnalysis({
@@ -29,6 +30,7 @@ class SongAnalysis {
     this.bpmSource = '',
     this.keySource = '',
     this.note,
+    this.tempoPlan,
     this.version = kAnalysisVersion,
   });
 
@@ -41,6 +43,7 @@ class SongAnalysis {
     bpmSource: (j['bpmSource'] ?? '') as String,
     keySource: (j['keySource'] ?? '') as String,
     note: j['note'] as String?,
+    tempoPlan: TempoPlan.fromJson(j['tempoPlan']),
     version: (j['version'] as num?)?.toInt() ?? 0,
   );
 
@@ -62,6 +65,9 @@ class SongAnalysis {
 
   /// O que não deu para detectar, em português, para a tela.
   final String? note;
+
+  /// Andamento por trechos achado no click (spec 0014); nulo se o andamento não muda.
+  final TempoPlan? tempoPlan;
   final int version;
 
   Map<String, dynamic> toJson() => {
@@ -73,6 +79,7 @@ class SongAnalysis {
     'bpmSource': bpmSource,
     'keySource': keySource,
     if (note != null) 'note': note,
+    if (tempoPlan != null) 'tempoPlan': tempoPlan!.toJson(),
     'version': version,
   };
 }
@@ -142,16 +149,19 @@ final RegExp _percussive = RegExp(
 SongAnalysis analyzeSongFiles(AnalysisRequest req) {
   final notes = <String>[];
   ClickTempo? tempo;
+  TempoPlan? plan;
   for (final f in req.clickFiles) {
     try {
-      tempo = detectClickTempo(readClickEnvelope(f, maxSeconds: req.maxSeconds ?? 1e9));
+      final env = readClickEnvelope(f, maxSeconds: req.maxSeconds ?? 1e9);
+      tempo = detectClickTempo(env);
+      plan = detectTempoPlan(env, startSeconds: tempo?.startSeconds, beatsPerBar: tempo?.beatsPerBar ?? 4);
     } catch (e) {
       notes.add('click: $e');
     }
-    if (tempo != null) break;
+    if (tempo != null || plan != null) break;
   }
   if (req.clickFiles.isEmpty) notes.add('sem stem de click');
-  if (req.clickFiles.isNotEmpty && tempo == null && notes.isEmpty) notes.add('o click não tem batidas regulares');
+  if (req.clickFiles.isNotEmpty && tempo == null && plan == null && notes.isEmpty) notes.add('o click não tem batidas regulares');
 
   String? key;
   if (req.tonalFiles.isNotEmpty) {
@@ -165,8 +175,8 @@ SongAnalysis analyzeSongFiles(AnalysisRequest req) {
   }
 
   final byName = guessFromNames([req.folder, req.title, ...req.clickFiles, ...req.tonalFiles]);
-  double? bpm = tempo?.bpm;
-  var bpmSource = tempo != null ? 'click' : '';
+  double? bpm = tempo?.bpm ?? plan?.bpm;
+  var bpmSource = tempo != null || plan != null ? 'click' : '';
   if (bpm == null && byName.bpm != null) {
     bpm = byName.bpm;
     bpmSource = 'nome';
@@ -182,7 +192,8 @@ SongAnalysis analyzeSongFiles(AnalysisRequest req) {
     key: key,
     beatsPerBar: tempo?.beatsPerBar,
     startSeconds: tempo?.startSeconds,
-    tempoVaries: tempo?.varies ?? false,
+    tempoVaries: (tempo?.varies ?? false) || plan != null,
+    tempoPlan: plan,
     bpmSource: bpmSource,
     keySource: keySource,
     note: bpm == null || key == null ? (notes.isEmpty ? null : notes.join('; ')) : null,
@@ -374,16 +385,14 @@ class ClickTempo {
   final int beats;
 }
 
-/// Acha as batidas no envelope do click e o andamento delas. Nulo se não houver pelo menos 8
-/// batidas regulares.
-ClickTempo? detectClickTempo(ClickEnvelope env) {
-  final x = env.peak;
-  if (x.length < 100) return null;
-  final sorted = Float32List.fromList(x)..sort();
-  final ref = sorted[(sorted.length * 0.995).floor().clamp(0, sorted.length - 1)];
-  if (ref < 1e-4) return null;
-  final on = 0.25 * ref;
-  final quiet = 0.12 * ref;
+class _Onsets {
+  _Onsets(this.onsets, this.strength, this.bright);
+  final List<int> onsets;
+  final List<double> strength;
+  final List<double> bright;
+}
+
+_Onsets _findClickOnsets(ClickEnvelope env, Float32List x, double on, double quiet) {
   final refractory = (60 / env.msPerHop).round();
   final onsets = <int>[];
   final strength = <double>[];
@@ -410,6 +419,21 @@ ClickTempo? detectClickTempo(ClickEnvelope env) {
     }
     i++;
   }
+  return _Onsets(onsets, strength, bright);
+}
+
+/// Acha as batidas no envelope do click e o andamento delas. Nulo se não houver pelo menos 8
+/// batidas regulares.
+ClickTempo? detectClickTempo(ClickEnvelope env) {
+  final x = env.peak;
+  if (x.length < 100) return null;
+  final sorted = Float32List.fromList(x)..sort();
+  final ref = sorted[(sorted.length * 0.995).floor().clamp(0, sorted.length - 1)];
+  if (ref < 1e-4) return null;
+  final on = 0.25 * ref;
+  final quiet = 0.12 * ref;
+  final found = _findClickOnsets(env, x, on, quiet);
+  final onsets = found.onsets, strength = found.strength, bright = found.bright;
   if (onsets.length < 8) return null;
 
   // Período provisório: mediana dos intervalos entre 0,15 s e 3 s.
@@ -505,6 +529,122 @@ ClickTempo? detectClickTempo(ClickEnvelope env) {
   }
   final startMs = (t0 + period * downIdx) * env.msPerHop;
   return ClickTempo(bpm, math.max(0, startMs / 1000), bestPhase >= 0 ? bestN : 4, varies, onsets.length);
+}
+
+/// Andamento por trechos achado no click (spec 0014): o BPM do começo e as mudanças depois dele.
+class TempoPlan {
+  TempoPlan(this.bpm, this.changes);
+  static TempoPlan? fromJson(Object? j) {
+    if (j is! Map<String, dynamic> || j['bpm'] is! num) return null;
+    final changes = tempoChangesFromJson(j['changes']);
+    return changes.isEmpty ? null : TempoPlan((j['bpm'] as num).toDouble(), changes);
+  }
+
+  final double bpm;
+  final List<TempoChange> changes;
+
+  Map<String, dynamic> toJson() => {'bpm': bpm, 'changes': [for (final c in changes) c.toJson()]};
+}
+
+double _median(List<double> v) {
+  final s = [...v]..sort();
+  return s[s.length ~/ 2];
+}
+
+double _roundBpm(double bpm) {
+  if ((bpm - bpm.roundToDouble()).abs() < 0.03) return bpm.roundToDouble();
+  return (bpm * 100).round() / 100;
+}
+
+/// Acha trechos de andamento firme no click. Nulo se o andamento não muda (ou se não há batidas
+/// suficientes). Cada trecho tem pelo menos 8 batidas e difere do anterior em mais de 3%; o
+/// compasso da mudança é o da batida onde o trecho começa, contado a partir do primeiro tempo
+/// forte ([startSeconds]). Só sugere: quem aplica é a pessoa.
+TempoPlan? detectTempoPlan(ClickEnvelope env, {required double? startSeconds, required int beatsPerBar}) {
+  final x = env.peak;
+  if (x.length < 100 || beatsPerBar < 1) return null;
+  final sorted = Float32List.fromList(x)..sort();
+  final ref = sorted[(sorted.length * 0.995).floor().clamp(0, sorted.length - 1)];
+  if (ref < 1e-4) return null;
+  final found = _findClickOnsets(env, x, 0.25 * ref, 0.12 * ref);
+  if (found.onsets.length < 16) return null;
+  final seconds = [for (final o in found.onsets) o * env.msPerHop / 1000];
+
+  // Batidas, preenchendo as que o click pulou (intervalo de 2, 3... períodos).
+  final raw = <double>[for (var k = 1; k < seconds.length; k++) seconds[k] - seconds[k - 1]];
+  var prev = _median(raw.take(8).toList());
+  final beats = <double>[seconds.first];
+  for (var k = 1; k < seconds.length; k++) {
+    final gap = seconds[k] - seconds[k - 1];
+    final n = math.max(1, (gap / prev).round());
+    if (n > 1 && (gap / n - prev).abs() / prev < 0.1) {
+      for (var j = 1; j <= n; j++) {
+        beats.add(seconds[k - 1] + gap * j / n);
+      }
+      prev = gap / n;
+    } else if (n == 1 && gap > 0.6 * prev && gap < 1.6 * prev) {
+      beats.add(seconds[k]);
+      prev = gap;
+    }
+    // Outro intervalo (ruído, pausa longa): a batida não entra.
+  }
+  if (beats.length < 16) return null;
+  final d = <double>[for (var k = 1; k < beats.length; k++) beats[k] - beats[k - 1]];
+
+  double window(int i) => _median(d.sublist(i, math.min(d.length, i + 6)));
+  final starts = <int>[0]; // índice da batida onde cada trecho começa
+  var cur = window(0);
+  var i = 1;
+  while (i + 9 < d.length) {
+    final w = window(i);
+    // Muda de trecho quando a janela se afasta mais de 3% e a janela 3 batidas depois confirma
+    // (não está no meio da transição).
+    if ((w - cur).abs() / cur > 0.03 && (window(i + 3) - w).abs() / w < 0.015) {
+      starts.add(i);
+      cur = w;
+      i += 6;
+      continue;
+    }
+    i++;
+  }
+  if (starts.length < 2) return null;
+
+  // Trecho = batidas [starts[s], starts[s+1]); BPM pela mediana dos períodos dele.
+  final segs = <({int from, double bpm})>[];
+  for (var s = 0; s < starts.length; s++) {
+    final from = starts[s];
+    final to = s + 1 < starts.length ? starts[s + 1] : d.length;
+    if (to - from < 8) continue;
+    final bpm = _roundBpm(60 / _median(d.sublist(from, to)));
+    if (segs.isNotEmpty && (bpm - segs.last.bpm).abs() / segs.last.bpm <= 0.03) continue;
+    segs.add((from: from, bpm: bpm));
+  }
+  if (segs.length < 2) return null;
+
+  // Compasso de cada trecho: batidas desde o primeiro tempo forte, em compassos inteiros.
+  var down = 0;
+  if (startSeconds != null) {
+    var best = 1e9;
+    for (var k = 0; k < beats.length; k++) {
+      final dist = (beats[k] - startSeconds).abs();
+      if (dist < best) {
+        best = dist;
+        down = k;
+      }
+    }
+  }
+  var initial = segs.first.bpm;
+  final changes = <TempoChange>[];
+  for (var s = 1; s < segs.length; s++) {
+    final bar = ((segs[s].from - down) / beatsPerBar).round();
+    if (bar < 1) {
+      initial = segs[s].bpm; // já valia antes do primeiro compasso
+    } else if (changes.isEmpty || changes.last.bar != bar) {
+      changes.add(TempoChange(bar, segs[s].bpm));
+    }
+  }
+  final plan = normalizeTempoChanges(changes, initial);
+  return plan.isEmpty ? null : TempoPlan(initial, plan);
 }
 
 // ------------------------------------------------------------------ tom

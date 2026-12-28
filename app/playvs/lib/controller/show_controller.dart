@@ -15,7 +15,9 @@ import '../model/audio_analysis.dart';
 import '../model/chord_chart.dart';
 import '../model/importer.dart';
 import '../model/mix.dart';
+import '../model/song_info.dart';
 import '../model/store.dart';
+import '../model/tempo_map.dart';
 import '../model/waveform.dart';
 import 'stage_cues.dart';
 
@@ -134,7 +136,9 @@ class ShowController extends ChangeNotifier {
 
   /// Posição da música atual em segundos, interpolada entre leituras quando toca.
   double positionSeconds([DateTime? now]) {
-    if (!status.open || !loaded) return 0;
+    if (!status.open) return 0;
+    // Recarregando por um pedido de posição (clique ou arraste na Montagem): vale o ponto pedido.
+    if (!loaded) return _seeking ? (_seekTarget ?? 0) : 0;
     var s = status.songPositionSample / rate;
     // Logo depois de mudar a posição, o motor ainda pode mostrar a antiga por alguns blocos.
     final seek = _seekFrame;
@@ -462,6 +466,7 @@ class ShowController extends ChangeNotifier {
   /// e volta a tocar; parado, só posiciona. Pedidos seguidos (arrastar a barra) viram o último.
   Future<void> seekCurrent(double seconds) async {
     _pendingSeek = seconds;
+    _seekTarget = seconds; // enquanto o motor recarrega, a posição mostrada é a pedida (não volta a 0)
     if (_seeking) return;
     _seeking = true;
     try {
@@ -472,8 +477,11 @@ class ShowController extends ChangeNotifier {
       }
     } finally {
       _seeking = false;
+      _seekTarget = null;
+      notifyListeners();
     }
   }
+  double? _seekTarget;
 
   /// "Fim da música aqui" (spec 0004, R37): a música [song] passa a acabar em [seconds]; nulo
   /// ("Tirar o fim") volta ao fim dos arquivos. Só o manifesto e o app.json mudam. Tocando, para
@@ -780,8 +788,53 @@ class ShowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A música dessa pasta já está no app (importada antes)?
+  Song? songInFolder(String folder) {
+    for (final x in data.songs.values) {
+      if (p.equals(x.folder, folder)) return x;
+    }
+    return null;
+  }
+
+  /// A música da nuvem com esse id já está no app (em qualquer pasta)? Evita duplicar a mesma música.
+  Song? songWithCloudId(String cloudId) {
+    for (final x in data.songs.values) {
+      if (infoOf(x)?.id == cloudId) return x;
+    }
+    return null;
+  }
+
+  /// Música do app com o mesmo título e artista (sem acento nem caixa), para não duplicar a que já existe.
+  Song? songLike(String title, String artist, String Function(String) norm) {
+    final t = norm(title), a = norm(artist);
+    for (final x in data.songs.values) {
+      final i = infoOf(x);
+      if (norm(i?.title.isNotEmpty == true ? i!.title : x.title) == t && norm(i?.artist ?? '') == a) return x;
+    }
+    return null;
+  }
+
+  /// A música já está na setlist atual?
+  bool isInSetlist(Song song) => setlist?.entries.any((e) => e.songId == song.id) ?? false;
+
+  /// Relê a cifra do disco (mudou por fora, ex.: veio da nuvem).
+  void reloadChart(Song song) {
+    _charts.remove(song.id);
+    chartErrors.remove(song.id);
+    notifyListeners();
+  }
+
+  /// Põe uma música que já está no app no fim da setlist atual (se ainda não estiver nela).
+  void addToSetlist(Song song) {
+    final s = ensureSetlist();
+    if (s.entries.any((e) => e.songId == song.id)) return;
+    s.entries.add(SetlistEntry(songId: song.id));
+    save();
+    notifyListeners();
+  }
+
   /// Importa pastas de WAVs e põe as músicas no fim da setlist atual. Devolve os problemas.
-  Future<List<String>> addFolders(List<String> folders) async {
+  Future<List<String>> addFolders(List<String> folders, {bool discardOriginals = false}) async {
     final problems = <String>[];
     final s = ensureSetlist();
     for (final f in folders) {
@@ -794,6 +847,7 @@ class ShowController extends ChangeNotifier {
           engine,
           f,
           id: existing.isEmpty ? null : existing.first.id,
+          discardOriginals: discardOriginals,
           onProgress: (done, total) {
             importStatus = 'Convertendo ${p.basename(f)} para 48 kHz: $done de $total';
             notifyListeners();
@@ -812,7 +866,8 @@ class ShowController extends ChangeNotifier {
       }
       data.songs[song.id] = song;
       _charts.remove(song.id);
-      s.entries.add(SetlistEntry(songId: song.id));
+      // Pasta administrada pelo app (cache da nuvem): reimportar não duplica a música na setlist.
+      if (!(discardOriginals && s.entries.any((e) => e.songId == song.id))) s.entries.add(SetlistEntry(songId: song.id));
     }
     importStatus = null;
     save();
@@ -893,8 +948,89 @@ class ShowController extends ChangeNotifier {
     return errors;
   }
 
+  // ------------------------------------------------ BPM e compasso: uma fonte só (dados da música)
+  final Map<String, (DateTime, SongInfo?)> _infos = {};
+
+  /// Dados da música (`playvs-song.json`), relidos só quando o arquivo muda. Nulo se não existe.
+  SongInfo? infoOf(Song song) {
+    final f = File(p.join(song.folder, kSongInfoName));
+    if (!f.existsSync()) return null;
+    final m = f.lastModifiedSync();
+    final hit = _infos[song.id];
+    if (hit != null && hit.$1 == m) return hit.$2;
+    SongInfo? info;
+    try {
+      info = readSongInfo(song.folder);
+    } catch (_) {
+      info = null;
+    }
+    _infos[song.id] = (m, info);
+    return info;
+  }
+
+  static final _tsRe = RegExp(r'^(\d+)\s*/\s*(4|8)$');
+
+  /// Põe na [chart] o BPM e o compasso dos dados da música: eles mandam em tudo (Palco, Montagem,
+  /// seções pela guia, acordes). O BPM e o compasso escritos na cifra em arquivo não valem mais.
+  void unifyTiming(Song song, ChordChart chart) {
+    final info = infoOf(song);
+    if (info == null) return;
+    final bpm = info.bpm;
+    if (bpm != null && bpm >= 20 && bpm <= 400) chart.bpm = bpm;
+    chart.tempoChanges = normalizeTempoChanges(info.tempoChanges, chart.bpm);
+    final m = _tsRe.firstMatch(info.timeSignature.trim());
+    if (m != null) {
+      chart.beatsPerBar = int.parse(m.group(1)!).clamp(1, 16);
+      chart.beatUnit = int.parse(m.group(2)!);
+    }
+  }
+
+  /// Grava BPM e/ou compasso nos dados da música (cria o arquivo se faltar) e atualiza a cifra
+  /// aberta na memória. [onlyIfEmpty]: só preenche o que os dados ainda não têm (sugestões).
+  void setSongTiming(Song song, {double? bpm, String? timeSignature, bool onlyIfEmpty = false}) {
+    final info = infoOf(song) ?? SongInfo(id: song.id, title: song.title);
+    var changed = false;
+    if (bpm != null && (!onlyIfEmpty || info.bpm == null)) {
+      info.bpm = bpm;
+      changed = true;
+    }
+    if (timeSignature != null && (!onlyIfEmpty || !_tsRe.hasMatch(info.timeSignature.trim()))) {
+      info.timeSignature = timeSignature;
+      changed = true;
+    }
+    if (!changed) return;
+    try {
+      writeSongInfo(song.folder, info);
+    } catch (_) {
+      return;
+    }
+    _infos.remove(song.id);
+    final chart = _charts[song.id];
+    if (chart != null) unifyTiming(song, chart);
+    notifyListeners();
+  }
+
+  /// Grava as mudanças de BPM (spec 0014) nos dados da música; vale já para o Palco e a Montagem.
+  void setTempoChanges(Song song, List<TempoChange> changes) {
+    final info = infoOf(song) ?? SongInfo(id: song.id, title: song.title);
+    info.tempoChanges = normalizeTempoChanges(changes, info.bpm ?? _charts[song.id]?.bpm ?? 120);
+    try {
+      writeSongInfo(song.folder, info);
+    } catch (_) {
+      return;
+    }
+    _infos.remove(song.id);
+    final chart = _charts[song.id];
+    if (chart != null) unifyTiming(song, chart);
+    notifyListeners();
+  }
+
   ChordChart? chartFor(Song song) {
-    if (_charts.containsKey(song.id)) return _charts[song.id];
+    if (_charts.containsKey(song.id)) {
+      final c = _charts[song.id];
+      if (c != null) unifyTiming(song, c); // dados da música podem ter mudado (diálogo, outro lugar)
+      return c;
+    }
     ChordChart? chart;
     chartErrors.remove(song.id);
     final path = song.chartPath ?? p.join(song.folder, kChartName);
@@ -902,6 +1038,7 @@ class ShowController extends ChangeNotifier {
     if (f.existsSync()) {
       try {
         chart = ChordChart.parse(f.readAsStringSync());
+        unifyTiming(song, chart);
         song.chartPath = path;
       } on ChordChartError catch (e) {
         chartErrors[song.id] = e.toString();
@@ -925,6 +1062,9 @@ class ShowController extends ChangeNotifier {
 
   /// Grava a cifra na pasta da música; devolve o erro, ou nulo se deu certo.
   String? saveChart(Song song, ChordChart chart) {
+    // Cifra vinda de fora com BPM/compasso e dados da música vazios: os dados passam a ter esses valores.
+    setSongTiming(song, bpm: chart.bpm, timeSignature: '${chart.beatsPerBar}/${chart.beatUnit}', onlyIfEmpty: true);
+    unifyTiming(song, chart);
     final path = p.join(song.folder, kChartName);
     try {
       File(path).writeAsStringSync(chart.write(), flush: true);
@@ -994,6 +1134,8 @@ class ShowController extends ChangeNotifier {
       final a = await _analyzer(AnalysisRequest.forSong(song));
       if (a == null) return null;
       song.analysis = a;
+      // O detectado só preenche o que os dados da música ainda não têm.
+      setSongTiming(song, bpm: a.bpm, timeSignature: a.beatsPerBar == null ? null : '${a.beatsPerBar}/4', onlyIfEmpty: true);
       save();
       return a;
     } catch (e) {

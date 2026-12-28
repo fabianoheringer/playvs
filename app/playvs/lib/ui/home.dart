@@ -107,6 +107,48 @@ class HomeShellState extends State<HomeShell> {
     return false;
   }
 
+  // Barra de aviso fora de Saídas: só quando há problema; "Ocultar" a esconde até surgir outro.
+  String? _hiddenProblem;
+
+  String? _problem() {
+    if (c.deviceLost) return 'Interface desconectada. Reabra em Saídas.';
+    if (c.failures > 0) return 'Falhas de áudio: ${c.failures}. Veja em Saídas.';
+    final a = c.alert;
+    if (a != null && a.level != AlertLevel.info) return a.text;
+    return null;
+  }
+
+  Widget _problemBar() {
+    final t = _problem();
+    if (t == null || t == _hiddenProblem) return const SizedBox.shrink();
+    return Container(
+      key: const Key('problem-bar'),
+      height: 40,
+      color: PvColors.error.withValues(alpha: 0.18),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(children: [
+        const Icon(Icons.warning_amber, size: 18, color: PvColors.error),
+        const SizedBox(width: 8),
+        // Toque no texto abre a mensagem inteira (caminhos longos ficam cortados na barra).
+        Expanded(
+          child: InkWell(
+            key: const Key('problem-text'),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Aviso'),
+                content: SingleChildScrollView(child: SelectableText(t)),
+                actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar'))],
+              ),
+            ),
+            child: Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: PvColors.error)),
+          ),
+        ),
+        TextButton(key: const Key('problem-hide'), onPressed: () => setState(() => _hiddenProblem = t), child: const Text('Ocultar')),
+      ]),
+    );
+  }
+
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
@@ -120,7 +162,8 @@ class HomeShellState extends State<HomeShell> {
         listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
         builder: (context, _) => Column(children: [
           _TopBar(tab: tab, onTab: goTo, c: c, u: widget.updates),
-          if (tab != 0) StatusStrip(c: c),
+          // A faixa de estado só aparece em Saídas (pedido do Fabiano, 27/12/2026).
+          if (tab == 3) StatusStrip(c: c) else _problemBar(),
           Expanded(
             child: switch (tab) {
               0 => StageScreen(c: c),

@@ -3,10 +3,46 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
-## 0.14.1 – 26/12/2026
+## 0.19.1 – 28/12/2026
 - Palco: uma só linha do tempo, sem a faixa em miniatura de cima. Ela mostra 16 compassos com seções, onda e acordes, e rola sozinha com a música (no começo o áudio fica colado na borda esquerda, sem espaço vazio). Toque num bloco para trocar de seção no fim do compasso.
-- Palco: a setlist fica logo abaixo das abas e os controles de tocar em seguida. A barra de estado do áudio (alto-falantes, falhas, CPU, memória) não aparece mais no Palco; ela segue nas outras abas. No Palco, falha, interface perdida ou aviso viram um ícone de alerta na barra de controles (passe o mouse ou veja em Saídas).
+- Palco: a setlist fica logo abaixo das abas e os controles de tocar em seguida.
 - Mixer do Palco: saíram os títulos dos grupos e os botões de mutar Click e Guia. Ficou só um botão discreto de mutar a banda toda, na barra de controles, ao lado do cadeado.
+
+## 0.19.0 – 28/12/2026
+- Músicas que mudam de andamento: agora dá para mudar o BPM a partir de qualquer compasso. Na Montagem, marque um compasso na Estrutura e use "Mudar BPM daqui em diante" (fim do painel Tempo e tom); cada mudança aparece numa lista, com um X para voltar ao BPM de antes, e a grade da linha do tempo mostra uma marca ♩ com o novo BPM. O Palco, a cifra e as letras seguem o andamento novo.
+- Em "Detectado nos WAVs", se o click da música muda de andamento, o app mostra "O andamento muda: 92 BPM, 78 no compasso 11" e o botão "Aplicar mudanças de BPM". Ele só sugere: nada muda até você aplicar. Clique em "Detectar de novo" nas músicas já analisadas para ver a sugestão.
+- As mudanças de BPM ficam nos dados da música e vão para a nuvem junto com o resto.
+
+## 0.18.0 – 28/12/2026
+- "Enviar do computador" virou "Criar nova música": uma janela com título, artista, gênero, tom, BPM, compasso, idioma, tags e observações, e os stems por arquivos WAV/MP3, pasta ou um .zip (o app abre o zip e pega só os áudios, sugerindo Click/Guia/Banda, que você pode trocar). Ao criar, o app converte para 48 kHz, descarta a cópia, envia para a nuvem e põe na setlist; dá para cancelar e retomar sem reenviar. Música com mesmo título e artista é recusada antes de copiar qualquer coisa. .rar não é aceito: converta para .zip.
+- No site, o formulário "Criar nova música" também aceita stems e .zip (até 1,5 GB no navegador).
+
+## 0.17.1 – 28/12/2026
+- Montagem: o cursor da linha do tempo não pisca, não some e o compasso destacado não volta para o primeiro. Apertar, segurar ou arrastar põe o cursor exatamente onde está o mouse e o mantém ali enquanto o botão está apertado (mesmo com o motor recarregando); a vista só anda sozinha quando a música toca.
+- Música repetida: além da mesma música da nuvem e da já na setlist, agora também recusa uma música do app com o mesmo título e artista.
+
+## 0.17.0 – 27/12/2026
+- Seções, cifra e letras agora sincronizam com a nuvem: "Adicionar" traz a cifra junto da música, "Enviar do computador" manda a cifra com os stems, e salvar na Montagem envia para a nuvem (com a conta aberta). O botão de sincronizar da Montagem puxa ou envia o que mudou. Se a cifra mudou nos dois lados, o app pergunta qual vale e guarda a sua ao lado; nada é sobrescrito sem avisar.
+- Música repetida não entra de novo: a que já está no app ou na setlist aparece como "Na setlist", e o envio do computador e o site recusam título e artista que já existem.
+- Download e envio de música têm o botão Cancelar; o que já veio fica guardado para continuar.
+
+## 0.16.0 – 27/12/2026
+- Biblioteca única na nuvem: em Setlist, "Adicionar música" abre a biblioteca da sua conta PlayTracks. "Adicionar" baixa a música (cópia guardada no computador só para tocar sem internet), já convertida para 48 kHz, e põe na setlist. "Enviar do computador" escolhe pastas de stems, converte, envia para a nuvem e põe na setlist; a pasta original não é mexida.
+- Importar stems agora converte para 48 kHz e descarta o original na cópia do app (economiza espaço e a próxima abertura é mais rápida). Pastas suas escolhidas direto não são apagadas.
+- Setlist: saíram "Músicas do site" e a barra lateral "Antes do show" (gerar músicas de teste, entrar no modo palco).
+- A faixa de estado da interface fica só em Saídas. Nas outras telas aparece uma barra vermelha apenas quando há problema (falha de áudio, interface desconectada), com o botão "Ocultar".
+- Palco: sem seções nem acordes, mostra a linha do tempo da música inteira (onda e compassos) em vez do aviso.
+- Montagem: "Letras" e "Seções" já ficam ligados sem cifra (o BPM e o compasso vêm dos dados da música ou do detectado). Na linha do tempo, segurar e arrastar leva a barra de posição, para ajuste fino; Shift + roda anda a vista.
+- BPM e compasso agora moram só nos dados da música e mandam em tudo (Palco, Montagem, seções pela guia, acordes). O valor escrito na cifra em arquivo é ignorado; a Montagem edita os dados; cifra, detecção ou "Usar o detectado" só preenchem o que os dados ainda não têm. O diálogo de colar cifra não pergunta mais o BPM (usa o dos dados da música). Corrige o 6/8 que aparecia como 6/4.
+- Ainda não vão para a nuvem: seções, cifra e letras (só stems e dados da música).
+
+## 0.15.1 – 27/12/2026
+- Músicas do site: a lista mostra todas as músicas da conta; as que ainda não têm stems prontos no site aparecem avisadas e com o botão Baixar desligado.
+
+## 0.15.0 – 27/12/2026
+- Músicas do site: na Setlist, o novo botão "Músicas do site" entra na sua conta do site PlayTracks (e-mail e senha criados pelo administrador), lista as músicas que já têm stems e baixa a que você escolher, já adicionando na setlist. O click e a guia escolhidos no site vão para o bus certo.
+- O download confere o tamanho e o hash de cada arquivo, retoma o que ficou pela metade e não baixa de novo o que já veio. Nunca com a música tocando. A sessão fica guardada protegida pelo Windows; "Sair da conta" apaga.
+- O envio de músicas continua pelo site (no navegador); a biblioteca do Dropbox continua como antes.
 
 ## 0.14.0 – 25/12/2026
 - Palco com cara de player: em cima ficam os controles (anterior, tocar, parar, próxima, loop, segurar, seguir, final e fade) com o nome da música, o tom, o BPM e o tempo; embaixo, a setlist em cartões na horizontal, uma só linha do tempo com compassos, seções, a onda do áudio e os acordes, e o mixer com as faixas da música.

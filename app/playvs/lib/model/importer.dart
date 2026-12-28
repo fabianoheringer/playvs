@@ -77,11 +77,22 @@ void writeManifest(Song song) {
   tmp.renameSync(f.path);
 }
 
-Future<ImportResult> importFolder(Engine engine, String folder, {String? id, ImportProgress? onProgress}) async {
+/// Importa os WAV/MP3 da pasta: o que não está em 48 kHz é convertido para `playvs-48k/`.
+/// Com [discardOriginals] (pastas que o próprio app administra: cache da biblioteca na nuvem), o original
+/// convertido é apagado no fim: fica só o áudio no padrão do motor, o que poupa espaço e leitura.
+/// Nunca use em pasta do usuário: o original dele não pode ser apagado.
+Future<ImportResult> importFolder(Engine engine, String folder,
+    {String? id, ImportProgress? onProgress, bool discardOriginals = false}) async {
   final scan = await engine.scanFolder(folder);
   if (!scan.ok) return ImportResult(null, [scan.error]);
   final files = [for (final f in scan.json['files'] as List) f as Map<String, dynamic>];
   final problems = <String>[];
+  if (files.isEmpty) {
+    // Música baixada da biblioteca: vem só com o manifesto e os convertidos (playvs-48k), sem os
+    // originais. Se o manifesto lê, a música já está pronta.
+    final ready = await _fromManifest(engine, folder, id);
+    if (ready != null) return ImportResult(ready, problems);
+  }
   final good = <Map<String, dynamic>>[];
   final toConvert = <Map<String, dynamic>>[];
   // baixo.wav e baixo.mp3 na mesma pasta são quase sempre o mesmo stem: fica o WAV (R33).
@@ -155,7 +166,50 @@ Future<ImportResult> importFolder(Engine engine, String folder, {String? id, Imp
   }
   final info = await engine.songInfo(song.manifestPath);
   if (!info.ok) return ImportResult(null, [...problems, info.error]);
+  if (discardOriginals) {
+    for (final f in good) {
+      final origin = f['origin'];
+      if (origin is! String) continue; // já estava no padrão: o próprio arquivo é o usado
+      try {
+        final o = File(p.join(folder, origin));
+        if (o.existsSync()) o.deleteSync();
+      } catch (e) {
+        problems.add('$origin: não consegui apagar o original depois de converter: $e');
+      }
+    }
+  }
   return ImportResult(song, problems);
+}
+
+/// Monta a música a partir do playvs-manifest.json que já está na pasta, ou null se não lê.
+Future<Song?> _fromManifest(Engine engine, String folder, String? id) async {
+  final manifest = p.join(folder, kManifestName);
+  if (!File(manifest).existsSync()) return null;
+  final info = await engine.songInfo(manifest);
+  if (!info.ok) return null;
+  final list = info.json['stems'];
+  if (list is! List || list.isEmpty) return null;
+  final stems = [
+    for (final raw in list)
+      StemInfo(
+        id: (raw as Map<String, dynamic>)['id'] as String,
+        file: raw['file'] as String,
+        role: (raw['role'] ?? '') as String,
+        bus: (raw['bus'] as num?)?.toInt() ?? 1,
+        channels: (raw['channels'] as num?)?.toInt() ?? 1,
+      ),
+  ];
+  final chart = File(p.join(folder, kChartName));
+  final title = (info.json['title'] ?? '') as String;
+  return Song(
+    id: id ?? newId(),
+    title: title.isEmpty ? p.basename(folder) : title,
+    folder: folder,
+    manifestPath: manifest,
+    frames: (info.json['frames'] as num).toInt(),
+    stems: stems,
+    chartPath: chart.existsSync() ? chart.path : null,
+  );
 }
 
 /// Marca ao lado do convertido: tamanho, data e formato do original de onde ele veio.

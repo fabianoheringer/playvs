@@ -8,6 +8,7 @@ import 'package:playvs/engine/engine.dart';
 import 'package:playvs/model/app_data.dart';
 import 'package:playvs/model/chord_chart.dart';
 import 'package:playvs/model/mix.dart';
+import 'package:playvs/model/song_info.dart';
 import 'package:playvs/model/store.dart';
 
 import 'helpers.dart';
@@ -213,6 +214,52 @@ void main() {
     expect(r.c.dayKey(0), 'G');
     r.c.setTranspose(0, 2);
     expect(r.c.dayKey(0), 'A');
+  });
+
+  test('BPM e compasso: os dados da música mandam, mesmo com outro valor na cifra salva', () async {
+    final r = makeRig();
+    addTearDown(r.dispose);
+    final song = r.c.currentSong!;
+    // Dados da música vazios: a primeira cifra salva preenche.
+    r.c.saveChart(song, ChordChart(bpm: 90, beatsPerBar: 6, beatUnit: 4));
+    expect(readSongInfo(song.folder)!.bpm, 90);
+    expect(readSongInfo(song.folder)!.timeSignature, '6/4');
+    // Os dados mudam para 6/8 e 78: a cifra salva com 90 e 6/4 não vale mais.
+    final info = readSongInfo(song.folder)!
+      ..bpm = 78
+      ..timeSignature = '6/8';
+    await Future<void>.delayed(const Duration(milliseconds: 1100)); // mtime diferente
+    writeSongInfo(song.folder, info);
+    final c = r.c.chartFor(song)!;
+    expect([c.bpm, c.beatsPerBar, c.beatUnit], [78, 6, 8]);
+    expect(r.c.bpmOf(song), 78);
+    // Salvar outra cifra com outro BPM não muda os dados.
+    r.c.saveChart(song, ChordChart(bpm: 120, beatsPerBar: 4));
+    expect(readSongInfo(song.folder)!.bpm, 78);
+    expect(r.c.chartFor(song)!.beatsPerBar, 6);
+    // Editar pelo controlador grava nos dados.
+    r.c.setSongTiming(song, bpm: 80, timeSignature: '3/4');
+    expect(readSongInfo(song.folder)!.timeSignature, '3/4');
+    expect(r.c.chartFor(song)!.bpm, 80);
+  });
+
+  test('música da nuvem já no app é reconhecida pelo id, e a setlist diz se ela já está lá', () async {
+    final r = makeRig(songs: 2);
+    addTearDown(r.dispose);
+    final song = r.c.data.songs['s1']!;
+    writeSongInfo(song.folder, SongInfo(id: 'nuvem-1', title: 'Aleluia'));
+    expect(r.c.songWithCloudId('nuvem-1'), same(song));
+    expect(r.c.songWithCloudId('outro'), isNull);
+    final listed = r.c.isInSetlist(song);
+    r.c.addToSetlist(song);
+    expect(r.c.isInSetlist(song), isTrue);
+    // Mesmo título e artista (sem acento/caixa), mesmo sem vínculo com a nuvem: reconhecida como repetida.
+    String norm(String v) => v.toLowerCase().trim();
+    writeSongInfo(song.folder, SongInfo(id: 'nuvem-1', title: 'Aleluia', artist: 'Coral'));
+    expect(r.c.songLike(' ALELUIA', 'coral', norm), same(song));
+    expect(r.c.songLike('Aleluia', 'Outro', norm), isNull);
+    r.c.addToSetlist(song); // não duplica
+    expect(r.c.setlist!.entries.where((e) => e.songId == song.id).length, listed ? 1 : 1);
   });
 
   test('revisão: duas batidas rápidas em próxima não pulam duas músicas', () async {

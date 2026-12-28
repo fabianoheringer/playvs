@@ -67,6 +67,25 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
   bool _follow = true;
   double? _lastPos;
 
+  // Posição pedida por clique ou arraste: o cursor vai direto para onde a pessoa pôs (sem esperar o
+  // motor responder) e a vista não anda por causa do próprio pedido.
+  double? _scrubPos;
+  DateTime _scrubAt = DateTime(2000);
+  DateTime _lastSent = DateTime(2000);
+  double? _pendingSend;
+  bool _down = false; // botão do mouse apertado: o cursor fica no mouse, sem olhar o motor
+  bool _dragActive = false;
+  bool get _dragging => _down || _dragActive;
+
+  double get _shownPosition {
+    final s = _scrubPos;
+    if (s != null && _dragging) return s;
+    if (s != null && DateTime.now().difference(_scrubAt) < const Duration(milliseconds: 900) && (widget.position - s).abs() > 0.15) {
+      return s;
+    }
+    return widget.position;
+  }
+
   /// Segundos visíveis agora.
   double get visibleSeconds {
     final total = widget.totalSeconds > 0 ? widget.totalSeconds : kTimelineDefaultSeconds;
@@ -97,6 +116,35 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
     });
   }
 
+  /// Clique ou arraste na linha: mostra o cursor ali na hora e pede o ponto ao motor, no máximo a
+  /// cada 80 ms enquanto arrasta (o último ponto sempre vai, ao soltar).
+  void _scrub(TimelineView view, double x, {bool last = false}) {
+    final t = view.tOf(x).clamp(0, widget.totalSeconds).toDouble();
+    setState(() {
+      _scrubPos = t;
+      _scrubAt = DateTime.now();
+    });
+    _pendingSend = t;
+    if (last || DateTime.now().difference(_lastSent) >= const Duration(milliseconds: 80)) _flushSeek();
+  }
+
+  void _endDrag() {
+    setState(() {
+      _dragActive = false;
+      _down = false;
+      _scrubAt = DateTime.now();
+    });
+    _flushSeek();
+  }
+
+  void _flushSeek() {
+    final t = _pendingSend;
+    if (t == null) return;
+    _pendingSend = null;
+    _lastSent = DateTime.now();
+    widget.onSeek(t);
+  }
+
   void fit() => setState(() {
     _seconds = widget.totalSeconds > 0 ? widget.totalSeconds : null;
     _left = 0;
@@ -104,14 +152,19 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
   });
 
   void _followPlayhead() {
-    final pos = widget.position;
+    final pos = _shownPosition;
     final last = _lastPos;
     _lastPos = pos;
-    // Um salto (clique, ±1 compasso, tocar desta seção) volta a seguir o cursor.
-    if (last != null && (pos - last).abs() > 0.3) _follow = true;
-    if (!_follow) return;
+    final own = DateTime.now().difference(_scrubAt) < const Duration(seconds: 2);
+    final jumped = last != null && (pos - last).abs() > 0.3;
+    // Um salto que não foi da própria linha (±1 compasso, tocar desta seção) volta a seguir o cursor;
+    // clique e arraste na linha nunca mexem na vista.
+    if (jumped && !own) _follow = true;
+    if (!_follow || own) return;
+    // Só acompanha o andar da música (passos pequenos) ou um salto de fora da linha; parado, a vista fica.
+    final walking = last != null && pos > last && pos - last <= 0.3;
     final vis = visibleSeconds;
-    if (pos < _left + vis * 0.02 || pos > _left + vis * 0.9) {
+    if ((walking || jumped) && (pos < _left + vis * 0.02 || pos > _left + vis * 0.9)) {
       _left = pos - vis * 0.2;
       _clampLeft();
     }
@@ -122,7 +175,7 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
     _clampLeft();
     _followPlayhead();
     final grid = widget.grid;
-    final currentBar = grid == null ? null : (grid.secondsToBeat(widget.position) / grid.beatsPerBar).floor();
+    final currentBar = grid == null ? null : (grid.secondsToBeat(_shownPosition) / grid.beatsPerBar).floor();
     return SizedBox(
       height: 104,
       child: Stack(
@@ -149,14 +202,34 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
                   child: GestureDetector(
                     key: const Key('arrange-timeline'),
                     behavior: HitTestBehavior.opaque,
-                    onTapUp: widget.enabled
-                        ? (d) => widget.onSeek(view.tOf(d.localPosition.dx).clamp(0, widget.totalSeconds).toDouble())
+                    // Apertar já põe o cursor ali e o segura enquanto o botão está apertado.
+                    onTapDown: widget.enabled
+                        ? (d) {
+                            _down = true;
+                            _scrub(view, d.localPosition.dx);
+                          }
                         : null,
-                    onHorizontalDragUpdate: (d) => setState(() {
-                      _follow = false;
-                      _left -= d.delta.dx / view.pixelsPerSecond;
-                      _clampLeft();
-                    }),
+                    onTapUp: widget.enabled
+                        ? (d) {
+                            _down = false;
+                            _scrub(view, d.localPosition.dx, last: true);
+                          }
+                        : null,
+                    onTapCancel: widget.enabled
+                        ? () {
+                            if (!_dragActive) setState(() => _down = false);
+                          }
+                        : null,
+                    // Segurar e arrastar leva a barra de posição (ajuste fino); Shift + roda anda a vista.
+                    onHorizontalDragStart: widget.enabled
+                        ? (d) {
+                            _dragActive = true;
+                            _scrub(view, d.localPosition.dx);
+                          }
+                        : null,
+                    onHorizontalDragUpdate: widget.enabled ? (d) => _scrub(view, d.localPosition.dx) : null,
+                    onHorizontalDragEnd: widget.enabled ? (_) => _endDrag() : null,
+                    onHorizontalDragCancel: widget.enabled ? _endDrag : null,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: CustomPaint(
@@ -166,7 +239,7 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
                           view: view,
                           totalSeconds: widget.totalSeconds,
                           endSeconds: widget.endSeconds,
-                          position: widget.position,
+                          position: _shownPosition,
                           grid: grid,
                           waveform: widget.waveform,
                           waveformNote: widget.waveformNote,
@@ -373,7 +446,9 @@ class TimelinePainter extends CustomPainter {
   }
 
   void _grid(Canvas canvas, ChordChart g, double w, double top, double h) {
-    final barSeconds = g.secondsPerBeat * g.beatsPerBar;
+    final first = math.max(0, (g.secondsToBeat(view.left) / g.beatsPerBar).floor());
+    // Com mudanças de BPM (spec 0014) o compasso muda de tamanho: densidade pelo da borda esquerda.
+    final barSeconds = g.barStartSeconds(first + 1) - g.barStartSeconds(first);
     if (barSeconds <= 0) return;
     final pxPerBar = barSeconds * view.pixelsPerSecond;
     final showBeats = pxPerBar / g.beatsPerBar >= 10;
@@ -386,8 +461,7 @@ class TimelinePainter extends CustomPainter {
     while (pxPerBar * lineEvery < 4) {
       lineEvery *= 2;
     }
-    final first = math.max(0, ((view.left - g.startSeconds) / barSeconds).floor());
-    final last = ((view.left + view.seconds - g.startSeconds) / barSeconds).ceil();
+    final last = (g.secondsToBeat(view.left + view.seconds) / g.beatsPerBar).ceil();
     final barPaint = Paint()
       ..color = const Color(0xCCDDE3EA)
       ..strokeWidth = 1;
@@ -408,6 +482,17 @@ class TimelinePainter extends CustomPainter {
           if (bx >= 0 && bx <= w) canvas.drawLine(Offset(bx, top), Offset(bx, h), beatPaint);
         }
       }
+    }
+    // Mudanças de BPM (spec 0014): marcador com o novo andamento.
+    final tempoPaint = Paint()
+      ..color = const Color(0xFFF2B84B)
+      ..strokeWidth = 2;
+    for (final ch in g.tempoChanges) {
+      final x = view.xOf(g.barStartSeconds(ch.bar));
+      if (x < 0 || x > w) continue;
+      canvas.drawLine(Offset(x, 0), Offset(x, h), tempoPaint);
+      _text(canvas, '♩ ${ch.bpm == ch.bpm.roundToDouble() ? ch.bpm.round() : ch.bpm}', Offset(x + 3, rulerHeight / 2),
+          maxWidth: 60, size: 11);
     }
   }
 

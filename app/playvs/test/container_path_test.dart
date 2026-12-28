@@ -1,0 +1,24 @@
+// iOS: caminhos do app.json de um contêiner antigo passam para o atual.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:playvs/model/container_path.dart';
+
+void main() {
+  const oldRoot = '/private/var/mobile/Containers/Data/Application/6C866DE8-3957-4E5E-A9BF-6B79342C70B5';
+  const newRoot = '/private/var/mobile/Containers/Data/Application/11111111-2222-3333-4444-555555555555';
+  test('troca o contêiner antigo pelo atual', () {
+    expect(rebaseContainerPath('$oldRoot/Library/Application Support/playvs/biblioteca/x', root: newRoot),
+        '$newRoot/Library/Application Support/playvs/biblioteca/x');
+  });
+  test('dados que ficavam em tmp/.playvs passam para Library/Application Support/playvs', () {
+    expect(rebaseContainerPath('$newRoot/tmp/.playvs/biblioteca/x', root: newRoot),
+        '$newRoot/Library/Application Support/playvs/biblioteca/x');
+  });
+  test('o mesmo contêiner e caminhos de fora ficam como estão', () {
+    expect(rebaseContainerPath('$newRoot/a', root: newRoot), '$newRoot/a');
+    expect(rebaseContainerPath('C:\\Musicas\\a', root: newRoot), 'C:\\Musicas\\a');
+  });
+  test('currentContainerRoot lê o HOME do iOS', () {
+    expect(currentContainerRoot(env: {'HOME': '$newRoot/tmp'}, isIos: true), newRoot);
+    expect(currentContainerRoot(env: {'HOME': '$newRoot/tmp'}, isIos: false), isNull);
+  });
+}
