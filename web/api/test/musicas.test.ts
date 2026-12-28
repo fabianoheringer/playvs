@@ -52,15 +52,27 @@ describe('músicas', () => {
     expect((await chama('/api/songs', { token: a, body: { id, title: 'X' } })).status).toBe(201);
     expect((await chama('/api/songs', { token: b, body: { id, title: 'Y' } })).status).toBe(409);
   });
-  it('a biblioteca é global: todo usuário vê e edita a música de qualquer outro', async () => {
+  it('a biblioteca é global: todos veem e baixam, mas só o dono ou um admin altera', async () => {
     const m = await nova(a);
     expect((await j(await chama('/api/songs', { token: b }))).musicas.map((x: { id: string }) => x.id)).toEqual([m.id]);
     expect((await chama(`/api/songs/${m.id}`, { token: b })).status).toBe(200);
     expect((await chama(`/api/songs/${m.id}/song-json`, { token: b })).status).toBe(200);
-    expect((await chama(`/api/songs/${m.id}`, { token: b, method: 'PATCH', body: { title: 'Z' } })).status).toBe(200);
-    expect((await chama(`/api/songs/${m.id}`, { token: b, method: 'DELETE' })).status).toBe(200);
-    expect((await chama(`/api/songs/${m.id}/restore`, { token: b, method: 'POST' })).status).toBe(200);
+    expect((await chama(`/api/songs/${m.id}/chart`, { token: b })).status).toBe(200);
     expect((await chama(`/api/songs/${m.id}/duplicate`, { token: b, method: 'POST' })).status).toBe(201);
+    for (const [path, method, body] of [[`/api/songs/${m.id}`, 'PATCH', { title: 'Z' }], [`/api/songs/${m.id}`, 'DELETE', undefined],
+      [`/api/songs/${m.id}/restore`, 'POST', undefined], [`/api/songs/${m.id}/chart`, 'PUT', { text: 'x', baseRev: 0 }]] as const) {
+      const r = await chama(path, { token: b, method, body });
+      expect(r.status).toBe(403);
+      expect((await j(r)).error).toBe('sem_permissao');
+    }
+  });
+  it('o dono edita e exclui a sua; o admin altera a de qualquer um', async () => {
+    const dele = await nova(b, { title: 'Dele' });
+    expect((await chama(`/api/songs/${dele.id}`, { token: b, method: 'PATCH', body: { title: 'Dele 2' } })).status).toBe(200);
+    expect((await chama(`/api/songs/${dele.id}`, { token: a, method: 'PATCH', body: { title: 'Dele 3' } })).status).toBe(200);
+    expect((await chama(`/api/songs/${dele.id}/chart`, { token: a, method: 'PUT', body: { text: 'x', baseRev: 0 } })).status).toBe(200);
+    expect((await chama(`/api/songs/${dele.id}`, { token: a, method: 'DELETE' })).status).toBe(200);
+    expect((await chama(`/api/songs/${dele.id}/restore`, { token: b, method: 'POST' })).status).toBe(200);
   });
   it('edita parcialmente e limpa o BPM com null', async () => {
     const m = await nova(a, { bpm: 80, artist: 'Coral' });
@@ -151,8 +163,8 @@ describe('músicas', () => {
       expect(await j(velho)).toMatchObject({ error: 'conflito', rev: 1, text: 'bpm: 72\n[A]\n| G |' });
       expect((await put('v2', 1)).status).toBe(200);
       expect(await get()).toMatchObject({ text: 'v2', rev: 2 });
-      expect((await chama(`/api/songs/${m.id}/chart`, { token: b, method: 'PUT', body: { text: 'x', baseRev: 2 } })).status).toBe(200);
-      expect((await put('x'.repeat(200_001), 3)).status).toBe(400);
+      expect((await chama(`/api/songs/${m.id}/chart`, { token: b, method: 'PUT', body: { text: 'x', baseRev: 2 } })).status).toBe(403);
+      expect((await put('x'.repeat(200_001), 2)).status).toBe(400);
     });
   });
 });

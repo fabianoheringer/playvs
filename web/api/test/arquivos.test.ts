@@ -26,10 +26,10 @@ const chama = (path: string, o: { method?: string; body?: unknown; token?: strin
   }), env);
 const j = async (r: Response) => (await r.json()) as any;
 
-async function usuario(email: string) {
+async function usuario(email: string, papel: 'admin' | 'usuario' = 'usuario') {
   const { hashSenha } = await import('../src/auth');
   await env.DB!.prepare('INSERT INTO usuarios (id, email, nome, senha_hash, papel, ativo, criado_em) VALUES (?, ?, ?, ?, ?, 1, ?)')
-    .bind(email, email, email, await hashSenha('senha-bem-longa'), 'usuario', Date.now()).run();
+    .bind(email, email, email, await hashSenha('senha-bem-longa'), papel, Date.now()).run();
   return (await j(await chama('/api/login', { body: { email, senha: 'senha-bem-longa' } }))).token as string;
 }
 let a: string, b: string, musica: string;
@@ -110,13 +110,17 @@ describe('envio de stems', () => {
     await s.confirma();
     expect((await j(await chama(`/api/songs/${musica}/files/${s.id}/download`, { token: a }))).url).toContain('/a.wav');
   });
-  it('outro usuário usa a mesma música; os arquivos ficam na pasta de quem criou', async () => {
+  it('outro usuário lê e baixa; só o dono ou um admin envia, altera e remove', async () => {
     const s = await sobe('a.wav', 10);
     await s.confirma();
     expect((await j(await chama(`/api/songs/${musica}/files`, { token: b }))).arquivos).toHaveLength(1);
     const r = await j(await chama(`/api/songs/${musica}/files/${s.id}/download`, { token: b }));
     expect(r.url).toContain(`/site/a@ex.com/${musica}/a.wav`);
-    expect((await chama(`/api/songs/${musica}/files/${s.id}`, { token: b, method: 'DELETE' })).status).toBe(200);
+    for (const [p, m] of [['', 'POST'], [`/${s.id}`, 'DELETE'], [`/${s.id}`, 'PATCH'], [`/${s.id}/confirm`, 'POST']] as const) {
+      expect((await chama(`/api/songs/${musica}/files${p}`, { token: b, method: m, body: { name: 'x.wav', size: 1 } })).status).toBe(403);
+    }
+    const adm = await usuario('adm@ex.com', 'admin');
+    expect((await chama(`/api/songs/${musica}/files/${s.id}`, { token: adm, method: 'DELETE' })).status).toBe(200);
   });
   it('sem Dropbox configurado avisa 503; Dropbox fora do ar não deixa reserva presa', async () => {
     dbx.falha = true;

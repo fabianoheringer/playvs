@@ -25,6 +25,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const dto = (l: Linha) => ({
   id: l.id,
+  ownerId: l.dono_id,
   title: l.title,
   artist: l.artist,
   genre: l.genre,
@@ -92,6 +93,9 @@ function valida(b: Record<string, unknown>, criando: boolean): Campos | string {
 /** Biblioteca global: qualquer usuário logado enxerga e edita qualquer música. */
 export const buscaUma = (db: D1Database, id: string) =>
   db.prepare(`SELECT ${COLUNAS}${CONTAGEM} FROM musicas WHERE id = ?`).bind(id).first<Linha>();
+
+/** Só o dono da música ou um administrador altera, exclui ou envia arquivos; ler e baixar é livre. */
+export const podeAlterar = (eu: Usuario, donoId: string) => eu.papel === 'admin' || eu.id === donoId;
 
 /** Chave de comparação: sem acento, caixa, espaços repetidos nem pontuação das pontas. */
 export const chaveDe = (v: string) =>
@@ -170,11 +174,13 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
   if (!atual) return erro(404, 'nao_encontrado');
 
   if (acao === 'song-json' && request.method === 'GET') return json(arquivo(atual));
+  const alterar = podeAlterar(eu, atual.dono_id);
   if (acao === 'chart') {
     const linha = await db.prepare('SELECT cifra, cifra_rev, cifra_em FROM musicas WHERE id = ?').bind(id).first<{ cifra: string; cifra_rev: number; cifra_em: number | null }>();
     const atualCifra = { text: linha?.cifra ?? '', rev: linha?.cifra_rev ?? 0, updatedAt: linha?.cifra_em ? new Date(linha.cifra_em).toISOString() : null };
     if (request.method === 'GET') return json(atualCifra);
     if (request.method !== 'PUT') return erro(405, 'method_not_allowed');
+    if (!alterar) return erro(403, 'sem_permissao');
     if (atual.excluido_em) return erro(409, 'na_lixeira');
     const b = await corpo(request);
     if (!b || typeof b.text !== 'string' || b.text.length > MAX_CIFRA || typeof b.baseRev !== 'number' || !Number.isInteger(b.baseRev)) return erro(400, 'dados_invalidos');
@@ -184,6 +190,7 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
     return json({ rev: atualCifra.rev + 1, updatedAt: new Date(agora).toISOString() });
   }
   if (acao === 'restore' && request.method === 'POST') {
+    if (!alterar) return erro(403, 'sem_permissao');
     await db.prepare('UPDATE musicas SET excluido_em = NULL, alterado_em = ? WHERE id = ?').bind(agora, id).run();
     return json({ musica: dto((await buscaUma(db, id)) as Linha) });
   }
@@ -200,6 +207,7 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
   if (acao) return erro(405, 'method_not_allowed');
 
   if (request.method === 'GET') return json({ musica: dto(atual) });
+  if ((request.method === 'PATCH' || request.method === 'DELETE') && !alterar) return erro(403, 'sem_permissao');
   if (request.method === 'PATCH') {
     if (atual.excluido_em) return erro(409, 'na_lixeira');
     const b = await corpo(request);

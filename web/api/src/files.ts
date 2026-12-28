@@ -1,7 +1,7 @@
 import type { Dropbox } from './dropbox';
 import { corpo, erro, json } from './http';
 import type { Usuario } from './index';
-import { arquivo, buscaUma } from './songs';
+import { arquivo, buscaUma, podeAlterar } from './songs';
 
 const MAX_ARQUIVO = 1024 ** 3; // 1 GiB por stem
 const EXTENSOES = new Set(['wav', 'mp3', 'flac', 'm4a', 'ogg']);
@@ -64,6 +64,7 @@ export async function handleFiles(request: Request, db: D1Database, dbx: Dropbox
   const [, musicaId, arqId, acao] = m as [string, string, string | undefined, 'confirm' | 'download' | undefined];
   const musica = await db.prepare('SELECT id, dono_id, excluido_em FROM musicas WHERE id = ?').bind(musicaId).first<{ id: string; dono_id: string; excluido_em: number | null }>();
   if (!musica) return erro(404, 'nao_encontrado');
+  if (request.method !== 'GET' && !podeAlterar(eu, musica.dono_id)) return erro(403, 'sem_permissao');
   const agora = Date.now();
 
   if (!arqId) {
