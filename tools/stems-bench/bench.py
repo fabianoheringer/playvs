@@ -17,10 +17,8 @@ PRECO_S = {"T4": 0.000150, "L4": 0.000206, "A10": 0.000275, "L40S": 0.000553}
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "libsndfile1")
-    # Torch com CUDA 12.4 primeiro: sem isso o pip traz torch com CUDA 13, que o
-    # driver do Modal pode não aceitar, e a separação cai em CPU (muito lenta) sem avisar.
-    .pip_install("torch==2.5.1", "torchaudio==2.5.1", index_url="https://download.pytorch.org/whl/cu124")
-    .pip_install("audio-separator[gpu]==0.47.0", "numpy<2.3", "soundfile")
+    .pip_install("audio-separator[gpu]==0.47.0", "soundfile")
+    .env({"PYTHONUNBUFFERED": "1"})
 )
 app = modal.App("playvs-stems-bench", image=image)
 
@@ -47,6 +45,9 @@ def _rodar(seconds: int, perfil: str) -> dict:
     from audio_separator.separator import Separator
 
     # Falha logo se não houver GPU, em vez de rodar horas em CPU.
+    import subprocess
+
+    print(subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True).stdout, flush=True)
     print(f"[bench] cuda={torch.cuda.is_available()} torch={torch.__version__}", flush=True)
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA indisponível no contêiner: a separação cairia em CPU")
