@@ -73,9 +73,13 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
   DateTime _scrubAt = DateTime(2000);
   DateTime _lastSent = DateTime(2000);
   double? _pendingSend;
+  bool _down = false; // botão do mouse apertado: o cursor fica no mouse, sem olhar o motor
+  bool _dragActive = false;
+  bool get _dragging => _down || _dragActive;
 
   double get _shownPosition {
     final s = _scrubPos;
+    if (s != null && _dragging) return s;
     if (s != null && DateTime.now().difference(_scrubAt) < const Duration(milliseconds: 900) && (widget.position - s).abs() > 0.15) {
       return s;
     }
@@ -122,6 +126,15 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
     });
     _pendingSend = t;
     if (last || DateTime.now().difference(_lastSent) >= const Duration(milliseconds: 80)) _flushSeek();
+  }
+
+  void _endDrag() {
+    setState(() {
+      _dragActive = false;
+      _down = false;
+      _scrubAt = DateTime.now();
+    });
+    _flushSeek();
   }
 
   void _flushSeek() {
@@ -189,12 +202,34 @@ class ArrangeTimelineState extends State<ArrangeTimeline> {
                   child: GestureDetector(
                     key: const Key('arrange-timeline'),
                     behavior: HitTestBehavior.opaque,
-                    onTapUp: widget.enabled ? (d) => _scrub(view, d.localPosition.dx, last: true) : null,
+                    // Apertar já põe o cursor ali e o segura enquanto o botão está apertado.
+                    onTapDown: widget.enabled
+                        ? (d) {
+                            _down = true;
+                            _scrub(view, d.localPosition.dx);
+                          }
+                        : null,
+                    onTapUp: widget.enabled
+                        ? (d) {
+                            _down = false;
+                            _scrub(view, d.localPosition.dx, last: true);
+                          }
+                        : null,
+                    onTapCancel: widget.enabled
+                        ? () {
+                            if (!_dragActive) setState(() => _down = false);
+                          }
+                        : null,
                     // Segurar e arrastar leva a barra de posição (ajuste fino); Shift + roda anda a vista.
-                    onHorizontalDragStart: widget.enabled ? (d) => _scrub(view, d.localPosition.dx) : null,
+                    onHorizontalDragStart: widget.enabled
+                        ? (d) {
+                            _dragActive = true;
+                            _scrub(view, d.localPosition.dx);
+                          }
+                        : null,
                     onHorizontalDragUpdate: widget.enabled ? (d) => _scrub(view, d.localPosition.dx) : null,
-                    onHorizontalDragEnd: widget.enabled ? (_) => _flushSeek() : null,
-                    onHorizontalDragCancel: widget.enabled ? _flushSeek : null,
+                    onHorizontalDragEnd: widget.enabled ? (_) => _endDrag() : null,
+                    onHorizontalDragCancel: widget.enabled ? _endDrag : null,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: CustomPaint(

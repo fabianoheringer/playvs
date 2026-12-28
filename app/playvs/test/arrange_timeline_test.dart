@@ -175,6 +175,20 @@ void main() {
     await settle(tester, r);
     expect(painter(tester).view.left, leftBefore, reason: 'nem depois que o motor responde');
 
+    // Apertar e segurar: o cursor vai para o mouse na hora e fica lá enquanto o botão está apertado,
+    // mesmo com o motor recarregando; o compasso destacado é o do mouse, não o primeiro.
+    final hold = await tester.startGesture(Offset(rect.left + rect.width * 0.5, rect.top + 15));
+    await tester.pump(const Duration(milliseconds: 150)); // o apertar é reconhecido após ~100 ms
+    final heldAt = painter(tester).view.tOf(rect.width * 0.5);
+    expect(painter(tester).position, closeTo(heldAt, 0.01));
+    expect(painter(tester).currentBar, (heldAt - 2) ~/ 4);
+    await tester.pump(const Duration(seconds: 2));
+    r.c.poll();
+    await tester.pump();
+    expect(painter(tester).position, closeTo(heldAt, 0.01), reason: 'segue o mouse enquanto aperta');
+    await hold.up();
+    await settle(tester, r);
+
     // Segurar e arrastar leva a barra de posição (ajuste fino).
     final g = await tester.startGesture(Offset(rect.left + rect.width / 2, rect.top + 60));
     await g.moveTo(Offset(rect.left + rect.width * 0.75, rect.top + 60));
