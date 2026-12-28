@@ -7,7 +7,9 @@ name: ios
 
 on:
   pull_request:
-    paths: ['app/playvs/**', 'engine/**', 'app/native/**', '.github/workflows/ios.yml']
+    # Só o que é do iPad: o Dart é coberto pelos testes do Flutter no Windows; o iOS é publicado à parte
+    # (workflow_dispatch). Assim o check "iOS compila" não segura as versões do Windows.
+    paths: ['app/playvs/ios/**', 'app/native/**', 'engine/device-ios/**', 'engine/CMakeLists.txt', 'app/playvs/pubspec.yaml', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:
       testflight:
