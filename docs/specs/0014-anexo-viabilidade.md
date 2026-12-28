@@ -38,7 +38,7 @@ Premissa **a medir**: música de 4 min leva 20–60 s de GPU (L4/A10) mais 10–
 | Pessimista (A10, 120 s, RoFormer) | 120 | ≈ US$ 0,033 |
 
 - Com US$ 30 grátis/mês: de ~900 a ~6.000 músicas por mês antes de pagar algo. Para poucos usuários em validação, **custo ≈ US$ 0**.
-- Armazenamento: Dropbox do Fabiano (12 TB livres); 6 stems WAV 48/24 de 4 min ≈ 400–500 MB por música (convém FLAC no armazenamento, a medir).
+- Armazenamento: Dropbox do Fabiano (12 TB livres); 6 stems WAV 48/24 de 4 min ≈ 400–500 MB por música (decisão v1: WAV 48/24 como na spec R6; FLAC é opção a medir na fase 0).
 - Banda/transferência: 4 min de áudio original (~5–40 MB) sobe; ~500 MB de stems descem para o app, uma vez.
 - Pagar por gasto: R9 impõe teto mensal; o pior caso fica limitado pelo teto.
 
@@ -67,7 +67,7 @@ Premissa **a medir**: música de 4 min leva 20–60 s de GPU (L4/A10) mais 10–
 | 4 | Perfil "melhor voz" (RoFormer), "sem voz/sem bateria" refinado | 1 semana |
 
 ## 8. Mudar o tom (R13)
-Viável no mesmo trabalho da GPU/CPU da nuvem. Bibliotecas: **Rubber Band** é GPL (só com licença comercial paga), então fora; **SoundTouch** é LGPL (aceitável ligada dinamicamente) e o **librosa/pyrubberband** dependem do Rubber Band. Opção a testar na fase 0: SoundTouch e reamostragem com compensação de tempo (`ffmpeg atempo` + `asetrate`), comparando em escuta cega. Custo: segundos de CPU por stem, desprezível frente à separação. Melhor qualidade: mudar o tom por stem (voz separada soa melhor que a mixagem inteira), vantagem do fluxo de stems sobre o Moises em músicas já mixadas.
+Viável no mesmo trabalho da GPU/CPU da nuvem. Bibliotecas: **Rubber Band** é GPL (só com licença comercial paga), então fora; **SoundTouch** é LGPL (aceitável ligada dinamicamente) e o **librosa/pyrubberband** dependem do Rubber Band. Opção a testar na fase 0: SoundTouch e reamostragem com compensação de tempo (`ffmpeg atempo` + `asetrate`), comparando em escuta cega. Gatilho de revisão do custo: se o crédito grátis do Modal acabar ou o preço da GPU subir mais de 50%, rever o ADR-010. Custo: segundos de CPU por stem, desprezível frente à separação. Melhor qualidade: mudar o tom por stem (voz separada soa melhor que a mixagem inteira), vantagem do fluxo de stems sobre o Moises em músicas já mixadas.
 
 ## 9. Origem do custo (esclarecimento)
 O custo estimado é de **processamento em GPU por música** (Modal, por segundo), não de licença: Demucs e `audio-separator` são MIT, grátis. O custo de licença é zero; o que pode custar é Rubber Band (GPL) se escolhido, por isso fica de fora.
