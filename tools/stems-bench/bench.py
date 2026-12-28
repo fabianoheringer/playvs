@@ -38,6 +38,8 @@ def _sintetico(seconds: int, path: str) -> None:
 
 
 def _rodar(seconds: int, perfil: str) -> dict:
+    # nome real da GPU que o Modal entregou (para o custo)
+    nome_gpu = ""
     import os
     import tempfile
 
@@ -51,7 +53,8 @@ def _rodar(seconds: int, perfil: str) -> dict:
     print(f"[bench] cuda={torch.cuda.is_available()} torch={torch.__version__}", flush=True)
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA indisponível no contêiner: a separação cairia em CPU")
-    print(f"[bench] gpu={torch.cuda.get_device_name(0)}; perfil={perfil}", flush=True)
+    nome_gpu = torch.cuda.get_device_name(0)
+    print(f"[bench] gpu={nome_gpu}; perfil={perfil}", flush=True)
     d = tempfile.mkdtemp()
     entrada = os.path.join(d, "entrada.wav")
     _sintetico(seconds, entrada)
@@ -63,6 +66,7 @@ def _rodar(seconds: int, perfil: str) -> dict:
     saidas = sep.separate(entrada)
     t2 = time.perf_counter()
     return {
+        "gpu_real": nome_gpu,
         "perfil": perfil,
         "audio_s": seconds,
         "carregar_modelo_s": round(t1 - t0, 1),
@@ -86,11 +90,17 @@ def a10(seconds: int, perfil: str) -> dict:
     return _rodar(seconds, perfil)
 
 
-FUNCOES = {"L4": l4, "T4": t4, "A10": a10}
+# Fallback: o Modal tenta cada GPU da lista, na ordem, quando falta capacidade.
+@app.function(gpu=["L4", "A10", "T4", "L40S"], timeout=600)
+def qualquer(seconds: int, perfil: str) -> dict:
+    return _rodar(seconds, perfil)
+
+
+FUNCOES = {"L4": l4, "T4": t4, "A10": a10, "qualquer": qualquer}
 
 
 @app.local_entrypoint()
-def main(gpu: str = "L4", seconds: int = 240):
+def main(gpu: str = "qualquer", seconds: int = 240):
     f = FUNCOES[gpu]
     linhas = []
     for perfil in ("rapido", "completo"):
@@ -100,8 +110,9 @@ def main(gpu: str = "L4", seconds: int = 240):
             r["execucao"] = execucao
             r["gpu"] = gpu
             r["total_s"] = round(time.perf_counter() - t0, 1)
-            r["custo_usd_estimado"] = round(
-                (r["carregar_modelo_s"] + r["separar_s"]) * PRECO_S[gpu], 4
+            preco = next((v for k, v in PRECO_S.items() if k in r["gpu_real"]), None)
+            r["custo_usd_estimado"] = (
+                round((r["carregar_modelo_s"] + r["separar_s"]) * preco, 4) if preco else None
             )
             linhas.append(r)
             print(json.dumps(r, ensure_ascii=False), flush=True)

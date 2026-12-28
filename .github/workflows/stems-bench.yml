@@ -3,7 +3,7 @@ name: Stems bench
 on:
   workflow_dispatch:
     inputs:
-      gpu: { description: "L4, T4 ou A10", default: "L4" }
+      gpu: { description: "qualquer (padrão, usa a que tiver vaga), L4, T4 ou A10", default: "qualquer" }
       seconds: { description: "Duração do áudio de teste (s)", default: "240" }
 jobs:
   bench:
