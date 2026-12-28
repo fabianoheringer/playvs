@@ -13,6 +13,7 @@ import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/song_info.dart';
+import '../model/tempo_map.dart';
 import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
@@ -164,7 +165,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       return;
     }
     final chart = c.chartFor(song);
-    draft = chart == null ? null : ChordChart.parse(chart.write());
+    draft = chart == null ? null : (ChordChart.parse(chart.write())..tempoChanges = chart.tempoChanges);
     dirty = false;
     message = c.chartErrors[song.id];
     messageIsError = message != null;
@@ -1027,6 +1028,30 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     ]));
   }
 
+  /// "Mudar BPM aqui" (spec 0014): vale do compasso selecionado (ou do 1º da seção) em diante.
+  Future<void> _changeTempoHere(ChordChart d) async {
+    final song = c.currentSong;
+    if (song == null || d.sections.isEmpty) return;
+    final bar = d.barOfEntry(section) + (selectedBar ?? 0);
+    if (bar < 1) {
+      _say('No 1º compasso vale o BPM da música: use a linha "BPM" em Tempo e tom.', error: true);
+      return;
+    }
+    final now = d.bpmAtBeat(bar * d.beatsPerBar.toDouble());
+    final v = double.tryParse((await _ask('BPM a partir do compasso ${bar + 1}', formatBpm(now),
+                hint: 'Vale deste compasso em diante, até a próxima mudança.') ??
+            '')
+        .replaceAll(',', '.'));
+    if (v == null || !validTempoBpm(v)) return;
+    if (v == now) {
+      _say('Já é esse BPM neste ponto.', error: true);
+      return;
+    }
+    c.setTempoChanges(song, [...d.tempoChanges.where((x) => x.bar != bar), TempoChange(bar, v)]);
+    setState(() => d.tempoChanges = c.chartFor(song)?.tempoChanges ?? d.tempoChanges);
+    _say('A partir do compasso ${bar + 1}: ${formatBpm(now)} → ${formatBpm(v)} BPM.');
+  }
+
   Widget _header(ChordChart d, Song song) {
     Widget row(String label, String value, Future<void> Function() onEdit) => ListTile(
           dense: true,
@@ -1057,6 +1082,23 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           setState(() => d.bpm = v);
         }
       }),
+      for (final ch in d.tempoChanges)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text('A partir do compasso ${ch.bar + 1}', style: const TextStyle(color: PvColors.textDim)),
+          subtitle: Text('${formatBpm(ch.bpm)} BPM',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: PvColors.text)),
+          trailing: IconButton(
+            key: Key('arrange-tempo-remove-${ch.bar}'),
+            tooltip: 'Voltar ao BPM de antes',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () {
+              c.setTempoChanges(song, [...d.tempoChanges.where((x) => x.bar != ch.bar)]);
+              setState(() => d.tempoChanges = c.chartFor(song)?.tempoChanges ?? const []);
+            },
+          ),
+        ),
       row('Compasso', '${d.beatsPerBar}/${d.beatUnit}', () async {
         final v = await _ask('Compasso', '${d.beatsPerBar}/${d.beatUnit}', hint: 'N/4 ou N/8');
         final m = RegExp(r'^(\d+)\s*/\s*(4|8)$').firstMatch(v?.trim() ?? '');
@@ -1080,6 +1122,15 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       Text('${t.sections.length} seções tocadas, ${(t.totalBeats / d.beatsPerBar).round()} compassos, '
           '${((d.beatToSeconds(t.totalBeats) - d.startSeconds) / 60).toStringAsFixed(1)} min',
           style: const TextStyle(color: PvColors.textDim)),
+      ListTile(
+        key: const Key('arrange-tempo'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Mudar BPM daqui em diante', style: TextStyle(color: PvColors.textDim)),
+        subtitle: const Text('No compasso marcado (ou no 1º da seção)'),
+        trailing: const Icon(Icons.speed, size: 18),
+        onTap: d.sections.isEmpty ? null : () => _changeTempoHere(d),
+      ),
     ]));
   }
 }

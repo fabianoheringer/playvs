@@ -994,6 +994,21 @@ class ShowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Grava as mudanças de BPM (spec 0014) nos dados da música; vale já para o Palco e a Montagem.
+  void setTempoChanges(Song song, List<TempoChange> changes) {
+    final info = infoOf(song) ?? SongInfo(id: song.id, title: song.title);
+    info.tempoChanges = normalizeTempoChanges(changes, info.bpm ?? _charts[song.id]?.bpm ?? 120);
+    try {
+      writeSongInfo(song.folder, info);
+    } catch (_) {
+      return;
+    }
+    _infos.remove(song.id);
+    final chart = _charts[song.id];
+    if (chart != null) unifyTiming(song, chart);
+    notifyListeners();
+  }
+
   ChordChart? chartFor(Song song) {
     if (_charts.containsKey(song.id)) {
       final c = _charts[song.id];
