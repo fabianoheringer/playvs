@@ -817,8 +817,12 @@ class ShowController extends ChangeNotifier {
   /// A música já está na setlist atual?
   bool isInSetlist(Song song) => setlist?.entries.any((e) => e.songId == song.id) ?? false;
 
+  /// Quantas vezes a cifra de cada música foi relida do disco: a Montagem aberta troca o que mostra.
+  final Map<String, int> chartReloads = {};
+
   /// Relê a cifra do disco (mudou por fora, ex.: veio da nuvem).
   void reloadChart(Song song) {
+    chartReloads[song.id] = (chartReloads[song.id] ?? 0) + 1;
     _charts.remove(song.id);
     chartErrors.remove(song.id);
     notifyListeners();

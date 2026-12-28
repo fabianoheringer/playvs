@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../model/importer.dart' show kChartName, kConvertedDir, kManifestName;
 import '../model/song_info.dart';
-import 'dropbox_storage.dart' show dropboxContentHash;
+import 'library_files.dart';
 import 'library_storage.dart';
 import 'site_session.dart';
 
@@ -209,19 +209,42 @@ class CloudStorage implements LibraryStorage {
     return ChartSync.pulled;
   }
 
-  /// Sincroniza a cifra da pasta com a música [songId] na nuvem (nos dois sentidos).
-  Future<ChartSync> syncChart(String folder, String songId) async {
+  /// Salvar na Montagem: a cifra da pasta vai para a nuvem e vale a que foi salva por último (a da
+  /// web ou de outro aparelho é substituída, sem perguntar). Música só local: [ChartSync.notInCloud].
+  Future<ChartSync> pushChart(String folder, String songId) async {
+    final id = Uri.encodeComponent(songId);
+    final text = _readChart(folder);
+    if (text == null) return ChartSync.inSync;
+    for (var tentativa = 0; tentativa < 3; tentativa++) {
+      final int rev;
+      try {
+        rev = ((await session.getJson('/api/songs/$id/chart'))['rev'] as num).toInt();
+      } on SiteException catch (e) {
+        if (e.status == 404) return ChartSync.notInCloud;
+        rethrow;
+      }
+      final r = await _push(folder, id, text, rev);
+      if (r != ChartSync.conflict) return r; // conflito aqui é só alguém ter salvo entre as duas chamadas
+    }
+    throw SiteException('A cifra não parou de mudar na nuvem. Salve de novo.');
+  }
+
+  /// Ao abrir o app ou a Montagem, com internet: traz a cifra salva depois em outro aparelho (ou na
+  /// web). Se a daqui tem um salvamento que ainda não subiu (salvo sem rede), ele não é perdido: vai
+  /// para a nuvem. Música só local: [ChartSync.notInCloud].
+  Future<ChartSync> refreshChart(String folder, String songId) async {
     final id = Uri.encodeComponent(songId);
     final Map<String, dynamic> cloud;
     try {
       cloud = await session.getJson('/api/songs/$id/chart');
     } on SiteException catch (e) {
-      if (e.status == 404) return ChartSync.notInCloud; // música só local
+      if (e.status == 404) return ChartSync.notInCloud;
       rethrow;
     }
-    final r = _pullChart(folder, (cloud['rev'] as num).toInt(), (cloud['text'] ?? '') as String);
-    if (r != ChartSync.pushNeeded) return r;
-    return _push(folder, id, (_readChart(folder))!, (cloud['rev'] as num).toInt());
+    final rev = (cloud['rev'] as num).toInt();
+    final r = _pullChart(folder, rev, (cloud['text'] ?? '') as String);
+    if (r != ChartSync.pushNeeded && r != ChartSync.conflict) return r;
+    return _push(folder, id, _readChart(folder)!, rev);
   }
 
   Future<ChartSync> _push(String folder, String encodedId, String text, int baseRev) async {
@@ -232,24 +255,6 @@ class CloudStorage implements LibraryStorage {
     } on SiteException catch (e) {
       if (e.code == 'conflito') return ChartSync.conflict;
       rethrow;
-    }
-  }
-
-  /// Resolve um conflito: [useCloud] troca a local pela da nuvem (a local vai para um arquivo de
-  /// segurança ao lado); senão a local passa por cima da da nuvem.
-  Future<void> resolveChart(String folder, String songId, {required bool useCloud}) async {
-    final id = Uri.encodeComponent(songId);
-    final cloud = await session.getJson('/api/songs/$id/chart');
-    final rev = (cloud['rev'] as num).toInt();
-    if (useCloud) {
-      final local = _readChart(folder);
-      if (local != null) File(p.join(folder, 'playvs.cifra.local-antes-da-nuvem.txt')).writeAsStringSync(local);
-      final text = (cloud['text'] ?? '') as String;
-      _chartFile(folder).writeAsStringSync(text);
-      _saveChartState(folder, rev, text);
-    } else {
-      final r = await _push(folder, id, _readChart(folder) ?? '', rev);
-      if (r != ChartSync.pushed) throw SiteException('A cifra mudou de novo na nuvem. Tente outra vez.');
     }
   }
 
@@ -318,7 +323,7 @@ class CloudStorage implements LibraryStorage {
     await upload(folder, onProgress: onProgress, cancel: cancel);
     final info = readSongInfo(folder);
     if (info == null || _readChart(folder) == null) return ChartSync.inSync;
-    return syncChart(folder, info.id);
+    return pushChart(folder, info.id);
   }
 }
 

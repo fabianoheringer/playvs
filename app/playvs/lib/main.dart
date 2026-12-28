@@ -16,6 +16,7 @@ import 'platform/window_close.dart';
 import 'update/platform_io.dart';
 import 'update/update_controller.dart';
 import 'ui/home.dart';
+import 'ui/site_dialog.dart' show SiteDeps;
 
 Future<void> main(List<String> args) async {
   // Medida da A10 da spec 0008, sem abrir a janela: compara os acordes do áudio com a cifra da
@@ -52,7 +53,7 @@ Future<void> main(List<String> args) async {
   // Ao fechar a janela: fecha a interface de áudio e a ponte antes de sair (libera o ASIO). O
   // runner do Windows pergunta por um canal próprio (ver platform/window_close.dart).
   installWindowCloseHandler(controller.shutdown);
-  runApp(PlayvsApp(controller: controller, updates: updates));
+  runApp(PlayvsApp(controller: controller, updates: updates, session: SiteDeps.instance.session));
   // Abre a interface escolhida da última vez, sem diálogo se falhar (a faixa de estado avisa).
   if (!engine.isDemo && data.output.deviceName.isNotEmpty) {
     await controller.openDevice();

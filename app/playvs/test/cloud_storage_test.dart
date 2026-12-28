@@ -272,7 +272,7 @@ void main() {
   });
 
   group('cifra (seções, acordes, letras) e cancelar', () {
-    test('a cifra da nuvem vem junto do download; mudança só local sobe; conflito não sobrescreve', () async {
+    test('a cifra da nuvem vem junto do download; salvar sobe por cima (vale a salva por último)', () async {
       await session.signIn('a@b.com', 'senha-correta');
       site.chartText = 'bpm: 72\n[A]\n| G |';
       site.chartRev = 1;
@@ -282,44 +282,54 @@ void main() {
       expect(cloud.lastChart, ChartSync.pulled);
       expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), site.chartText);
 
-      // Nada mudou: em dia.
-      expect(await cloud.syncChart(dest, 'm1'), ChartSync.inSync);
-
-      // Só a local mudou: sobe com a versão.
+      // Salvar: a local sobe por cima, seja qual for a versão da nuvem (vale a salva por último).
       File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('bpm: 72\n[A]\n| G | D |');
-      expect(await cloud.syncChart(dest, 'm1'), ChartSync.pushed);
+      expect(await cloud.pushChart(dest, 'm1'), ChartSync.pushed);
       expect(site.chartText, contains('| G | D |'));
       expect(site.chartRev, 2);
+      site.chartText = 'salva na web depois';
+      site.chartRev = 7;
+      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('minha, salva por último');
+      expect(await cloud.pushChart(dest, 'm1'), ChartSync.pushed);
+      expect(site.chartText, 'minha, salva por último');
+      expect(site.chartRev, 8);
+    });
 
-      // Só a nuvem mudou: baixa.
-      site.chartText = 'da nuvem';
-      site.chartRev = 3;
-      expect(await cloud.syncChart(dest, 'm1'), ChartSync.pulled);
-      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'da nuvem');
+    test('abrir o app puxa a cifra salva depois em outro aparelho, sem perder salvamento local não enviado', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      site.chartText = 'v1';
+      site.chartRev = 1;
+      final dest = p.join(tmp.path, 'musica');
+      final cloud = CloudStorage(session);
+      await cloud.sync('m1', dest);
+      final f = File(p.join(dest, 'playvs.cifra.txt'));
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.inSync);
 
-      // Mudou nos dois: conflito, nada trocado; escolher a nuvem guarda a local ao lado.
-      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('minha');
-      site.chartText = 'outra da nuvem';
-      site.chartRev = 4;
-      expect(await cloud.syncChart(dest, 'm1'), ChartSync.conflict);
-      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'minha');
-      expect(site.chartText, 'outra da nuvem');
-      await cloud.resolveChart(dest, 'm1', useCloud: true);
-      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'outra da nuvem');
-      expect(File(p.join(dest, 'playvs.cifra.local-antes-da-nuvem.txt')).readAsStringSync(), 'minha');
+      // Salva na web depois: chega sozinha.
+      site.chartText = 'v2 da web';
+      site.chartRev = 2;
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pulled);
+      expect(f.readAsStringSync(), 'v2 da web');
 
-      // Escolher a minha manda a local por cima.
-      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('minha 2');
-      site.chartText = 'mais uma da nuvem';
-      site.chartRev = 5;
-      await cloud.resolveChart(dest, 'm1', useCloud: false);
+      // Salvei aqui sem rede (não subiu): não é sobrescrito, vai para a nuvem.
+      f.writeAsStringSync('minha sem rede');
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pushed);
+      expect(f.readAsStringSync(), 'minha sem rede');
+      expect(site.chartText, 'minha sem rede');
+
+      // Mudou nos dois lados antes de sincronizar: o salvamento daqui não se perde.
+      f.writeAsStringSync('minha 2');
+      site.chartText = 'web 2';
+      site.chartRev = 9;
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pushed);
       expect(site.chartText, 'minha 2');
     });
 
     test('música que não está na nuvem não dá erro', () async {
       await session.signIn('a@b.com', 'senha-correta');
       final dir = Directory(p.join(tmp.path, 'solta'))..createSync();
-      expect(await CloudStorage(session).syncChart(dir.path, 'inexistente'), ChartSync.notInCloud);
+      File(p.join(dir.path, 'playvs.cifra.txt')).writeAsStringSync('[A]\n| G |');
+      expect(await CloudStorage(session).pushChart(dir.path, 'inexistente'), ChartSync.notInCloud);
     });
 
     test('cancelar para o download no meio e continuar depois não repete o que veio', () async {

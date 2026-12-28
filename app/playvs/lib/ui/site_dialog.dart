@@ -74,8 +74,6 @@ class _SiteDialog extends StatefulWidget {
 
 class _SiteDialogState extends State<_SiteDialog> {
   final deps = SiteDeps.instance;
-  final _email = TextEditingController();
-  final _pass = TextEditingController();
   final _search = TextEditingController();
   List<LibrarySong>? _songs;
   bool _busy = false;
@@ -95,8 +93,6 @@ class _SiteDialogState extends State<_SiteDialog> {
 
   @override
   void dispose() {
-    _email.dispose();
-    _pass.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -134,28 +130,10 @@ class _SiteDialogState extends State<_SiteDialog> {
     }
   }
 
-  Future<void> _signIn() async {
-    if (_email.text.trim().isEmpty || _pass.text.isEmpty) return;
-    setState(() => _busy = true);
-    try {
-      await deps.session.signIn(_email.text, _pass.text);
-      _pass.clear();
-      await _load();
-    } on SiteException catch (e) {
-      _say(e.message, error: true);
-    } catch (e) {
-      _say('Não consegui entrar: $e', error: true);
-    }
-  }
-
   Future<void> _signOut() async {
+    // A tela de entrada aparece por baixo; o que já foi baixado continua no disco.
     await deps.session.signOut();
-    if (!mounted) return;
-    setState(() {
-      _songs = null;
-      _message = 'Saiu da conta. O que já foi baixado continua no disco.';
-      _error = false;
-    });
+    if (mounted) Navigator.pop(context);
   }
 
   void _cancelNow() {
@@ -225,7 +203,7 @@ class _SiteDialogState extends State<_SiteDialog> {
   }
 
   String _chartNote(ChartSync r, String ok) => r == ChartSync.conflict
-      ? '$ok Atenção: a cifra mudou na nuvem e aqui; ficou a daqui. Resolva em Montagem > Sincronizar.'
+      ? '$ok Atenção: a cifra mudou na nuvem e aqui; ficou a daqui; ao salvar na Montagem ela vai para a nuvem.'
       : r == ChartSync.pulled
           ? '$ok Seções, cifra e letras vieram da nuvem.'
           : ok;
@@ -275,19 +253,8 @@ class _SiteDialogState extends State<_SiteDialog> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (playing)
               const Text('Pare a música antes: o PlayTracks não usa a rede com a música tocando.', key: Key('site-playing')),
-            if (!playing && !signedIn) ...[
-              const Text('Entre com a conta do PlayTracks (a biblioteca fica na nuvem). Quem cria as contas é o administrador.'),
-              TextField(key: const Key('site-email'), controller: _email, decoration: const InputDecoration(labelText: 'E-mail')),
-              TextField(
-                key: const Key('site-pass'),
-                controller: _pass,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Senha'),
-                onSubmitted: (_) => _signIn(),
-              ),
-              const SizedBox(height: 8),
-              FilledButton(key: const Key('site-login'), onPressed: _busy ? null : _signIn, child: const Text('Entrar')),
-            ],
+            if (!playing && !signedIn)
+              const Text('A sessão acabou. Feche esta janela e entre de novo na tela de entrada.', key: Key('site-expired')),
             if (!playing && signedIn) ...[
               Text('Conta: ${deps.session.email ?? ''}'),
               const SizedBox(height: 8),
