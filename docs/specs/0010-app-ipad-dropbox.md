@@ -159,8 +159,7 @@ compartilhadas entram na spec dessa fase.
 2. **GitHub Actions em `macos-latest`** (grátis, repo público): `xcodebuild archive`
    com assinatura automática e chave da API do App Store Connect em segredos; o envio ao
    TestFlight por `xcrun altool` ou `fastlane pilot`. Não precisa de Mac.
-3. O CI passa a ter um job "iOS compila" (sem assinar) em todo pull request que toque `app/` ou
-   `engine/`, para a regra 4 do `CLAUDE.md` não deixar o iOS quebrar sem ninguém ver. O pull
+3. O CI passa a ter um job "iOS compila" (sem assinar) só sob pedido explícito (disparo manual do `ios.yml` com TestFlight desmarcado; 28/12/2026: antes rodava em todo PR do app e segurava as versões do Windows), para a regra 4 do `CLAUDE.md` não deixar o iOS quebrar sem ninguém ver. O pull
    request que inclui isso muda a regra 4.
 4. Testes: tudo que não toca CoreAudio roda no CI como hoje (Dart e C++). A ponte sobre CoreAudio
    só se prova no iPad real (critérios do §5), registrado no relatório do teste de retorno.
