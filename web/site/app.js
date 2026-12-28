@@ -25,9 +25,18 @@ const MSGS = {
 let token = localStorage.getItem('pt_token');
 let eu = null;
 
-function msg(t) { $('msg').textContent = t || ''; }
+let tAviso;
+function msg(t, erro) {
+  const a = $('aviso');
+  clearTimeout(tAviso);
+  if (!t) { if (a.matches(':popover-open')) a.hidePopover(); a.classList.add('oculto'); return; }
+  a.textContent = t; a.classList.toggle('erro', !!erro); a.classList.remove('oculto');
+  if (!a.matches(':popover-open')) a.showPopover();
+  tAviso = setTimeout(() => msg(''), erro ? 12000 : 5000);
+}
 function mostra(id) {
   for (const s of ['entrar', 'setup', 'painel']) $(s).classList.toggle('oculto', s !== id);
+  msg('');
 }
 async function api(path, { method = 'GET', body } = {}) {
   const r = await fetch(API + path, {
@@ -39,7 +48,7 @@ async function api(path, { method = 'GET', body } = {}) {
   if (!r.ok) { const e = new Error(j.error || 'erro'); e.status = r.status; throw e; }
   return j;
 }
-const falha = (e) => msg(MSGS[e.message] || 'Erro: ' + e.message);
+const falha = (e) => msg(MSGS[e.message] || 'Algo deu errado (' + e.message + '). Tente de novo.', true);
 const form = (f) => Object.fromEntries(new FormData(f));
 
 function sair() { token = null; eu = null; localStorage.removeItem('pt_token'); mostra('entrar'); }
@@ -56,8 +65,8 @@ async function carregaArquivos() {
   tb.replaceChildren();
   for (const a of arquivos) {
     const tr = tb.insertRow();
-    tr.insertCell().textContent = a.name + (a.ready ? '' : ' (incompleto)');
-    const rot = document.createElement('input'); rot.value = a.label; rot.maxLength = 60; rot.style.width = '8rem';
+    tr.insertCell().textContent = a.name + (a.ready ? '' : ' (envio incompleto)');
+    const rot = document.createElement('input'); rot.value = a.label; rot.maxLength = 60; rot.style.width = '9rem';
     const tipo = document.createElement('select');
     for (const [v, t] of [['banda', 'Banda'], ['click', 'Click'], ['guia', 'Guia'], ['outro', 'Outro']]) tipo.add(new Option(t, v, false, v === a.kind));
     const cor = document.createElement('input'); cor.type = 'color'; cor.value = a.color || '#888888'; cor.style.width = '3rem';
@@ -106,7 +115,7 @@ $('envio').onchange = async (ev) => {
     if (id === editando) await carregaArquivos().catch(falha);
   }
 };
-function btn(t, f) { const b = document.createElement('button'); b.className = 'sec'; b.textContent = t; b.onclick = f; return b; }
+function btn(t, f, cls = 'sec mini') { const b = document.createElement('button'); b.className = cls.includes('p') && !cls.includes('mini') ? cls : 'sec ' + cls; b.textContent = t; b.onclick = f; return b; }
 // Stems escolhidos para a música nova: { name, size, kind, file } (solto) ou { ..., zip, entry } (de um .zip).
 let novos = [];
 function mostraNovos() {
@@ -146,7 +155,7 @@ $('novos-arq').onchange = async (ev) => {
     }
   }
   mostraNovos();
-  msg(avisos.join(' · '));
+  msg(avisos.join(' '));
 };
 // Cria a música e sobe os stems (reservar, enviar ao Dropbox, confirmar, tipo). Se algo falhar, a música fica
 // criada e o que faltou se envia pela edição (mesmo caminho do envio de arquivos).
@@ -181,38 +190,79 @@ async function criaComStems(corpo) {
 function limpaForm() {
   novos = []; mostraNovos(); $('novos').classList.remove('oculto');
   editando = null; $('arquivos').classList.add('oculto'); $('f-musica').reset();
-  $('m-titulo').textContent = 'Criar nova música'; $('m-salvar').textContent = 'Criar música'; $('m-cancela').classList.add('oculto');
+  $('m-titulo').textContent = 'Nova música'; $('m-salvar').textContent = 'Criar música'; $('envio-estado').textContent = '';
 }
 async function carregaMusicas() {
   const lix = $('lixeira').checked;
   const q = $('busca').value.trim();
   const { musicas } = await api('/api/songs?' + new URLSearchParams({ ...(q ? { q } : {}), ...(lix ? { trash: '1' } : {}) }));
-  const tb = $('m-lista');
-  tb.replaceChildren();
-  $('m-vazia').classList.toggle('oculto', musicas.length > 0);
-  for (const m of musicas) {
-    const tr = tb.insertRow();
-    for (const v of [m.title, m.artist, m.genre, m.originalKey, m.bpm ?? '']) tr.insertCell().textContent = v;
-    const ac = tr.insertCell();
-    const run = (fn) => async () => { try { await fn(); msg(''); carregaMusicas(); } catch (e) { falha(e); } };
-    if (lix) {
-      ac.append(btn('Restaurar', run(() => api('/api/songs/' + m.id + '/restore', { method: 'POST' }))), ' ',
-        btn('Apagar de vez', run(async () => { if (confirm('Apagar "' + m.title + '" para sempre?')) await api('/api/songs/' + m.id + '?permanent=1', { method: 'DELETE' }); })));
-    } else {
-      ac.append(btn('Editar', () => {
-        editando = m.id; const f = $('f-musica'); novos = []; $('novos').classList.add('oculto');
-        for (const k of ['title', 'artist', 'genre', 'originalKey', 'timeSignature', 'language', 'notes']) f.elements[k].value = m[k] || '';
-        f.elements.bpm.value = m.bpm ?? ''; f.elements.tags.value = m.tags.join(', ');
-        $('m-titulo').textContent = 'Editar música'; $('m-salvar').textContent = 'Salvar'; $('m-cancela').classList.remove('oculto'); f.scrollIntoView();
-        $('arquivos').classList.remove('oculto'); carregaArquivos().catch(falha);
-      }), ' ', btn('Duplicar', run(() => api('/api/songs/' + m.id + '/duplicate', { method: 'POST' }))), ' ',
-        btn('Excluir', run(() => api('/api/songs/' + m.id, { method: 'DELETE' }))));
+  const ul = $('m-lista');
+  ul.replaceChildren();
+  const vz = $('m-vazia');
+  vz.classList.toggle('oculto', musicas.length > 0);
+  ul.classList.toggle('oculto', musicas.length === 0);
+  if (!musicas.length) {
+    vz.replaceChildren();
+    const b = document.createElement('b');
+    b.textContent = lix ? 'A lixeira está vazia' : q ? 'Nenhuma música encontrada' : 'Você ainda não tem músicas';
+    vz.append(b);
+    if (!lix && !q) {
+      const p = document.createElement('span'); p.textContent = 'Crie uma música e envie os stems dela (WAV, MP3 ou .zip).'; vz.append(p);
+      vz.append(btn('Nova música', abreNova, 'p'));
     }
   }
+  for (const m of musicas) {
+    const li = document.createElement('li');
+    const info = document.createElement('div');
+    const t = document.createElement('div'); t.className = 't'; t.textContent = m.title;
+    const a = document.createElement('div'); a.className = 'a'; a.textContent = m.artist || 'Sem artista';
+    const chips = document.createElement('div'); chips.className = 'info';
+    for (const v of [m.originalKey && 'Tom ' + m.originalKey, m.bpm != null && m.bpm + ' BPM', m.genre]) {
+      if (v) { const c = document.createElement('span'); c.className = 'chip'; c.textContent = v; chips.append(c); }
+    }
+    info.append(t, a, chips);
+    const ac = document.createElement('div'); ac.className = 'acoes';
+    const run = (fn) => async () => { try { await fn(); msg(''); carregaMusicas(); } catch (e) { falha(e); } };
+    if (lix) {
+      ac.append(btn('Restaurar', run(() => api('/api/songs/' + m.id + '/restore', { method: 'POST' })), 'mini'),
+        btn('Apagar de vez', run(async () => { if (confirm('Apagar "' + m.title + '" para sempre? Não dá para desfazer.')) await api('/api/songs/' + m.id + '?permanent=1', { method: 'DELETE' }); }), 'mini risco'));
+    } else {
+      ac.append(btn('Abrir', () => abreEdicao(m), 'mini'), btn('Duplicar', run(() => api('/api/songs/' + m.id + '/duplicate', { method: 'POST' })), 'mini'),
+        btn('Excluir', run(() => api('/api/songs/' + m.id, { method: 'DELETE' })), 'mini risco'));
+    }
+    li.append(info, ac);
+    ul.append(li);
+  }
 }
+function abreNova() { limpaForm(); $('dlg').showModal(); $('f-musica').elements.title.focus(); }
+function abreEdicao(m) {
+  limpaForm();
+  editando = m.id; const f = $('f-musica'); $('novos').classList.add('oculto');
+  for (const k of ['title', 'artist', 'genre', 'originalKey', 'timeSignature', 'language', 'notes']) f.elements[k].value = m[k] || '';
+  f.elements.bpm.value = m.bpm ?? ''; f.elements.tags.value = m.tags.join(', ');
+  $('m-titulo').textContent = m.title; $('m-salvar').textContent = 'Salvar';
+  $('arquivos').classList.remove('oculto'); $('dlg').showModal(); carregaArquivos().catch(falha);
+}
+function filtro(lix) {
+  $('lixeira').checked = lix;
+  $('f-todas').setAttribute('aria-pressed', String(!lix)); $('f-lixeira').setAttribute('aria-pressed', String(lix));
+  carregaMusicas().catch(falha);
+}
+
 $('busca').oninput = () => carregaMusicas().catch(falha);
-$('lixeira').onchange = () => carregaMusicas().catch(falha);
-$('m-cancela').onclick = limpaForm;
+$('f-todas').onclick = () => filtro(false);
+$('f-lixeira').onclick = () => filtro(true);
+$('nova').onclick = abreNova;
+$('fecha').onclick = () => $('dlg').close();
+$('aba-musicas').onclick = () => aba('musicas');
+$('aba-contas').onclick = () => aba('admin');
+function aba(n) {
+  $('musicas').classList.toggle('oculto', n !== 'musicas'); $('admin').classList.toggle('oculto', n !== 'admin');
+  $('aba-musicas').toggleAttribute('aria-current', n === 'musicas'); $('aba-contas').toggleAttribute('aria-current', n === 'admin');
+  if (n === 'musicas') $('aba-musicas').setAttribute('aria-current', 'page'); else if (n === 'admin') $('aba-contas').setAttribute('aria-current', 'page');
+}
+$('m-cancela').onclick = () => $('dlg').close();
+$('dlg').addEventListener('close', () => { limpaForm(); carregaMusicas().catch(() => {}); });
 $('f-musica').onsubmit = async (ev) => {
   ev.preventDefault(); msg('');
   const f = form(ev.target);
@@ -223,9 +273,9 @@ $('f-musica').onsubmit = async (ev) => {
   try {
     if (!editando && novos.length) await criaComStems(corpo);
     else await api(editando ? '/api/songs/' + editando : '/api/songs', { method: editando ? 'PATCH' : 'POST', body: corpo });
-    limpaForm(); msg(edicao ? 'Música salva.' : 'Música criada.'); carregaMusicas();
+    $('dlg').close(); msg(edicao ? 'Música salva.' : 'Música criada.'); carregaMusicas();
   } catch (e) {
-    if (e.message.startsWith('A música foi criada')) { msg(e.message); limpaForm(); carregaMusicas(); } else falha(e);
+    if (e.message.startsWith('A música foi criada')) { $('dlg').close(); msg(e.message, true); carregaMusicas(); } else falha(e);
   } finally { botao.disabled = false; }
 };
 
@@ -235,11 +285,11 @@ async function carregaLista() {
   tb.replaceChildren();
   for (const u of usuarios) {
     const tr = tb.insertRow();
-    tr.insertCell().textContent = u.nome + (u.ativo ? '' : ' (desativado)');
+    tr.insertCell().textContent = u.nome + (u.ativo ? '' : ' (desativada)');
     tr.insertCell().textContent = u.email;
     tr.insertCell().textContent = u.papel === 'admin' ? 'Administrador' : 'Usuário';
     const ac = tr.insertCell();
-    const b1 = document.createElement('button'); b1.className = 'sec'; b1.textContent = 'Nova senha';
+    const b1 = document.createElement('button'); b1.className = 'sec mini'; b1.textContent = 'Nova senha';
     b1.onclick = async () => {
       const s = prompt('Nova senha para ' + u.email + ' (mínimo 10 caracteres):');
       if (!s) return;
@@ -247,7 +297,7 @@ async function carregaLista() {
     };
     ac.append(b1);
     if (u.id !== eu.id) {
-      const b2 = document.createElement('button'); b2.className = 'sec'; b2.textContent = u.ativo ? 'Desativar' : 'Reativar';
+      const b2 = document.createElement('button'); b2.className = 'sec mini'; b2.textContent = u.ativo ? 'Desativar' : 'Reativar';
       b2.onclick = async () => {
         try { await api('/api/admin/users/' + u.id, { method: 'PATCH', body: { ativo: !u.ativo } }); msg(''); carregaLista(); } catch (e) { falha(e); }
       };
@@ -261,7 +311,7 @@ async function entra() {
     eu = (await api('/api/me')).usuario;
   } catch { return sair(); }
   $('quem').textContent = eu.nome;
-  $('admin').classList.toggle('oculto', eu.papel !== 'admin');
+  $('aba-contas').classList.toggle('oculto', eu.papel !== 'admin'); aba('musicas');
   mostra('painel');
   limpaForm();
   carregaMusicas().catch(falha);
@@ -287,7 +337,6 @@ $('ir-setup').onclick = () => { msg(''); mostra('setup'); };
 $('volta-login').onclick = () => { msg(''); mostra('entrar'); };
 $('sair').onclick = async () => { try { await api('/api/logout', { method: 'POST' }); } catch {} sair(); };
 
-fetch(API + '/api/health').then((r) => r.json())
-  .then((j) => { $('api').textContent = 'API: ' + (j.ok ? 'ok' : 'erro'); })
-  .catch(() => { $('api').textContent = 'API: fora do ar'; });
+fetch(API + '/api/health').then((r) => r.json()).catch(() => ({ ok: false }))
+  .then((j) => { $('api').classList.toggle('oculto', !!j.ok); });
 if (token) entra(); else mostra('entrar');
