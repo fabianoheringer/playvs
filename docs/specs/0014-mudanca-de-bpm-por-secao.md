@@ -1,6 +1,6 @@
 # 0014 – Mudar o BPM a partir de uma seção
 
-Status: Rascunho (28/12/2026) · Pedido do Fabiano em 28/12/2026 ao importar uma música que
+Status: Rascunho, decisões do Fabiano em 28/12/2026 incorporadas · Pedido do Fabiano em 28/12/2026 ao importar uma música que
 desacelera perto do fim · Relacionadas: 0004 (cifra, R19 detecção, R21 marcação no tempo),
 0009 (letras), 0013 (criar música)
 
@@ -9,7 +9,7 @@ Uma música pode mudar de andamento no meio. Hoje há um BPM só (`ChordChart.bp
 `beatToSeconds` é uma reta), então depois da mudança a cifra, a Estrutura e as letras saem do
 compasso. Passa a existir uma lista de mudanças: "a partir do compasso N (ou da seção X), o BPM é Y".
 
-## Decisões de rumo (a confirmar)
+## Decisões de rumo (confirmadas pelo Fabiano em 28/12: âncora em qualquer compasso; detecção pelo click já entra)
 1. **Âncora = compasso**, não segundo. A mudança vale "a partir do começo do compasso N"; a
    interface oferece escolher a seção (usa o 1º compasso dela). Assim editar acordes antes não
    desalinha a mudança.
@@ -33,7 +33,7 @@ compasso. Passa a existir uma lista de mudanças: "a partir do compasso N (ou da
 | R5 | Mudança no meio de uma seção: permitida (âncora é o compasso); a seção aparece dividida só no marcador, sem criar seção nova | Obrigatório |
 | R6 | Aviso quando o fim da cifra fica a mais de 1 compasso do fim do áudio depois de uma mudança (ajuda a achar BPM errado) | Obrigatório |
 | R7 | Tudo roda fora do callback; o motor não conhece BPM (só recebe posições em amostras). Sem internet | Obrigatório |
-| R8 | Importar/criar música (0013) com `tempoChanges` nos dados do `playvs-song.json` | Desejável |
+| R8 | Importar/criar música (0013) com `tempoChanges` nos dados do `playvs-song.json`; a importação roda a detecção multi-BPM pelo click e oferece as mudanças achadas | Obrigatório |
 
 ## Fora do escopo
 Mudança gradual (accelerando/ritardando como rampa), mudança de compasso (fórmula), BPM por
@@ -60,13 +60,9 @@ click é um stem gravado, já traz o andamento).
 - A8. Desempenho: converter tempo↔compasso com 20 mudanças em < 1 µs por chamada (busca binária), sem alocação no caminho do palco.
 
 ## Plano
-PR 1: modelo + dados + nuvem (R1–R3, A1–A3, A5, A7, A8). PR 2: Montagem (R4–R6, A4). PR 3: sugestão
-pela detecção do click (R8/decisão 3, A6). Uma versão do app por lote.
+PR 1: modelo + dados + nuvem (R1–R3, A1–A3, A5, A7, A8). PR 2: Montagem (R4–R6, A4). PR 3: detecção multi-BPM
+pelo click (R8/decisão 3, A6), incluída no escopo. Uma versão do app por lote.
 
 ## Riscos
 - ~30 pontos do app usam `secondsPerBeat`/`beatToSeconds`; um esquecido desalinha só depois da mudança. Mitigação: remover `secondsPerBeat` público (o compilador acha todos).
 - Música real com andamento flutuante (humano, sem click) não vira mudanças limpas: segue manual.
-
-## Perguntas ao Fabiano
-1. Âncora por compasso (proposta) está bem, ou prefere por seção inteira (mudança só no começo da seção)?
-2. A sugestão automática pelo click (PR 3) entra já ou fica para depois?
