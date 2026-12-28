@@ -169,7 +169,7 @@ class FakeEngine implements Engine {
 
   @override
   Future<DeviceList> devices(int deviceType) async =>
-      DeviceList(deviceType == DeviceType.asio ? ['Demonstração (sem áudio)'] : const [], 0);
+      DeviceList(deviceType == DeviceType.platformDefault ? ['Demonstração (sem áudio)'] : const [], 0);
 
   @override
   Future<EngineResult> open({

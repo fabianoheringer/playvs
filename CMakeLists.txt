@@ -27,6 +27,12 @@ endif()
 add_subdirectory(engine)
 add_subdirectory(tools/stem-gen)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  # iPad (ADR-008): aparelho RemoteIO, sem JUCE; a ponte vira biblioteca estática.
+  enable_language(OBJCXX)
+  add_subdirectory(engine/device-ios)
+endif()
+
 if(PLAYVS_WITH_JUCE)
   # A JUCE entra só pelos módulos de áudio, na camada de dispositivo e no playvs-poc.
   include(FetchContent)
