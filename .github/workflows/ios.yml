@@ -6,14 +6,11 @@
 name: ios
 
 on:
-  pull_request:
-    # Só o que é do iPad: o Dart é coberto pelos testes do Flutter no Windows; o iOS é publicado à parte
-    # (workflow_dispatch). Assim o check "iOS compila" não segura as versões do Windows.
-    paths: ['app/playvs/ios/**', 'app/native/**', 'engine/device-ios/**', 'engine/CMakeLists.txt', 'app/playvs/pubspec.yaml', '.github/workflows/ios.yml']
+  # iOS só roda quando o Fabiano pede (disparo manual); nunca por pull request, para não segurar o Windows.
   workflow_dispatch:
     inputs:
       testflight:
-        description: 'Assinar e enviar ao TestFlight'
+        description: 'Assinar e enviar ao TestFlight (desmarcado: só compila, sem assinar)'
         type: boolean
         default: true
 
@@ -27,7 +24,7 @@ concurrency:
 jobs:
   compila:
     name: iOS compila
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && !inputs.testflight
     runs-on: macos-15
     timeout-minutes: 40
     defaults:
