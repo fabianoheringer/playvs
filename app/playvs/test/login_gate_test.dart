@@ -12,7 +12,7 @@ import 'package:playvs/ui/login_gate.dart';
 
 /// Deixa a rede de verdade andar e atualiza a tela até o que se espera aparecer.
 Future<void> settle(WidgetTester t, Finder f) async {
-  for (var i = 0; i < 40 && f.evaluate().isEmpty; i++) {
+  for (var i = 0; i < 200 && f.evaluate().isEmpty; i++) {
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await t.pump();
   }
