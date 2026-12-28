@@ -313,7 +313,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
         case ChartSync.inSync:
           if (!afterSave) _say('Em dia com a nuvem.');
         case ChartSync.notInCloud:
-          if (!afterSave) _say('Esta música ainda não está na nuvem: use Setlist > Adicionar música > Enviar do computador.', error: true);
+          if (!afterSave) _say('Esta música ainda não está na nuvem: use Setlist > Adicionar música > Criar nova música.', error: true);
         default:
           break;
       }

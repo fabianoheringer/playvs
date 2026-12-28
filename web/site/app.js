@@ -107,9 +107,81 @@ $('envio').onchange = async (ev) => {
   }
 };
 function btn(t, f) { const b = document.createElement('button'); b.className = 'sec'; b.textContent = t; b.onclick = f; return b; }
+// Stems escolhidos para a música nova: { name, size, kind, file } (solto) ou { ..., zip, entry } (de um .zip).
+let novos = [];
+function mostraNovos() {
+  const tb = $('novos-lista');
+  tb.replaceChildren();
+  novos.forEach((s, i) => {
+    const tr = tb.insertRow();
+    tr.insertCell().textContent = s.name;
+    tr.insertCell().textContent = fmtTam(s.size);
+    const tipo = document.createElement('select');
+    for (const [v, t] of [['banda', 'Banda'], ['click', 'Click'], ['guia', 'Guia']]) tipo.add(new Option(t, v, false, v === s.kind));
+    tipo.onchange = () => { s.kind = tipo.value; };
+    tr.insertCell().append(tipo);
+    tr.insertCell().append(btn('Tirar', () => { novos.splice(i, 1); mostraNovos(); }));
+  });
+}
+$('novos-arq').onchange = async (ev) => {
+  const arquivos = [...ev.target.files];
+  ev.target.value = '';
+  const avisos = [];
+  for (const file of arquivos) {
+    try {
+      if (/\.zip$/i.test(file.name)) {
+        if (file.size > Criar.MAX_ZIP_NO_NAVEGADOR) throw new Criar.ErroZip('O .zip passa de 1,5 GB: no navegador não cabe. Use o app ou separe os stems.');
+        const lista = [];
+        fflate.unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (e) => { lista.push({ name: e.name, size: e.originalSize, isFile: !e.name.endsWith('/') }); return false; } });
+        const r = Criar.escolheEntradas(lista);
+        for (const s of r.stems) if (!novos.some((x) => x.name.toLowerCase() === s.name.toLowerCase())) novos.push({ ...s, zip: file });
+        avisos.push(file.name + ': ' + r.stems.length + ' stems' + (r.ignorados ? ', ' + r.ignorados + ' ignorados' : ''));
+      } else if (/\.rar$/i.test(file.name)) {
+        avisos.push(file.name + ': .rar não é aceito, converta para .zip.');
+      } else if (Criar.ehAudio(file.name)) {
+        if (!novos.some((x) => x.name.toLowerCase() === file.name.toLowerCase())) novos.push({ name: file.name, size: file.size, kind: Criar.sugereTipo(file.name), file });
+      } else avisos.push(file.name + ': só WAV, MP3 e ZIP.');
+    } catch (e) {
+      avisos.push(e instanceof Criar.ErroZip ? e.message : file.name + ': não consegui abrir o .zip.');
+    }
+  }
+  mostraNovos();
+  msg(avisos.join(' · '));
+};
+// Cria a música e sobe os stems (reservar, enviar ao Dropbox, confirmar, tipo). Se algo falhar, a música fica
+// criada e o que faltou se envia pela edição (mesmo caminho do envio de arquivos).
+async function criaComStems(corpo) {
+  const { musica } = await api('/api/songs', { method: 'POST', body: corpo });
+  const id = musica.id;
+  const lerZip = {};
+  let feitos = 0;
+  try {
+    for (const s of novos) {
+      const estado = (t) => msg(s.name + ' (' + (feitos + 1) + '/' + novos.length + '): ' + t);
+      let blob = s.file;
+      if (s.zip) {
+        estado('abrindo o .zip…');
+        const dados = lerZip[s.zip.name] || (lerZip[s.zip.name] = new Uint8Array(await s.zip.arrayBuffer()));
+        const got = fflate.unzipSync(dados, { filter: (e) => e.name === s.entry });
+        blob = new Blob([got[s.entry]], { type: 'application/octet-stream' });
+      }
+      estado('preparando…');
+      const r = await api('/api/songs/' + id + '/files', { method: 'POST', body: { name: s.name, size: blob.size } });
+      await sobeArquivo(r.uploadUrl, blob, (p) => estado(Math.round(p * 100) + '%'));
+      estado('conferindo…');
+      await api('/api/songs/' + id + '/files/' + r.arquivo.id + '/confirm', { method: 'POST' });
+      if (s.kind !== 'banda') await api('/api/songs/' + id + '/files/' + r.arquivo.id, { method: 'PATCH', body: { kind: s.kind } });
+      feitos++;
+    }
+  } catch (e) {
+    const txt = MSGS[e.message] || 'falhou o envio (' + e.message + ')';
+    throw new Error('A música foi criada, mas ' + feitos + ' de ' + novos.length + ' stems subiram: ' + txt + ' Abra "Editar" para enviar o resto.');
+  }
+}
 function limpaForm() {
+  novos = []; mostraNovos(); $('novos').classList.remove('oculto');
   editando = null; $('arquivos').classList.add('oculto'); $('f-musica').reset();
-  $('m-titulo').textContent = 'Nova música'; $('m-salvar').textContent = 'Criar música'; $('m-cancela').classList.add('oculto');
+  $('m-titulo').textContent = 'Criar nova música'; $('m-salvar').textContent = 'Criar música'; $('m-cancela').classList.add('oculto');
 }
 async function carregaMusicas() {
   const lix = $('lixeira').checked;
@@ -128,7 +200,7 @@ async function carregaMusicas() {
         btn('Apagar de vez', run(async () => { if (confirm('Apagar "' + m.title + '" para sempre?')) await api('/api/songs/' + m.id + '?permanent=1', { method: 'DELETE' }); })));
     } else {
       ac.append(btn('Editar', () => {
-        editando = m.id; const f = $('f-musica');
+        editando = m.id; const f = $('f-musica'); novos = []; $('novos').classList.add('oculto');
         for (const k of ['title', 'artist', 'genre', 'originalKey', 'timeSignature', 'language', 'notes']) f.elements[k].value = m[k] || '';
         f.elements.bpm.value = m.bpm ?? ''; f.elements.tags.value = m.tags.join(', ');
         $('m-titulo').textContent = 'Editar música'; $('m-salvar').textContent = 'Salvar'; $('m-cancela').classList.remove('oculto'); f.scrollIntoView();
@@ -145,10 +217,16 @@ $('f-musica').onsubmit = async (ev) => {
   ev.preventDefault(); msg('');
   const f = form(ev.target);
   const corpo = { ...f, bpm: f.bpm === '' ? null : Number(f.bpm), tags: f.tags.split(',').map((t) => t.trim()).filter(Boolean) };
+  const botao = $('m-salvar');
+  const edicao = !!editando;
+  botao.disabled = true;
   try {
-    await api(editando ? '/api/songs/' + editando : '/api/songs', { method: editando ? 'PATCH' : 'POST', body: corpo });
-    limpaForm(); msg('Música salva.'); carregaMusicas();
-  } catch (e) { falha(e); }
+    if (!editando && novos.length) await criaComStems(corpo);
+    else await api(editando ? '/api/songs/' + editando : '/api/songs', { method: editando ? 'PATCH' : 'POST', body: corpo });
+    limpaForm(); msg(edicao ? 'Música salva.' : 'Música criada.'); carregaMusicas();
+  } catch (e) {
+    if (e.message.startsWith('A música foi criada')) { msg(e.message); limpaForm(); carregaMusicas(); } else falha(e);
+  } finally { botao.disabled = false; }
 };
 
 async function carregaLista() {

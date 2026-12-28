@@ -3,6 +3,10 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.18.0 – 28/12/2026
+- "Enviar do computador" virou "Criar nova música": uma janela com título, artista, gênero, tom, BPM, compasso, idioma, tags e observações, e os stems por arquivos WAV/MP3, pasta ou um .zip (o app abre o zip e pega só os áudios, sugerindo Click/Guia/Banda, que você pode trocar). Ao criar, o app converte para 48 kHz, descarta a cópia, envia para a nuvem e põe na setlist; dá para cancelar e retomar sem reenviar. Música com mesmo título e artista é recusada antes de copiar qualquer coisa. .rar não é aceito: converta para .zip.
+- No site, o formulário "Criar nova música" também aceita stems e .zip (até 1,5 GB no navegador).
+
 ## 0.17.1 – 28/12/2026
 - Montagem: o cursor da linha do tempo não pisca, não some e o compasso destacado não volta para o primeiro. Apertar, segurar ou arrastar põe o cursor exatamente onde está o mouse e o mantém ali enquanto o botão está apertado (mesmo com o motor recarregando); a vista só anda sozinha quando a música toca.
 - Música repetida: além da mesma música da nuvem e da já na setlist, agora também recusa uma música do app com o mesmo título e artista.
