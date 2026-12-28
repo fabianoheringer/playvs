@@ -149,9 +149,14 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     _jumped(seconds, follow: true);
   }
 
+  int chartReloadsSeen = 0;
+
   void _sync(Song song) {
-    if (songId == song.id) return;
+    final reloads = c.chartReloads[song.id] ?? 0;
+    // A cifra veio da nuvem enquanto a Montagem estava aberta e sem alterações: mostra a nova.
+    if (songId == song.id && (dirty || reloads == chartReloadsSeen)) return;
     songId = song.id;
+    chartReloadsSeen = reloads;
     section = 0;
     lyricsMode = false;
     selectedBar = null;

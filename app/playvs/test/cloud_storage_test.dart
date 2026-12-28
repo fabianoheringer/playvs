@@ -295,6 +295,36 @@ void main() {
       expect(site.chartRev, 8);
     });
 
+    test('abrir o app puxa a cifra salva depois em outro aparelho, sem perder salvamento local não enviado', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      site.chartText = 'v1';
+      site.chartRev = 1;
+      final dest = p.join(tmp.path, 'musica');
+      final cloud = CloudStorage(session);
+      await cloud.sync('m1', dest);
+      final f = File(p.join(dest, 'playvs.cifra.txt'));
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.inSync);
+
+      // Salva na web depois: chega sozinha.
+      site.chartText = 'v2 da web';
+      site.chartRev = 2;
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pulled);
+      expect(f.readAsStringSync(), 'v2 da web');
+
+      // Salvei aqui sem rede (não subiu): não é sobrescrito, vai para a nuvem.
+      f.writeAsStringSync('minha sem rede');
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pushed);
+      expect(f.readAsStringSync(), 'minha sem rede');
+      expect(site.chartText, 'minha sem rede');
+
+      // Mudou nos dois lados antes de sincronizar: o salvamento daqui não se perde.
+      f.writeAsStringSync('minha 2');
+      site.chartText = 'web 2';
+      site.chartRev = 9;
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pushed);
+      expect(site.chartText, 'minha 2');
+    });
+
     test('música que não está na nuvem não dá erro', () async {
       await session.signIn('a@b.com', 'senha-correta');
       final dir = Directory(p.join(tmp.path, 'solta'))..createSync();

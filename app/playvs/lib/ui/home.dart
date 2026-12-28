@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
+import '../storage/cloud_storage.dart';
 import '../storage/site_session.dart';
+import 'site_dialog.dart' show SiteDeps;
 import '../update/update_controller.dart';
 import 'arrange_screen.dart';
 import 'login_gate.dart';
@@ -62,6 +64,11 @@ class HomeShellState extends State<HomeShell> {
     super.initState();
     // Antes do foco: assim o espaço não ativa o botão que ficou focado depois de um clique.
     HardwareKeyboard.instance.addHandler(_onKey);
+    if (SiteDeps.instance.session.signedIn) {
+      Future<void>.delayed(const Duration(seconds: 3), () {
+        if (mounted) refreshChartsFromCloud();
+      });
+    }
     // "O que mudou" na primeira abertura depois de mudar de versão (spec 0005, R10).
     final u = widget.updates;
     if (u != null) {
@@ -75,8 +82,40 @@ class HomeShellState extends State<HomeShell> {
   bool _asking = false;
 
   /// Troca de tela. Saindo da Montagem com alterações não salvas, pergunta antes (spec 0004, R26).
+  DateTime? _lastCloudRefresh;
+  bool _refreshing = false;
+
+  /// Traz da nuvem as cifras salvas depois em outro aparelho, sem botão: com internet, nunca com a
+  /// música tocando, no máximo a cada 2 minutos. Sem rede ou sem conta não faz nada (o app toca igual).
+  Future<void> refreshChartsFromCloud() async {
+    final session = SiteDeps.instance.session;
+    final now = DateTime.now();
+    if (_refreshing || !session.signedIn || c.isPlaying) return;
+    if (_lastCloudRefresh != null && now.difference(_lastCloudRefresh!) < const Duration(minutes: 2)) return;
+    _refreshing = true;
+    _lastCloudRefresh = now;
+    try {
+      final cloud = CloudStorage(session);
+      for (var i = 0; i < c.entries.length; i++) {
+        final song = c.songAt(i);
+        if (song == null || c.arrangeDrafts.containsKey(song.id) || c.isPlaying) continue;
+        final info = c.infoOf(song);
+        if (info == null) continue;
+        final r = await cloud.refreshChart(song.folder, info.id);
+        if (r == ChartSync.pulled && mounted) c.reloadChart(song);
+      }
+    } on SiteException {
+      // sem rede ou sessão vencida: segue com o que já está no disco
+    } catch (_) {
+      // idem
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   Future<void> goTo(int i) async {
     if (i == tab) return;
+    if (i == 0 || i == 4) refreshChartsFromCloud();
     if (tab == 4 && c.arrangeDrafts.isNotEmpty) {
       if (_asking) return;
       _asking = true;

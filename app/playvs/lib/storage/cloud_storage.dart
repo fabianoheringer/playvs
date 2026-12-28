@@ -229,6 +229,24 @@ class CloudStorage implements LibraryStorage {
     throw SiteException('A cifra não parou de mudar na nuvem. Salve de novo.');
   }
 
+  /// Ao abrir o app ou a Montagem, com internet: traz a cifra salva depois em outro aparelho (ou na
+  /// web). Se a daqui tem um salvamento que ainda não subiu (salvo sem rede), ele não é perdido: vai
+  /// para a nuvem. Música só local: [ChartSync.notInCloud].
+  Future<ChartSync> refreshChart(String folder, String songId) async {
+    final id = Uri.encodeComponent(songId);
+    final Map<String, dynamic> cloud;
+    try {
+      cloud = await session.getJson('/api/songs/$id/chart');
+    } on SiteException catch (e) {
+      if (e.status == 404) return ChartSync.notInCloud;
+      rethrow;
+    }
+    final rev = (cloud['rev'] as num).toInt();
+    final r = _pullChart(folder, rev, (cloud['text'] ?? '') as String);
+    if (r != ChartSync.pushNeeded && r != ChartSync.conflict) return r;
+    return _push(folder, id, _readChart(folder)!, rev);
+  }
+
   Future<ChartSync> _push(String folder, String encodedId, String text, int baseRev) async {
     try {
       final j = await session.sendJson('PUT', '/api/songs/$encodedId/chart', {'text': text, 'baseRev': baseRev});
