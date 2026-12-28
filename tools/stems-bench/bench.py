@@ -1,0 +1,96 @@
+"""Fase 0 da spec 0015: mede tempo de separação (HT-Demucs 4 e 6 stems) no Modal.
+
+Uso (pelo workflow "Stems bench" ou local com MODAL_TOKEN_ID/MODAL_TOKEN_SECRET):
+    modal run tools/stems-bench/bench.py --gpu L4 --seconds 240
+
+O áudio é sintético (tons + ruído): serve só para tempo e custo, não para qualidade.
+Qualidade exige músicas reais do Fabiano (escuta cega, critério A9).
+"""
+import json
+import time
+
+import modal
+
+# Preço de tabela por segundo (modal.com/pricing, 28/12/2026).
+PRECO_S = {"T4": 0.000150, "L4": 0.000206, "A10": 0.000275, "L40S": 0.000553}
+
+image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "libsndfile1")
+    .pip_install("audio-separator[gpu]==0.47.0", "numpy", "soundfile")
+)
+app = modal.App("playvs-stems-bench", image=image)
+
+MODELOS = {"rapido": "htdemucs.yaml", "completo": "htdemucs_6s.yaml"}
+
+
+def _sintetico(seconds: int, path: str) -> None:
+    import numpy as np
+    import soundfile as sf
+
+    sr = 44100
+    t = np.arange(seconds * sr) / sr
+    rng = np.random.default_rng(1)
+    sinal = sum(0.1 * np.sin(2 * np.pi * f * t) for f in (110, 220, 330, 440, 880))
+    sinal = sinal + 0.02 * rng.standard_normal(t.shape)
+    sf.write(path, np.stack([sinal, sinal * 0.9], axis=1).astype("float32"), sr)
+
+
+def _rodar(seconds: int, perfil: str) -> dict:
+    import os
+    import tempfile
+
+    from audio_separator.separator import Separator
+
+    d = tempfile.mkdtemp()
+    entrada = os.path.join(d, "entrada.wav")
+    _sintetico(seconds, entrada)
+    t0 = time.perf_counter()
+    sep = Separator(output_dir=d, output_format="WAV")
+    sep.load_model(MODELOS[perfil])
+    t1 = time.perf_counter()
+    saidas = sep.separate(entrada)
+    t2 = time.perf_counter()
+    return {
+        "perfil": perfil,
+        "audio_s": seconds,
+        "carregar_modelo_s": round(t1 - t0, 1),
+        "separar_s": round(t2 - t1, 1),
+        "stems": len(saidas),
+    }
+
+
+@app.function(gpu="L4", timeout=900)
+def l4(seconds: int, perfil: str) -> dict:
+    return _rodar(seconds, perfil)
+
+
+@app.function(gpu="T4", timeout=900)
+def t4(seconds: int, perfil: str) -> dict:
+    return _rodar(seconds, perfil)
+
+
+@app.function(gpu="A10", timeout=900)
+def a10(seconds: int, perfil: str) -> dict:
+    return _rodar(seconds, perfil)
+
+
+FUNCOES = {"L4": l4, "T4": t4, "A10": a10}
+
+
+@app.local_entrypoint()
+def main(gpu: str = "L4", seconds: int = 240):
+    f = FUNCOES[gpu]
+    linhas = []
+    for perfil in ("rapido", "completo"):
+        for execucao in ("fria", "quente"):
+            t0 = time.perf_counter()
+            r = f.remote(seconds, perfil)
+            r["execucao"] = execucao
+            r["gpu"] = gpu
+            r["total_s"] = round(time.perf_counter() - t0, 1)
+            r["custo_usd_estimado"] = round(
+                (r["carregar_modelo_s"] + r["separar_s"]) * PRECO_S[gpu], 4
+            )
+            linhas.append(r)
+            print(json.dumps(r, ensure_ascii=False), flush=True)
