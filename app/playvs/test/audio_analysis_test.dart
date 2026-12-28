@@ -121,6 +121,41 @@ void main() {
     expect(t.startSeconds, closeTo(0.5 + 2 * period, 0.002));
   });
 
+  /// Click que muda de andamento no meio: [bpmA] nos primeiros [barsA] compassos, depois [bpmB].
+  Float64List clickWithChange({required double bpmA, required double bpmB, required int barsA, required int bars}) {
+    const rate = 48000;
+    final x = Float64List((90 * rate));
+    var t = 1.0;
+    for (var n = 0; n < bars * 4; n++) {
+      final at = (t * rate).round();
+      final down = n % 4 == 0;
+      for (var k = 0; k < 960 && at + k < x.length; k++) {
+        x[at + k] = (down ? 0.9 : 0.45) * math.exp(-k / 200) * math.sin(2 * math.pi * (down ? 2000.0 : 1000.0) * k / rate);
+      }
+      t += 60 / (n < barsA * 4 ? bpmA : bpmB);
+    }
+    return x;
+  }
+
+  test('spec 0014, A6: click que desacelera de 92 para 78 vira 1 mudança no compasso certo', () {
+    final f = p.join(dir.path, 'click.wav');
+    writeWav(f, clickWithChange(bpmA: 92, bpmB: 78, barsA: 10, bars: 20));
+    final env = readClickEnvelope(f);
+    // Com um andamento que muda a reta única não serve: o BPM único não sai, mas o plano sai.
+    final plan = detectTempoPlan(env, startSeconds: 1.0, beatsPerBar: 4)!;
+    expect(plan.bpm, closeTo(92, 0.1));
+    expect(plan.changes.length, 1);
+    expect(plan.changes.single.bar, inInclusiveRange(9, 11));
+    expect(plan.changes.single.bpm, closeTo(78, 0.1));
+  });
+
+  test('spec 0014, A6: click firme não gera mudança', () {
+    final f = p.join(dir.path, 'click.wav');
+    writeWav(f, click(bpm: 92, start: 1, beatsPerBar: 4));
+    final env = readClickEnvelope(f);
+    expect(detectTempoPlan(env, startSeconds: 1, beatsPerBar: 4), isNull);
+  });
+
   test('tom: G maior (G C D G) e Mi menor (Em Am B7 Em)', () {
     final g = p.join(dir.path, 'teclas.wav');
     writeWav(

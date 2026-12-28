@@ -13,6 +13,7 @@ import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/song_info.dart';
+import '../model/audio_analysis.dart' show TempoPlan;
 import '../model/tempo_map.dart';
 import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
@@ -504,6 +505,18 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       d.startSeconds = (seconds * 1000).round() / 1000;
     });
     _say('O 1º compasso começa em ${formatPrecise(d.startSeconds)}.');
+  }
+
+  /// Aplica o andamento por trechos achado pelo click (spec 0014): BPM do começo e mudanças.
+  void _useTempoPlan(Song song, ChordChart d, TempoPlan plan) {
+    c.setSongTiming(song, bpm: plan.bpm);
+    c.setTempoChanges(song, plan.changes);
+    final got = c.chartFor(song);
+    setState(() {
+      d.bpm = plan.bpm;
+      d.tempoChanges = got?.tempoChanges ?? plan.changes;
+    });
+    _say('BPM ${formatBpm(plan.bpm)} e ${plan.changes.length} mudança(s) aplicados.');
   }
 
   void _useDetected(Song song) {
@@ -1165,7 +1178,21 @@ extension on _ArrangeScreenState {
       ),
       if (a?.note != null && parts.isNotEmpty)
         Text(a!.note!, style: const TextStyle(color: PvColors.textDim, fontSize: 12)),
+      if (a?.tempoPlan != null)
+        Text(
+          'O andamento muda: ${formatBpm(a!.tempoPlan!.bpm)} BPM, '
+          '${[for (final ch in a.tempoPlan!.changes) '${formatBpm(ch.bpm)} no compasso ${ch.bar + 1}'].join(', ')}',
+          key: const Key('arrange-tempo-plan'),
+          style: const TextStyle(fontSize: 13),
+        ),
       Wrap(spacing: 4, children: [
+        if (a?.tempoPlan != null &&
+            (a!.tempoPlan!.bpm != d.bpm || a.tempoPlan!.changes.toString() != d.tempoChanges.toString()))
+          TextButton(
+            key: const Key('arrange-use-tempo-plan'),
+            onPressed: () => _useTempoPlan(song, d, a.tempoPlan!),
+            child: const Text('Aplicar mudanças de BPM'),
+          ),
         if (differs)
           TextButton(
             key: const Key('arrange-use-detected'),
