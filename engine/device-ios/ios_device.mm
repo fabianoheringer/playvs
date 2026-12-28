@@ -166,11 +166,18 @@ class IosDevice final : public Device {
     NSMutableArray* list = [NSMutableArray array];
     NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
     std::atomic<DeviceCallback*>* slot = &callback_;
+    IosDevice* self = this;
     id a = [nc addObserverForName:AVAudioSessionInterruptionNotification
                            object:nil
                             queue:nil
                        usingBlock:^(NSNotification* n) {
                          NSNumber* t = n.userInfo[AVAudioSessionInterruptionTypeKey];
+                         if (t.unsignedIntegerValue == AVAudioSessionInterruptionTypeEnded) {
+                           // Acabou a interrupção (chamada, Siri...): reativa a sessão e religa a saída.
+                           [[AVAudioSession sharedInstance] setActive:YES error:nil];
+                           if (self->unit_ != nullptr && self->running_) AudioOutputUnitStart(self->unit_);
+                           return;
+                         }
                          if (t.unsignedIntegerValue != AVAudioSessionInterruptionTypeBegan) return;
                          if (DeviceCallback* cb = slot->load()) cb->deviceError("o iPad interrompeu o áudio");
                        }];

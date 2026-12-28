@@ -410,7 +410,18 @@ class ShowController extends ChangeNotifier {
       }
       paths.add(song.manifestPath);
     }
-    final r = await engine.setPlaylist(paths, startFrame: startFrame);
+    var r = await engine.setPlaylist(paths, startFrame: startFrame);
+    if (!r.ok && r.error.contains('PV_ERR_STATE')) {
+      // O motor diz que está tocando ou preparando (o estado na tela pode estar atrasado): para, espera e tenta de novo.
+      final st = await engine.stop();
+      if (st.ok && await _waitStopped()) r = await engine.setPlaylist(paths, startFrame: startFrame);
+      if (!r.ok && r.error.contains('PV_ERR_STATE')) {
+        alert = StatusAlert(AlertLevel.error,
+            'O motor não parou para carregar a música (o áudio pode ter sido interrompido). Feche e abra a interface em Saídas.');
+        notifyListeners();
+        return false;
+      }
+    }
     if (!r.ok) {
       final bad = songAt(i);
       bad?.error = r.error;
