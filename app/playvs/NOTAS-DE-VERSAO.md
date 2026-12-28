@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.19.0 – 28/12/2026
+- Músicas que mudam de andamento: agora dá para mudar o BPM a partir de qualquer compasso. Na Montagem, marque um compasso na Estrutura e use "Mudar BPM daqui em diante" (fim do painel Tempo e tom); cada mudança aparece numa lista, com um X para voltar ao BPM de antes, e a grade da linha do tempo mostra uma marca ♩ com o novo BPM. O Palco, a cifra e as letras seguem o andamento novo.
+- Em "Detectado nos WAVs", se o click da música muda de andamento, o app mostra "O andamento muda: 92 BPM, 78 no compasso 11" e o botão "Aplicar mudanças de BPM". Ele só sugere: nada muda até você aplicar. Clique em "Detectar de novo" nas músicas já analisadas para ver a sugestão.
+- As mudanças de BPM ficam nos dados da música e vão para a nuvem junto com o resto.
+
 ## 0.18.0 – 28/12/2026
 - "Enviar do computador" virou "Criar nova música": uma janela com título, artista, gênero, tom, BPM, compasso, idioma, tags e observações, e os stems por arquivos WAV/MP3, pasta ou um .zip (o app abre o zip e pega só os áudios, sugerindo Click/Guia/Banda, que você pode trocar). Ao criar, o app converte para 48 kHz, descarta a cópia, envia para a nuvem e põe na setlist; dá para cancelar e retomar sem reenviar. Música com mesmo título e artista é recusada antes de copiar qualquer coisa. .rar não é aceito: converta para .zip.
 - No site, o formulário "Criar nova música" também aceita stems e .zip (até 1,5 GB no navegador).
