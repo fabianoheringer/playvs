@@ -41,13 +41,13 @@ export async function apagaArquivosDe(db: D1Database, dbx: Dropbox | null, dono:
 
 /** Tudo que o app precisa para baixar uma música: playvs-song.json e os arquivos prontos, com links temporários. */
 async function bundle(db: D1Database, dbx: Dropbox | null, musicaId: string, eu: Usuario): Promise<Response> {
-  const l = await buscaUma(db, musicaId, eu.id);
+  const l = await buscaUma(db, musicaId);
   if (!l || l.excluido_em) return erro(404, 'nao_encontrado');
   if (!dbx) return erro(503, 'dropbox_nao_configurado');
   const r = await db.prepare(`SELECT ${COLS} FROM arquivos WHERE musica_id = ? AND estado = 'ok' ORDER BY nome COLLATE NOCASE`).bind(musicaId).all<Arq>();
   try {
     const files = await Promise.all(
-      r.results.map(async (a) => ({ ...dto(a), url: await dbx.linkDeDownload(caminhoDa(eu.id, musicaId, a.nome)) })),
+      r.results.map(async (a) => ({ ...dto(a), url: await dbx.linkDeDownload(caminhoDa(l.dono_id, musicaId, a.nome)) })),
     );
     const c = await db.prepare('SELECT cifra, cifra_rev FROM musicas WHERE id = ?').bind(musicaId).first<{ cifra: string; cifra_rev: number }>();
     return json({ song: arquivo(l), files, chart: { text: c?.cifra ?? '', rev: c?.cifra_rev ?? 0 } });
@@ -62,7 +62,7 @@ export async function handleFiles(request: Request, db: D1Database, dbx: Dropbox
   const m = pathname.match(/^\/api\/songs\/([^/]+)\/files(?:\/([^/]+)(?:\/(confirm|download))?)?$/);
   if (!m) return erro(404, 'not_found');
   const [, musicaId, arqId, acao] = m as [string, string, string | undefined, 'confirm' | 'download' | undefined];
-  const musica = await db.prepare('SELECT id, excluido_em FROM musicas WHERE id = ? AND dono_id = ?').bind(musicaId, eu.id).first<{ id: string; excluido_em: number | null }>();
+  const musica = await db.prepare('SELECT id, dono_id, excluido_em FROM musicas WHERE id = ?').bind(musicaId).first<{ id: string; dono_id: string; excluido_em: number | null }>();
   if (!musica) return erro(404, 'nao_encontrado');
   const agora = Date.now();
 
@@ -81,8 +81,8 @@ export async function handleFiles(request: Request, db: D1Database, dbx: Dropbox
     if (tamanho > MAX_ARQUIVO) return erro(413, 'arquivo_grande');
     // Reservas esquecidas (envio que não terminou) não ocupam cota nem nome.
     await db.prepare("DELETE FROM arquivos WHERE estado = 'pendente' AND criado_em < ?").bind(agora - PENDENTE_MS).run();
-    const lim = await db.prepare('SELECT quota_bytes FROM usuarios WHERE id = ?').bind(eu.id).first<{ quota_bytes: number }>();
-    if ((await usoDe(db, eu.id)) + tamanho > (lim?.quota_bytes ?? 0)) return erro(413, 'cota_excedida');
+    const lim = await db.prepare('SELECT quota_bytes FROM usuarios WHERE id = ?').bind(musica.dono_id).first<{ quota_bytes: number }>();
+    if ((await usoDe(db, musica.dono_id)) + tamanho > (lim?.quota_bytes ?? 0)) return erro(413, 'cota_excedida');
     const id = crypto.randomUUID();
     try {
       await db.prepare('INSERT INTO arquivos (id, musica_id, nome, tamanho, estado, tipo, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -91,7 +91,7 @@ export async function handleFiles(request: Request, db: D1Database, dbx: Dropbox
       return erro(409, 'nome_ja_existe');
     }
     try {
-      const link = await dbx.linkDeEnvio(caminhoDa(eu.id, musicaId, nome));
+      const link = await dbx.linkDeEnvio(caminhoDa(musica.dono_id, musicaId, nome));
       return json({ arquivo: dto((await db.prepare(`SELECT ${COLS} FROM arquivos WHERE id = ?`).bind(id).first<Arq>()) as Arq), uploadUrl: link }, 201);
     } catch {
       await db.prepare('DELETE FROM arquivos WHERE id = ?').bind(id).run();
@@ -101,7 +101,7 @@ export async function handleFiles(request: Request, db: D1Database, dbx: Dropbox
 
   const a = await db.prepare(`SELECT ${COLS} FROM arquivos WHERE id = ? AND musica_id = ?`).bind(arqId, musicaId).first<Arq>();
   if (!a) return erro(404, 'nao_encontrado');
-  const caminho = caminhoDa(eu.id, musicaId, a.nome);
+  const caminho = caminhoDa(musica.dono_id, musicaId, a.nome);
 
   if (acao === 'confirm' && request.method === 'POST') {
     if (!dbx) return erro(503, 'dropbox_nao_configurado');

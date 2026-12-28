@@ -89,16 +89,17 @@ function valida(b: Record<string, unknown>, criando: boolean): Campos | string {
   return c;
 }
 
-export const buscaUma = (db: D1Database, id: string, dono: string) =>
-  db.prepare(`SELECT ${COLUNAS}${CONTAGEM} FROM musicas WHERE id = ? AND dono_id = ?`).bind(id, dono).first<Linha>();
+/** Biblioteca global: qualquer usuário logado enxerga e edita qualquer música. */
+export const buscaUma = (db: D1Database, id: string) =>
+  db.prepare(`SELECT ${COLUNAS}${CONTAGEM} FROM musicas WHERE id = ?`).bind(id).first<Linha>();
 
 /** Chave de comparação: sem acento, caixa, espaços repetidos nem pontuação das pontas. */
 export const chaveDe = (v: string) =>
   v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
-/** Música já existente (fora da lixeira) do dono com o mesmo título e artista, ou nulo. */
-async function duplicada(db: D1Database, dono: string, title: string, artist: string, exceto?: string): Promise<{ id: string; title: string } | null> {
-  const r = await db.prepare('SELECT id, title, artist FROM musicas WHERE dono_id = ? AND excluido_em IS NULL').bind(dono).all<{ id: string; title: string; artist: string }>();
+/** Música já existente (fora da lixeira) na biblioteca com o mesmo título e artista, ou nulo. */
+async function duplicada(db: D1Database, title: string, artist: string, exceto?: string): Promise<{ id: string; title: string } | null> {
+  const r = await db.prepare('SELECT id, title, artist FROM musicas WHERE excluido_em IS NULL').all<{ id: string; title: string; artist: string }>();
   const k = chaveDe(title), a = chaveDe(artist);
   return r.results.find((x) => x.id !== exceto && chaveDe(x.title) === k && chaveDe(x.artist) === a) ?? null;
 }
@@ -116,7 +117,7 @@ async function insere(db: D1Database, id: string, dono: string, c: Campos, agora
     .run();
 }
 
-/** Músicas são privadas do dono (compartilhar é a E7); a de outro usuário aparece como inexistente. */
+/** Biblioteca global (decisão de 28/12/2026): todas as músicas são de todos; dono_id só diz quem criou e de quem é a pasta no Dropbox. */
 export async function handleSongs(request: Request, db: D1Database, pathname: string, eu: Usuario, dbx: Dropbox | null = null): Promise<Response> {
   const url = new URL(request.url);
   const agora = Date.now();
@@ -126,12 +127,12 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
 
   if (!id) {
     if (request.method === 'GET') {
-      const velhas = await db.prepare('SELECT id FROM musicas WHERE dono_id = ? AND excluido_em IS NOT NULL AND excluido_em < ?').bind(eu.id, agora - LIXEIRA_MS).all<{ id: string }>();
-      await apagaArquivosDe(db, dbx, eu.id, velhas.results.map((x) => x.id));
-      await db.prepare('DELETE FROM musicas WHERE dono_id = ? AND excluido_em IS NOT NULL AND excluido_em < ?').bind(eu.id, agora - LIXEIRA_MS).run();
+      const velhas = await db.prepare('SELECT id, dono_id FROM musicas WHERE excluido_em IS NOT NULL AND excluido_em < ?').bind(agora - LIXEIRA_MS).all<{ id: string; dono_id: string }>();
+      for (const v of velhas.results) await apagaArquivosDe(db, dbx, v.dono_id, [v.id]);
+      await db.prepare('DELETE FROM musicas WHERE excluido_em IS NOT NULL AND excluido_em < ?').bind(agora - LIXEIRA_MS).run();
       const lixeira = url.searchParams.get('trash') === '1';
-      const onde = ['dono_id = ?', lixeira ? 'excluido_em IS NOT NULL' : 'excluido_em IS NULL'];
-      const args: unknown[] = [eu.id];
+      const onde = [lixeira ? 'excluido_em IS NOT NULL' : 'excluido_em IS NULL'];
+      const args: unknown[] = [];
       const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
       if (q) {
         const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
@@ -152,20 +153,20 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
       if (typeof c === 'string') return erro(400, c);
       const novoId = typeof b.id === 'string' ? b.id.toLowerCase() : crypto.randomUUID();
       if (!UUID.test(novoId)) return erro(400, 'dados_invalidos');
-      if (await buscaUma(db, novoId, eu.id)) return erro(409, 'id_ja_existe');
-      const dup = await duplicada(db, eu.id, c.title ?? '', c.artist ?? '');
+      if (await buscaUma(db, novoId)) return erro(409, 'id_ja_existe');
+      const dup = await duplicada(db, c.title ?? '', c.artist ?? '');
       if (dup) return erro(409, 'musica_duplicada', { existenteId: dup.id, titulo: dup.title });
       try {
         await insere(db, novoId, eu.id, c, agora);
       } catch {
         return erro(409, 'id_ja_existe');
       }
-      return json({ musica: dto((await buscaUma(db, novoId, eu.id)) as Linha) }, 201);
+      return json({ musica: dto((await buscaUma(db, novoId)) as Linha) }, 201);
     }
     return erro(405, 'method_not_allowed');
   }
 
-  const atual = await buscaUma(db, id, eu.id);
+  const atual = await buscaUma(db, id);
   if (!atual) return erro(404, 'nao_encontrado');
 
   if (acao === 'song-json' && request.method === 'GET') return json(arquivo(atual));
@@ -184,7 +185,7 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
   }
   if (acao === 'restore' && request.method === 'POST') {
     await db.prepare('UPDATE musicas SET excluido_em = NULL, alterado_em = ? WHERE id = ?').bind(agora, id).run();
-    return json({ musica: dto((await buscaUma(db, id, eu.id)) as Linha) });
+    return json({ musica: dto((await buscaUma(db, id)) as Linha) });
   }
   if (acao === 'duplicate' && request.method === 'POST') {
     if (atual.excluido_em) return erro(409, 'na_lixeira');
@@ -194,7 +195,7 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
       bpm: atual.bpm, timeSignature: atual.time_signature, durationSeconds: atual.duration_seconds, language: atual.language,
       tags: JSON.parse(atual.tags), notes: atual.notes, extra: JSON.parse(atual.extra),
     }, agora);
-    return json({ musica: dto((await buscaUma(db, novoId, eu.id)) as Linha) }, 201);
+    return json({ musica: dto((await buscaUma(db, novoId)) as Linha) }, 201);
   }
   if (acao) return erro(405, 'method_not_allowed');
 
@@ -206,7 +207,7 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
     const c = valida(b, false);
     if (typeof c === 'string') return erro(400, c);
     if (c.title !== undefined || c.artist !== undefined) {
-      const dup = await duplicada(db, eu.id, c.title ?? atual.title, c.artist ?? atual.artist, id);
+      const dup = await duplicada(db, c.title ?? atual.title, c.artist ?? atual.artist, id);
       if (dup) return erro(409, 'musica_duplicada', { existenteId: dup.id, titulo: dup.title });
     }
     const n = {
@@ -221,12 +222,12 @@ export async function handleSongs(request: Request, db: D1Database, pathname: st
       .prepare('UPDATE musicas SET title=?, artist=?, genre=?, original_key=?, bpm=?, time_signature=?, duration_seconds=?, language=?, tags=?, notes=?, extra=?, alterado_em=? WHERE id=?')
       .bind(n.title, n.artist, n.genre, n.original_key, n.bpm, n.time_signature, n.duration_seconds, n.language, n.tags, n.notes, n.extra, agora, id)
       .run();
-    return json({ musica: dto((await buscaUma(db, id, eu.id)) as Linha) });
+    return json({ musica: dto((await buscaUma(db, id)) as Linha) });
   }
   if (request.method === 'DELETE') {
     if (url.searchParams.get('permanent') === '1') {
       if (!atual.excluido_em) return erro(409, 'fora_da_lixeira');
-      await apagaArquivosDe(db, dbx, eu.id, [id]);
+      await apagaArquivosDe(db, dbx, atual.dono_id, [id]);
       await db.prepare('DELETE FROM musicas WHERE id = ?').bind(id).run();
       return json({ ok: true });
     }

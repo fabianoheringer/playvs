@@ -110,11 +110,13 @@ describe('envio de stems', () => {
     await s.confirma();
     expect((await j(await chama(`/api/songs/${musica}/files/${s.id}/download`, { token: a }))).url).toContain('/a.wav');
   });
-  it('outro usuário não enxerga a música nem os arquivos', async () => {
+  it('outro usuário usa a mesma música; os arquivos ficam na pasta de quem criou', async () => {
     const s = await sobe('a.wav', 10);
-    for (const [p, m] of [['', 'GET'], ['', 'POST'], [`/${s.id}`, 'DELETE'], [`/${s.id}/confirm`, 'POST'], [`/${s.id}/download`, 'GET']] as const) {
-      expect((await chama(`/api/songs/${musica}/files${p}`, { token: b, method: m, body: m === 'POST' ? { name: 'x.wav', size: 1 } : undefined })).status).toBe(404);
-    }
+    await s.confirma();
+    expect((await j(await chama(`/api/songs/${musica}/files`, { token: b }))).arquivos).toHaveLength(1);
+    const r = await j(await chama(`/api/songs/${musica}/files/${s.id}/download`, { token: b }));
+    expect(r.url).toContain(`/site/a@ex.com/${musica}/a.wav`);
+    expect((await chama(`/api/songs/${musica}/files/${s.id}`, { token: b, method: 'DELETE' })).status).toBe(200);
   });
   it('sem Dropbox configurado avisa 503; Dropbox fora do ar não deixa reserva presa', async () => {
     dbx.falha = true;
@@ -192,8 +194,8 @@ describe('pacote para o app (bundle)', () => {
     expect(r.files[0]).toMatchObject({ name: 'Bateria.wav', size: 100, contentHash: 'h100', kind: 'banda', ready: true });
     expect(r.files[0].url).toBe(`https://dl.test/site/a@ex.com/${musica}/Bateria.wav`);
   });
-  it('só o dono; lixeira dá 404; sem Dropbox dá 503', async () => {
-    expect((await chama(`/api/songs/${musica}/bundle`, { token: b })).status).toBe(404);
+  it('qualquer usuário baixa; lixeira dá 404; sem Dropbox dá 503', async () => {
+    expect((await chama(`/api/songs/${musica}/bundle`, { token: b })).status).toBe(200);
     env = { DB: env.DB };
     expect((await chama(`/api/songs/${musica}/bundle`, { token: a })).status).toBe(503);
     env = { DB: env.DB, dropbox: dbx };
