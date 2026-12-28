@@ -354,7 +354,7 @@ ChordChart applySuggestions(ChordChart chart, List<SuggestedSection> suggestions
     beatUnit: chart.beatUnit,
     startSeconds: chart.startSeconds,
     sections: result,
-  );
+  )..tempoChanges = chart.tempoChanges;
 }
 
 int _barCount(Section s, List<Section> all) {

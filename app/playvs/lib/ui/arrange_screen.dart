@@ -13,6 +13,8 @@ import '../controller/show_controller.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/song_info.dart';
+import '../model/audio_analysis.dart' show TempoPlan;
+import '../model/tempo_map.dart';
 import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
@@ -164,7 +166,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       return;
     }
     final chart = c.chartFor(song);
-    draft = chart == null ? null : ChordChart.parse(chart.write());
+    draft = chart == null ? null : (ChordChart.parse(chart.write())..tempoChanges = chart.tempoChanges);
     dirty = false;
     message = c.chartErrors[song.id];
     messageIsError = message != null;
@@ -503,6 +505,18 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       d.startSeconds = (seconds * 1000).round() / 1000;
     });
     _say('O 1º compasso começa em ${formatPrecise(d.startSeconds)}.');
+  }
+
+  /// Aplica o andamento por trechos achado pelo click (spec 0014): BPM do começo e mudanças.
+  void _useTempoPlan(Song song, ChordChart d, TempoPlan plan) {
+    c.setSongTiming(song, bpm: plan.bpm);
+    c.setTempoChanges(song, plan.changes);
+    final got = c.chartFor(song);
+    setState(() {
+      d.bpm = plan.bpm;
+      d.tempoChanges = got?.tempoChanges ?? plan.changes;
+    });
+    _say('BPM ${formatBpm(plan.bpm)} e ${plan.changes.length} mudança(s) aplicados.');
   }
 
   void _useDetected(Song song) {
@@ -1027,6 +1041,30 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     ]));
   }
 
+  /// "Mudar BPM aqui" (spec 0014): vale do compasso selecionado (ou do 1º da seção) em diante.
+  Future<void> _changeTempoHere(ChordChart d) async {
+    final song = c.currentSong;
+    if (song == null || d.sections.isEmpty) return;
+    final bar = d.barOfEntry(section) + (selectedBar ?? 0);
+    if (bar < 1) {
+      _say('No 1º compasso vale o BPM da música: use a linha "BPM" em Tempo e tom.', error: true);
+      return;
+    }
+    final now = d.bpmAtBeat(bar * d.beatsPerBar.toDouble());
+    final v = double.tryParse((await _ask('BPM a partir do compasso ${bar + 1}', formatBpm(now),
+                hint: 'Vale deste compasso em diante, até a próxima mudança.') ??
+            '')
+        .replaceAll(',', '.'));
+    if (v == null || !validTempoBpm(v)) return;
+    if (v == now) {
+      _say('Já é esse BPM neste ponto.', error: true);
+      return;
+    }
+    c.setTempoChanges(song, [...d.tempoChanges.where((x) => x.bar != bar), TempoChange(bar, v)]);
+    setState(() => d.tempoChanges = c.chartFor(song)?.tempoChanges ?? d.tempoChanges);
+    _say('A partir do compasso ${bar + 1}: ${formatBpm(now)} → ${formatBpm(v)} BPM.');
+  }
+
   Widget _header(ChordChart d, Song song) {
     Widget row(String label, String value, Future<void> Function() onEdit) => ListTile(
           dense: true,
@@ -1057,6 +1095,23 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           setState(() => d.bpm = v);
         }
       }),
+      for (final ch in d.tempoChanges)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text('A partir do compasso ${ch.bar + 1}', style: const TextStyle(color: PvColors.textDim)),
+          subtitle: Text('${formatBpm(ch.bpm)} BPM',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: PvColors.text)),
+          trailing: IconButton(
+            key: Key('arrange-tempo-remove-${ch.bar}'),
+            tooltip: 'Voltar ao BPM de antes',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () {
+              c.setTempoChanges(song, [...d.tempoChanges.where((x) => x.bar != ch.bar)]);
+              setState(() => d.tempoChanges = c.chartFor(song)?.tempoChanges ?? const []);
+            },
+          ),
+        ),
       row('Compasso', '${d.beatsPerBar}/${d.beatUnit}', () async {
         final v = await _ask('Compasso', '${d.beatsPerBar}/${d.beatUnit}', hint: 'N/4 ou N/8');
         final m = RegExp(r'^(\d+)\s*/\s*(4|8)$').firstMatch(v?.trim() ?? '');
@@ -1078,8 +1133,17 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       _detected(d, song),
       const Divider(),
       Text('${t.sections.length} seções tocadas, ${(t.totalBeats / d.beatsPerBar).round()} compassos, '
-          '${(t.totalBeats * d.secondsPerBeat / 60).toStringAsFixed(1)} min',
+          '${((d.beatToSeconds(t.totalBeats) - d.startSeconds) / 60).toStringAsFixed(1)} min',
           style: const TextStyle(color: PvColors.textDim)),
+      ListTile(
+        key: const Key('arrange-tempo'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Mudar BPM daqui em diante', style: TextStyle(color: PvColors.textDim)),
+        subtitle: const Text('No compasso marcado (ou no 1º da seção)'),
+        trailing: const Icon(Icons.speed, size: 18),
+        onTap: d.sections.isEmpty ? null : () => _changeTempoHere(d),
+      ),
     ]));
   }
 }
@@ -1114,7 +1178,21 @@ extension on _ArrangeScreenState {
       ),
       if (a?.note != null && parts.isNotEmpty)
         Text(a!.note!, style: const TextStyle(color: PvColors.textDim, fontSize: 12)),
+      if (a?.tempoPlan != null)
+        Text(
+          'O andamento muda: ${formatBpm(a!.tempoPlan!.bpm)} BPM, '
+          '${[for (final ch in a.tempoPlan!.changes) '${formatBpm(ch.bpm)} no compasso ${ch.bar + 1}'].join(', ')}',
+          key: const Key('arrange-tempo-plan'),
+          style: const TextStyle(fontSize: 13),
+        ),
       Wrap(spacing: 4, children: [
+        if (a?.tempoPlan != null &&
+            (a!.tempoPlan!.bpm != d.bpm || a.tempoPlan!.changes.toString() != d.tempoChanges.toString()))
+          TextButton(
+            key: const Key('arrange-use-tempo-plan'),
+            onPressed: () => _useTempoPlan(song, d, a.tempoPlan!),
+            child: const Text('Aplicar mudanças de BPM'),
+          ),
         if (differs)
           TextButton(
             key: const Key('arrange-use-detected'),

@@ -446,7 +446,9 @@ class TimelinePainter extends CustomPainter {
   }
 
   void _grid(Canvas canvas, ChordChart g, double w, double top, double h) {
-    final barSeconds = g.secondsPerBeat * g.beatsPerBar;
+    final first = math.max(0, (g.secondsToBeat(view.left) / g.beatsPerBar).floor());
+    // Com mudanças de BPM (spec 0014) o compasso muda de tamanho: densidade pelo da borda esquerda.
+    final barSeconds = g.barStartSeconds(first + 1) - g.barStartSeconds(first);
     if (barSeconds <= 0) return;
     final pxPerBar = barSeconds * view.pixelsPerSecond;
     final showBeats = pxPerBar / g.beatsPerBar >= 10;
@@ -459,8 +461,7 @@ class TimelinePainter extends CustomPainter {
     while (pxPerBar * lineEvery < 4) {
       lineEvery *= 2;
     }
-    final first = math.max(0, ((view.left - g.startSeconds) / barSeconds).floor());
-    final last = ((view.left + view.seconds - g.startSeconds) / barSeconds).ceil();
+    final last = (g.secondsToBeat(view.left + view.seconds) / g.beatsPerBar).ceil();
     final barPaint = Paint()
       ..color = const Color(0xCCDDE3EA)
       ..strokeWidth = 1;
@@ -481,6 +482,17 @@ class TimelinePainter extends CustomPainter {
           if (bx >= 0 && bx <= w) canvas.drawLine(Offset(bx, top), Offset(bx, h), beatPaint);
         }
       }
+    }
+    // Mudanças de BPM (spec 0014): marcador com o novo andamento.
+    final tempoPaint = Paint()
+      ..color = const Color(0xFFF2B84B)
+      ..strokeWidth = 2;
+    for (final ch in g.tempoChanges) {
+      final x = view.xOf(g.barStartSeconds(ch.bar));
+      if (x < 0 || x > w) continue;
+      canvas.drawLine(Offset(x, 0), Offset(x, h), tempoPaint);
+      _text(canvas, '♩ ${ch.bpm == ch.bpm.roundToDouble() ? ch.bpm.round() : ch.bpm}', Offset(x + 3, rulerHeight / 2),
+          maxWidth: 60, size: 11);
     }
   }
 

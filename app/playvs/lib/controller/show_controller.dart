@@ -17,6 +17,7 @@ import '../model/importer.dart';
 import '../model/mix.dart';
 import '../model/song_info.dart';
 import '../model/store.dart';
+import '../model/tempo_map.dart';
 import '../model/waveform.dart';
 import 'stage_cues.dart';
 
@@ -976,6 +977,7 @@ class ShowController extends ChangeNotifier {
     if (info == null) return;
     final bpm = info.bpm;
     if (bpm != null && bpm >= 20 && bpm <= 400) chart.bpm = bpm;
+    chart.tempoChanges = normalizeTempoChanges(info.tempoChanges, chart.bpm);
     final m = _tsRe.firstMatch(info.timeSignature.trim());
     if (m != null) {
       chart.beatsPerBar = int.parse(m.group(1)!).clamp(1, 16);
@@ -997,6 +999,21 @@ class ShowController extends ChangeNotifier {
       changed = true;
     }
     if (!changed) return;
+    try {
+      writeSongInfo(song.folder, info);
+    } catch (_) {
+      return;
+    }
+    _infos.remove(song.id);
+    final chart = _charts[song.id];
+    if (chart != null) unifyTiming(song, chart);
+    notifyListeners();
+  }
+
+  /// Grava as mudanças de BPM (spec 0014) nos dados da música; vale já para o Palco e a Montagem.
+  void setTempoChanges(Song song, List<TempoChange> changes) {
+    final info = infoOf(song) ?? SongInfo(id: song.id, title: song.title);
+    info.tempoChanges = normalizeTempoChanges(changes, info.bpm ?? _charts[song.id]?.bpm ?? 120);
     try {
       writeSongInfo(song.folder, info);
     } catch (_) {
