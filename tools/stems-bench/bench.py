@@ -17,7 +17,10 @@ PRECO_S = {"T4": 0.000150, "L4": 0.000206, "A10": 0.000275, "L40S": 0.000553}
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "libsndfile1")
-    .pip_install("audio-separator[gpu]==0.47.0", "numpy", "soundfile")
+    # Torch com CUDA 12.4 primeiro: sem isso o pip traz torch com CUDA 13, que o
+    # driver do Modal pode não aceitar, e a separação cai em CPU (muito lenta) sem avisar.
+    .pip_install("torch==2.5.1", "torchaudio==2.5.1", index_url="https://download.pytorch.org/whl/cu124")
+    .pip_install("audio-separator[gpu]==0.47.0", "numpy<2.3", "soundfile")
 )
 app = modal.App("playvs-stems-bench", image=image)
 
@@ -40,14 +43,21 @@ def _rodar(seconds: int, perfil: str) -> dict:
     import os
     import tempfile
 
+    import torch
     from audio_separator.separator import Separator
 
+    # Falha logo se não houver GPU, em vez de rodar horas em CPU.
+    print(f"[bench] cuda={torch.cuda.is_available()} torch={torch.__version__}", flush=True)
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA indisponível no contêiner: a separação cairia em CPU")
+    print(f"[bench] gpu={torch.cuda.get_device_name(0)}; perfil={perfil}", flush=True)
     d = tempfile.mkdtemp()
     entrada = os.path.join(d, "entrada.wav")
     _sintetico(seconds, entrada)
     t0 = time.perf_counter()
     sep = Separator(output_dir=d, output_format="WAV")
     sep.load_model(MODELOS[perfil])
+    print("[bench] modelo carregado", flush=True)
     t1 = time.perf_counter()
     saidas = sep.separate(entrada)
     t2 = time.perf_counter()
@@ -60,17 +70,17 @@ def _rodar(seconds: int, perfil: str) -> dict:
     }
 
 
-@app.function(gpu="L4", timeout=900)
+@app.function(gpu="L4", timeout=600)
 def l4(seconds: int, perfil: str) -> dict:
     return _rodar(seconds, perfil)
 
 
-@app.function(gpu="T4", timeout=900)
+@app.function(gpu="T4", timeout=600)
 def t4(seconds: int, perfil: str) -> dict:
     return _rodar(seconds, perfil)
 
 
-@app.function(gpu="A10", timeout=900)
+@app.function(gpu="A10", timeout=600)
 def a10(seconds: int, perfil: str) -> dict:
     return _rodar(seconds, perfil)
 
