@@ -58,6 +58,12 @@ describe('login e sessão', () => {
     expect([a.status, await j(a)]).toEqual([b.status, await j(b)]);
     expect(a.status).toBe(401);
   });
+  it('com BLOQUEIO_LOGIN=desligado, senhas erradas não bloqueiam o login certo', async () => {
+    await criaAdmin();
+    env = { ...env, BLOQUEIO_LOGIN: 'desligado' };
+    for (let i = 0; i < 8; i++) expect((await chama('/api/login', { body: { email: 'fabiano@ex.com', senha: 'errada-errada' } })).status).toBe(401);
+    expect((await chama('/api/login', { body: { email: 'fabiano@ex.com', senha: 'senha-bem-longa' } })).status).toBe(200);
+  });
   it('bloqueia depois de 5 falhas e libera com o tempo', async () => {
     await criaAdmin();
     for (let i = 0; i < 5; i++) await chama('/api/login', { body: { email: 'fabiano@ex.com', senha: 'errada-errada' } });

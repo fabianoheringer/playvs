@@ -62,7 +62,7 @@ marketplace; catálogo público; app móvel do gerenciador; vídeo (issue #13); 
 ### Direitos autorais e segurança
 | # | Requisito | |
 |---|---|---|
-| R21 | Tudo é **privado por padrão**; só compartilha com quem o dono convida. Sem catálogo ou link aberto | Obrigatório |
+| R21 | Tudo é **privado por padrão**; só compartilha com quem o dono convida. Sem catálogo ou link aberto | Obrigatório | **Mudança 28/12/2026 (pedido do Fabiano): por enquanto a biblioteca é global; toda música criada fica disponível a todos os usuários logados, que podem ver e editar. Privacidade e convites voltam na E7.
 | R22 | Termos de uso: o usuário declara ter direito sobre o que envia (stems próprios, de banda, ou com licença); proibido subir áudio de terceiros sem direito. Canal de denúncia/remoção (notice-and-takedown) e e-mail de contato | Obrigatório |
 | R23 | Admin remove conteúdo denunciado e suspende conta; log de auditoria | Obrigatório |
 | R24 | HTTPS sempre; arquivos em armazenamento privado com URLs assinadas e curtas; limite de tipo, tamanho e taxa de envio; validação do arquivo | Obrigatório |

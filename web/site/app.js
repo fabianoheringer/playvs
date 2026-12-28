@@ -20,6 +20,7 @@ const MSGS = {
   dropbox_indisponivel: 'Dropbox indisponível, tente de novo.',
   tamanho_diferente: 'O envio veio incompleto; tente de novo.',
   envio_nao_encontrado: 'O envio não chegou ao Dropbox; tente de novo.',
+  sem_permissao: 'Só o dono da música ou um administrador pode fazer isso.',
   nao_pode_em_si_mesmo: 'Você não pode desativar nem rebaixar a si mesmo.',
 };
 let token = localStorage.getItem('pt_token');
@@ -55,6 +56,8 @@ function sair() { token = null; eu = null; localStorage.removeItem('pt_token'); 
 
 const fmtTam = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : (n / 1e6).toFixed(1) + ' MB');
 let editando = null;
+let leitura = false;
+const podeAlterar = (m) => eu.papel === 'admin' || m.ownerId === eu.id;
 
 async function carregaArquivos() {
   const id = editando;
@@ -72,11 +75,12 @@ async function carregaArquivos() {
     const cor = document.createElement('input'); cor.type = 'color'; cor.value = a.color || '#888888'; cor.style.width = '3rem';
     const salva = () => api('/api/songs/' + id + '/files/' + a.id, { method: 'PATCH', body: { label: rot.value, kind: tipo.value, color: cor.value } }).catch(falha);
     rot.onchange = tipo.onchange = cor.onchange = salva;
+    if (leitura) rot.disabled = tipo.disabled = cor.disabled = true;
     tr.insertCell().append(rot); tr.insertCell().append(tipo); tr.insertCell().append(cor);
     tr.insertCell().textContent = fmtTam(a.size);
     const ac = tr.insertCell();
     if (a.ready) ac.append(btn('Baixar', async () => { try { window.open((await api('/api/songs/' + id + '/files/' + a.id + '/download')).url, '_blank', 'noopener'); } catch (e) { falha(e); } }), ' ');
-    ac.append(btn('Remover', async () => {
+    if (!leitura) ac.append(btn('Remover', async () => {
       if (!confirm('Remover "' + a.name + '"?')) return;
       try { await api('/api/songs/' + id + '/files/' + a.id, { method: 'DELETE' }); carregaArquivos(); } catch (e) { falha(e); }
     }));
@@ -188,6 +192,8 @@ async function criaComStems(corpo) {
   }
 }
 function limpaForm() {
+  leitura = false; for (const el of $('f-musica').elements) el.disabled = false;
+  $('m-salvar').classList.remove('oculto'); $('envio').classList.remove('oculto');
   novos = []; mostraNovos(); $('novos').classList.remove('oculto');
   editando = null; $('arquivos').classList.add('oculto'); $('f-musica').reset();
   $('m-titulo').textContent = 'Nova música'; $('m-salvar').textContent = 'Criar música'; $('envio-estado').textContent = '';
@@ -224,11 +230,11 @@ async function carregaMusicas() {
     const ac = document.createElement('div'); ac.className = 'acoes';
     const run = (fn) => async () => { try { await fn(); msg(''); carregaMusicas(); } catch (e) { falha(e); } };
     if (lix) {
-      ac.append(btn('Restaurar', run(() => api('/api/songs/' + m.id + '/restore', { method: 'POST' })), 'mini'),
-        btn('Apagar de vez', run(async () => { if (confirm('Apagar "' + m.title + '" para sempre? Não dá para desfazer.')) await api('/api/songs/' + m.id + '?permanent=1', { method: 'DELETE' }); }), 'mini risco'));
+      ac.append(...(podeAlterar(m) ? [btn('Restaurar', run(() => api('/api/songs/' + m.id + '/restore', { method: 'POST' })), 'mini'),
+        btn('Apagar de vez', run(async () => { if (confirm('Apagar "' + m.title + '" para sempre? Não dá para desfazer.')) await api('/api/songs/' + m.id + '?permanent=1', { method: 'DELETE' }); }), 'mini risco')] : []));
     } else {
-      ac.append(btn('Abrir', () => abreEdicao(m), 'mini'), btn('Duplicar', run(() => api('/api/songs/' + m.id + '/duplicate', { method: 'POST' })), 'mini'),
-        btn('Excluir', run(() => api('/api/songs/' + m.id, { method: 'DELETE' })), 'mini risco'));
+      ac.append(btn(podeAlterar(m) ? 'Abrir' : 'Ver', () => abreEdicao(m), 'mini'), btn('Duplicar', run(() => api('/api/songs/' + m.id + '/duplicate', { method: 'POST' })), 'mini'),
+        ...(podeAlterar(m) ? [btn('Excluir', run(() => api('/api/songs/' + m.id, { method: 'DELETE' })), 'mini risco')] : []));
     }
     li.append(info, ac);
     ul.append(li);
@@ -240,6 +246,10 @@ function abreEdicao(m) {
   editando = m.id; const f = $('f-musica'); $('novos').classList.add('oculto');
   for (const k of ['title', 'artist', 'genre', 'originalKey', 'timeSignature', 'language', 'notes']) f.elements[k].value = m[k] || '';
   f.elements.bpm.value = m.bpm ?? ''; f.elements.tags.value = m.tags.join(', ');
+  leitura = !podeAlterar(m);
+  for (const el of f.elements) el.disabled = leitura;
+  $('m-cancela').disabled = false;
+  $('m-salvar').classList.toggle('oculto', leitura); $('envio').classList.toggle('oculto', leitura);
   $('m-titulo').textContent = m.title; $('m-salvar').textContent = 'Salvar';
   $('arquivos').classList.remove('oculto'); $('dlg').showModal(); carregaArquivos().catch(falha);
 }
