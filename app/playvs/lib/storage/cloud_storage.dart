@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../model/importer.dart' show kChartName, kConvertedDir, kManifestName;
 import '../model/song_info.dart';
-import 'dropbox_storage.dart' show dropboxContentHash;
+import 'library_files.dart';
 import 'library_storage.dart';
 import 'site_session.dart';
 

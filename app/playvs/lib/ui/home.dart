@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
+import '../storage/site_session.dart';
 import '../update/update_controller.dart';
 import 'arrange_screen.dart';
+import 'login_gate.dart';
 import 'mixer_screen.dart';
 import 'outputs_screen.dart';
 import 'setlist_screen.dart';
@@ -17,9 +19,12 @@ import 'update_dialog.dart';
 import 'widgets/status_strip.dart';
 
 class PlayvsApp extends StatelessWidget {
-  const PlayvsApp({super.key, required this.controller, this.updates});
+  const PlayvsApp({super.key, required this.controller, this.updates, this.session});
   final ShowController controller;
   final UpdateController? updates;
+
+  /// Conta do PlayTracks: com ela, o app só abre depois de entrar (sem ela, abre direto: testes).
+  final SiteSession? session;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -32,7 +37,9 @@ class PlayvsApp extends StatelessWidget {
           const SingleActivator(LogicalKeyboardKey.space): const DoNothingAndStopPropagationIntent(),
         },
         theme: buildTheme(),
-        home: HomeShell(controller: controller, updates: updates),
+        home: session == null
+            ? HomeShell(controller: controller, updates: updates)
+            : LoginGate(session: session!, child: HomeShell(controller: controller, updates: updates)),
       );
 }
 

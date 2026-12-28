@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:path/path.dart' as p;
 
 import 'secret_box.dart';
@@ -88,6 +89,7 @@ class SiteSession {
     _token = d?['token'] as String?;
     email = d?['email'] as String?;
     name = d?['name'] as String?;
+    signedInNotifier = ValueNotifier<bool>(_token != null);
   }
   final SiteTokenStore store;
   final String api;
@@ -97,6 +99,9 @@ class SiteSession {
   String? _token;
   String? email;
   String? name;
+
+  /// Muda quando a sessão abre ou fecha (entrar, sair, token vencido): a tela de entrada escuta.
+  late final ValueNotifier<bool> signedInNotifier;
 
   bool get signedIn => _token != null;
 
@@ -115,6 +120,7 @@ class SiteSession {
       // token vencido ou revogado: esquece, a pessoa entra de novo (nada baixado é apagado)
       _token = null;
       store.clear();
+      signedInNotifier.value = false;
     }
     final code = (j['error'] ?? '') as String;
     return SiteException(_msgs[code] ?? 'O site respondeu ${res.statusCode}${code.isEmpty ? '' : ' ($code)'}.',
@@ -138,12 +144,14 @@ class SiteSession {
     this.email = (u['email'] ?? email.trim()) as String;
     name = (u['nome'] ?? u['name'] ?? '') as String;
     store.save({'token': _token, 'email': this.email, 'name': name});
+    signedInNotifier.value = true;
   }
 
   Future<void> signOut() async {
     final t = _token;
     _token = null;
     store.clear();
+    signedInNotifier.value = false;
     if (t == null) return;
     try {
       final r = await _http.postUrl(Uri.parse('$api/api/logout'));

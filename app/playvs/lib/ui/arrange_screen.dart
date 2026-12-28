@@ -19,7 +19,6 @@ import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
-import 'library_dialog.dart';
 import 'lyrics_panel.dart';
 import '../storage/cloud_storage.dart';
 import '../storage/site_session.dart';
@@ -270,7 +269,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   Future<void> _cloudSync(Song song, {bool afterSave = false}) async {
     final deps = SiteDeps.instance;
     if (!deps.session.signedIn) {
-      if (!afterSave) _say('Entre na conta em Setlist > Adicionar música para sincronizar com a nuvem.', error: true);
+      if (!afterSave) _say('Sem sessão do PlayTracks: feche e abra o app para entrar de novo.', error: true);
       return;
     }
     if (!afterSave && dirty) {
@@ -583,87 +582,99 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     return Padding(
       padding: const EdgeInsets.all(10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(
-            child: Text('Montagem: ${song.title}',
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-          ),
-          if (dirty)
-            const Flexible(
-              child: Text('alterações não salvas  ',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: PvColors.warning)),
-            ),
+        // Largo (notebook): título e botões na mesma linha. Estreito (iPad): os botões vão para uma
+        // segunda linha, em vez de sair da tela (o Sincronizar ficava cortado).
+        LayoutBuilder(builder: (context, box) {
+          final actions = <Widget>[
           _generateMenu(song, d),
-          const SizedBox(width: 8),
-          IconButton(
-            key: const Key('arrange-song-info'),
-            tooltip: 'Dados da música (artista, gênero, tom, BPM...)',
-            icon: const Icon(Icons.info_outline),
-            onPressed: () async {
-              if (await showSongInfoDialog(context, song) && mounted) _say('Dados da música salvos.');
-            },
-          ),
-          IconButton(
-            key: const Key('arrange-library'),
-            tooltip: c.isPlaying ? 'Pare a música para enviar' : 'Enviar para a biblioteca (Dropbox)',
-            icon: const Icon(Icons.cloud_upload_outlined),
-            onPressed: () => showLibraryDialog(context, song, playing: c.isPlaying),
-          ),
-          const SizedBox(width: 8),
-          Tooltip(
-            message: 'Letra da música inteira, por seção',
-            child: OutlinedButton.icon(
-              key: const Key('arrange-lyrics'),
-              onPressed: () => setState(() {
-                draft ??= _fromAnalysis(song); // BPM e compasso vêm dos dados da música
-                lyricsMode = !lyricsMode;
-              }),
-              icon: Icon(lyricsMode ? Icons.grid_view : Icons.lyrics),
-              label: Text(lyricsMode ? 'Compassos' : 'Letras'),
+            IconButton(
+              key: const Key('arrange-song-info'),
+              tooltip: 'Dados da música (artista, gênero, tom, BPM...)',
+              icon: const Icon(Icons.info_outline),
+              onPressed: () async {
+                if (await showSongInfoDialog(context, song) && mounted) _say('Dados da música salvos.');
+              },
             ),
-          ),
-          const SizedBox(width: 8),
-          Tooltip(
-            message: guideStemOf(song) == null
-                ? 'Esta música não tem stem guia'
-                : c.isPlaying
-                        ? 'Pare a música para analisar'
-                        : 'Seções pela guia: acha as falas (Intro, Verso, Refrão...) e propõe as seções',
-            child: OutlinedButton.icon(
-              key: const Key('arrange-guide-sections'),
-              onPressed: guideStemOf(song) == null || c.isPlaying ? null : () => _suggestFromGuide(song, d ?? _fromAnalysis(song)),
-              icon: const Icon(Icons.record_voice_over),
-              label: const Text('Seções'),
-            ),
-          ),
-          if (dirty) ...[
-            const SizedBox(width: 8),
             Tooltip(
-              message: 'Voltar ao que está salvo no arquivo',
-              child: TextButton(
-                key: const Key('arrange-discard'),
-                onPressed: () => _discard(song),
-                child: const Text('Descartar'),
+              message: 'Letra da música inteira, por seção',
+              child: OutlinedButton.icon(
+                key: const Key('arrange-lyrics'),
+                onPressed: () => setState(() {
+                  draft ??= _fromAnalysis(song); // BPM e compasso vêm dos dados da música
+                  lyricsMode = !lyricsMode;
+                }),
+                icon: Icon(lyricsMode ? Icons.grid_view : Icons.lyrics),
+                label: Text(lyricsMode ? 'Compassos' : 'Letras'),
               ),
             ),
-          ],
-          const SizedBox(width: 8),
-          Tooltip(
-            message: 'Sincronizar seções, cifra e letras com a nuvem',
-            child: IconButton(
-              key: const Key('arrange-cloud-sync'),
-              onPressed: c.isPlaying ? null : () => _cloudSync(song),
-              icon: const Icon(Icons.sync),
+            Tooltip(
+              message: guideStemOf(song) == null
+                  ? 'Esta música não tem stem guia'
+                  : c.isPlaying
+                          ? 'Pare a música para analisar'
+                          : 'Seções pela guia: acha as falas (Intro, Verso, Refrão...) e propõe as seções',
+              child: OutlinedButton.icon(
+                key: const Key('arrange-guide-sections'),
+                onPressed: guideStemOf(song) == null || c.isPlaying ? null : () => _suggestFromGuide(song, d ?? _fromAnalysis(song)),
+                icon: const Icon(Icons.record_voice_over),
+                label: const Text('Seções'),
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            key: const Key('arrange-save'),
-            onPressed: d != null && dirty ? () => _save(song) : null,
-            icon: const Icon(Icons.save),
-            label: const Text('Salvar'),
-          ),
-        ]),
+            if (dirty) ...[
+              Tooltip(
+                message: 'Voltar ao que está salvo no arquivo',
+                child: TextButton(
+                  key: const Key('arrange-discard'),
+                  onPressed: () => _discard(song),
+                  child: const Text('Descartar'),
+                ),
+              ),
+            ],
+            Tooltip(
+              message: 'Sincronizar seções, cifra e letras com a nuvem',
+              child: OutlinedButton.icon(
+                key: const Key('arrange-cloud-sync'),
+                onPressed: c.isPlaying ? null : () => _cloudSync(song),
+                icon: const Icon(Icons.sync),
+                label: const Text('Sincronizar'),
+              ),
+            ),
+            FilledButton.icon(
+              key: const Key('arrange-save'),
+              onPressed: d != null && dirty ? () => _save(song) : null,
+              icon: const Icon(Icons.save),
+              label: const Text('Salvar'),
+            ),
+          ];
+          if (box.maxWidth >= 1300) {
+            return Row(children: [
+              Expanded(
+                child: Text('Montagem: ${song.title}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+              ),
+              if (dirty)
+                const Flexible(
+                  child: Text('alterações não salvas  ',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: PvColors.warning)),
+                ),
+              for (final w in actions) ...[w, const SizedBox(width: 8)],
+            ]);
+          }
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+      Expanded(
+        child: Text('Montagem: ${song.title}',
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+      ),
+      if (dirty)
+        const Flexible(
+          child: Text('alterações não salvas  ',
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: PvColors.warning)),
+        ),
+    ]),
+            Wrap(spacing: 8, runSpacing: 6, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
+          ]);
+        }),
         if (message != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),

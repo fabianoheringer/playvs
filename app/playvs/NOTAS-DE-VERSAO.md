@@ -3,6 +3,12 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.20.0 – 28/12/2026
+- Login ao abrir: o app pede e-mail e senha da conta do PlayTracks antes de tudo. Só o primeiro acesso precisa de internet; depois a sessão fica guardada e o app abre e toca sem rede. Sair da conta (em Adicionar música) volta para essa tela.
+- "Adicionar música" não pede mais login: usa a conta de quem entrou.
+- Montagem: o botão "Sincronizar" (seções, cifra e letras com a nuvem) agora tem nome e fica visível; os botões da barra passam para uma segunda linha quando a tela é estreita, como no iPad.
+- Saiu o botão antigo "Enviar para a biblioteca (Dropbox)" e o login por código de acesso: a biblioteca é a do site.
+
 ## 0.19.1 – 28/12/2026
 - Palco: uma só linha do tempo, sem a faixa em miniatura de cima. Ela mostra 16 compassos com seções, onda e acordes, e rola sozinha com a música (no começo o áudio fica colado na borda esquerda, sem espaço vazio). Toque num bloco para trocar de seção no fim do compasso.
 - Palco: a setlist fica logo abaixo das abas e os controles de tocar em seguida.
