@@ -17,6 +17,7 @@ import '../model/importer.dart';
 import '../model/mix.dart';
 import '../model/song_info.dart';
 import '../model/store.dart';
+import '../model/tempo_map.dart';
 import '../model/waveform.dart';
 import 'stage_cues.dart';
 
@@ -135,7 +136,9 @@ class ShowController extends ChangeNotifier {
 
   /// Posição da música atual em segundos, interpolada entre leituras quando toca.
   double positionSeconds([DateTime? now]) {
-    if (!status.open || !loaded) return 0;
+    if (!status.open) return 0;
+    // Recarregando por um pedido de posição (clique ou arraste na Montagem): vale o ponto pedido.
+    if (!loaded) return _seeking ? (_seekTarget ?? 0) : 0;
     var s = status.songPositionSample / rate;
     // Logo depois de mudar a posição, o motor ainda pode mostrar a antiga por alguns blocos.
     final seek = _seekFrame;
@@ -463,6 +466,7 @@ class ShowController extends ChangeNotifier {
   /// e volta a tocar; parado, só posiciona. Pedidos seguidos (arrastar a barra) viram o último.
   Future<void> seekCurrent(double seconds) async {
     _pendingSeek = seconds;
+    _seekTarget = seconds; // enquanto o motor recarrega, a posição mostrada é a pedida (não volta a 0)
     if (_seeking) return;
     _seeking = true;
     try {
@@ -473,8 +477,11 @@ class ShowController extends ChangeNotifier {
       }
     } finally {
       _seeking = false;
+      _seekTarget = null;
+      notifyListeners();
     }
   }
+  double? _seekTarget;
 
   /// "Fim da música aqui" (spec 0004, R37): a música [song] passa a acabar em [seconds]; nulo
   /// ("Tirar o fim") volta ao fim dos arquivos. Só o manifesto e o app.json mudam. Tocando, para
@@ -797,6 +804,16 @@ class ShowController extends ChangeNotifier {
     return null;
   }
 
+  /// Música do app com o mesmo título e artista (sem acento nem caixa), para não duplicar a que já existe.
+  Song? songLike(String title, String artist, String Function(String) norm) {
+    final t = norm(title), a = norm(artist);
+    for (final x in data.songs.values) {
+      final i = infoOf(x);
+      if (norm(i?.title.isNotEmpty == true ? i!.title : x.title) == t && norm(i?.artist ?? '') == a) return x;
+    }
+    return null;
+  }
+
   /// A música já está na setlist atual?
   bool isInSetlist(Song song) => setlist?.entries.any((e) => e.songId == song.id) ?? false;
 
@@ -960,6 +977,7 @@ class ShowController extends ChangeNotifier {
     if (info == null) return;
     final bpm = info.bpm;
     if (bpm != null && bpm >= 20 && bpm <= 400) chart.bpm = bpm;
+    chart.tempoChanges = normalizeTempoChanges(info.tempoChanges, chart.bpm);
     final m = _tsRe.firstMatch(info.timeSignature.trim());
     if (m != null) {
       chart.beatsPerBar = int.parse(m.group(1)!).clamp(1, 16);
@@ -981,6 +999,21 @@ class ShowController extends ChangeNotifier {
       changed = true;
     }
     if (!changed) return;
+    try {
+      writeSongInfo(song.folder, info);
+    } catch (_) {
+      return;
+    }
+    _infos.remove(song.id);
+    final chart = _charts[song.id];
+    if (chart != null) unifyTiming(song, chart);
+    notifyListeners();
+  }
+
+  /// Grava as mudanças de BPM (spec 0014) nos dados da música; vale já para o Palco e a Montagem.
+  void setTempoChanges(Song song, List<TempoChange> changes) {
+    final info = infoOf(song) ?? SongInfo(id: song.id, title: song.title);
+    info.tempoChanges = normalizeTempoChanges(changes, info.bpm ?? _charts[song.id]?.bpm ?? 120);
     try {
       writeSongInfo(song.folder, info);
     } catch (_) {

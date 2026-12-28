@@ -1,6 +1,10 @@
 // Dados do app (spec 0004, "Dados do app"): músicas, setlists, mix, tom do dia e saída.
 // Gravados em app.json com "format": 1.
+import 'dart:io' show Platform;
+
+import '../engine/engine.dart' show DeviceType;
 import 'audio_analysis.dart';
+import 'container_path.dart';
 
 class StemInfo {
   StemInfo({required this.id, required this.file, required this.role, required this.bus, this.channels = 1});
@@ -59,8 +63,8 @@ class Song {
   factory Song.fromJson(Map<String, dynamic> j) => Song(
         id: j['id'] as String,
         title: j['title'] as String,
-        folder: j['folder'] as String,
-        manifestPath: j['manifestPath'] as String,
+        folder: rebaseContainerPath(j['folder'] as String),
+        manifestPath: rebaseContainerPath(j['manifestPath'] as String),
         frames: (j['frames'] as num?)?.toInt() ?? 0,
         endFrame: (j['endFrame'] as num?)?.toInt(),
         stems: [for (final s in (j['stems'] as List? ?? const [])) StemInfo.fromJson(s as Map<String, dynamic>)],
@@ -68,7 +72,7 @@ class Song {
           for (final e in (j['mix'] as Map<String, dynamic>? ?? const {}).entries)
             e.key: MixSetting.fromJson(e.value as Map<String, dynamic>)
         },
-        chartPath: j['chartPath'] as String?,
+        chartPath: j['chartPath'] == null ? null : rebaseContainerPath(j['chartPath'] as String),
         analysis: j['analysis'] is Map<String, dynamic>
             ? SongAnalysis.fromJson(j['analysis'] as Map<String, dynamic>)
             : null,
@@ -157,7 +161,7 @@ class Setlist {
 
 class OutputSettings {
   OutputSettings({
-    this.deviceType = 1,
+    int? deviceType,
     this.deviceName = '',
     this.bufferFrames = 256,
     this.clickChannel = 0,
@@ -166,9 +170,9 @@ class OutputSettings {
     this.bandGainDb = 0,
     this.loopbackInput = -1,
     this.writeLog = true,
-  });
+  }) : deviceType = deviceType ?? DeviceType.platformDefault;
   factory OutputSettings.fromJson(Map<String, dynamic> j) => OutputSettings(
-        deviceType: (j['deviceType'] as num?)?.toInt() ?? 1,
+        deviceType: Platform.isIOS ? DeviceType.ios : (j['deviceType'] as num?)?.toInt(),
         deviceName: (j['deviceName'] ?? '') as String,
         bufferFrames: (j['bufferFrames'] as num?)?.toInt() ?? 256,
         clickChannel: (j['clickChannel'] as num?)?.toInt() ?? 0,

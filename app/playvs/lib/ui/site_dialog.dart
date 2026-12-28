@@ -4,7 +4,6 @@
 // enviadas à nuvem e só então na setlist). Nunca com a música tocando (R17).
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -14,8 +13,7 @@ import '../model/store.dart';
 import '../storage/cloud_storage.dart';
 import '../storage/library_storage.dart';
 import '../storage/site_session.dart';
-import '../storage/uuid.dart';
-import 'library_dialog.dart' show readSongInfoSafe;
+import 'create_song_dialog.dart';
 
 /// O que a janela usa de fora; os testes trocam.
 class SiteDeps {
@@ -126,7 +124,7 @@ class _SiteDialogState extends State<_SiteDialog> {
       setState(() {
         _songs = s;
         _busy = false;
-        _message = s.isEmpty ? 'A biblioteca está vazia. Use "Enviar do computador" ou o site (playtracks.pages.dev).' : null;
+        _message = s.isEmpty ? 'A biblioteca está vazia. Use "Criar nova música" ou o site (playtracks.pages.dev).' : null;
         _error = false;
       });
     } on SiteException catch (e) {
@@ -182,6 +180,12 @@ class _SiteDialogState extends State<_SiteDialog> {
       _say('"${s.info.title}" já está na setlist.');
       return;
     }
+    // Outra música do app com o mesmo título e artista (que não veio desta da nuvem): não duplica.
+    final like = have == null ? widget.c.songLike(s.info.title, s.info.artist, _norm) : null;
+    if (like != null && !p.equals(like.folder, dest)) {
+      _say('Já existe "${like.title}" no app (mesmo título e artista). Não adicionei de novo.', error: true);
+      return;
+    }
     final cancel = CancelToken();
     setState(() {
       _cancel = cancel;
@@ -228,83 +232,18 @@ class _SiteDialogState extends State<_SiteDialog> {
 
   String _norm(String v) => normalizeTitle(v);
 
-  /// Pastas do computador: copia só os WAV/MP3 para a pasta do app (a original não é tocada),
-  /// converte para 48 kHz descartando a cópia, envia à nuvem e põe na setlist.
-  Future<void> _upload() async {
-    final dirs = [for (final d in await getDirectoryPaths(confirmButtonText: 'Enviar para a biblioteca')) ?d];
-    if (dirs.isEmpty) return;
-    final ok = <String>[];
-    final bad = <String>[];
-    final cancel = CancelToken();
-    setState(() => _cancel = cancel);
-    // Músicas que já existem: na nuvem (lista aberta) ou no app. Pelo título, sem acento nem caixa.
-    final known = <String, String>{
-      for (final s in _songs ?? const <LibrarySong>[]) _norm(s.info.title): 'na biblioteca',
-      for (final x in widget.c.data.songs.values) _norm(x.title): 'no app',
-    };
-    for (final dir in dirs) {
-      final name = p.basename(dir);
-      if (cancel.cancelled) break;
-      final dest = p.join(uploadedRoot(deps.dataDir), siteFolderName(name));
-      var info = readSongInfoSafe(dest);
-      // Retomar um envio que parou antes é permitido (a pasta já é desta música); música repetida não.
-      final resuming = info != null;
-      if (!resuming && known.containsKey(_norm(name))) {
-        bad.add('$name: já existe ${known[_norm(name)]}');
-        continue;
-      }
-      setState(() {
-        _busy = true;
-        _canCancel = true;
-        _progress = null;
-        _message = 'Lendo "$name"...';
-        _error = false;
-      });
-      try {
-        if (info == null) {
-          info = SongInfo(id: newUuid(), title: name);
-          Directory(dest).createSync(recursive: true);
-          for (final f in Directory(dir).listSync().whereType<File>()) {
-            final ext = p.extension(f.path).toLowerCase();
-            if (ext == '.wav' || ext == '.mp3') await f.copy(p.join(dest, p.basename(f.path)));
-          }
-          writeSongInfo(dest, info);
-        }
-        if (widget.c.songInFolder(dest) == null) {
-          if (mounted) {
-            setState(() {
-              _canCancel = false;
-              _message = 'Convertendo "$name" para 48 kHz...';
-            });
-          }
-          final problems = await widget.c.addFolders([dest], discardOriginals: true);
-          if (widget.c.songInFolder(dest) == null) {
-            bad.add('$name: ${problems.isEmpty ? 'não consegui importar' : problems.join('; ')}');
-            continue;
-          }
-          if (mounted) setState(() => _canCancel = true);
-        }
-        if (mounted) setState(() => _message = 'Enviando "$name" para a nuvem...');
-        await _storage.uploadWithChart(dest, cancel: cancel, onProgress: (done, total) {
-          if (mounted) setState(() => _progress = total == 0 ? 1 : done / total);
-        });
-        widget.c.addToSetlist(widget.c.songInFolder(dest)!);
-        ok.add(name);
-      } on SiteCancelled {
-        bad.add('$name: cancelado (o que já subiu não repete)');
-        break;
-      } on SiteException catch (e) {
-        bad.add('$name: ${e.code == 'musica_duplicada' ? 'já existe na biblioteca' : e.message}');
-      } catch (e) {
-        bad.add('$name: $e');
-      }
-    }
+  /// "Criar nova música" (spec 0013): janela com os dados e os stems (arquivos, pasta ou .zip).
+  Future<void> _create() async {
+    final title = await showCreateSongDialog(
+      context,
+      c: widget.c,
+      cloud: _storage,
+      root: uploadedRoot(deps.dataDir),
+      existing: [for (final s in _songs ?? const <LibrarySong>[]) (title: s.info.title, artist: s.info.artist)],
+    );
+    if (!mounted) return;
     await _load();
-    final parts = [
-      if (ok.isNotEmpty) 'Enviadas e na setlist: ${ok.join(', ')}.',
-      if (bad.isNotEmpty) 'Não entrou: ${bad.join(' | ')}.',
-    ];
-    _say(parts.join(' '), error: bad.isNotEmpty);
+    if (title != null) _say('Criada e na setlist: "$title".');
   }
 
   bool _inSetlist(LibrarySong s) {
@@ -364,9 +303,9 @@ class _SiteDialogState extends State<_SiteDialog> {
                 const SizedBox(width: 8),
                 OutlinedButton.icon(
                   key: const Key('site-upload'),
-                  onPressed: _busy ? null : _upload,
-                  icon: const Icon(Icons.upload_file),
-                  label: const Text('Enviar do computador'),
+                  onPressed: _busy ? null : _create,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Criar nova música'),
                 ),
               ]),
               for (final s in _filtered())

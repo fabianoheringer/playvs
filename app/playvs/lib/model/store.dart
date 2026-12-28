@@ -10,7 +10,23 @@ import 'app_data.dart';
 String defaultDataDir() {
   final env = Platform.environment;
   if (Platform.isWindows && (env['APPDATA'] ?? '').isNotEmpty) return p.join(env['APPDATA']!, 'playvs');
-  return p.join(env['HOME'] ?? Directory.systemTemp.path, '.playvs');
+  final home = env['HOME'] ?? Directory.systemTemp.path;
+  if (Platform.isIOS && p.basename(home) == 'tmp') {
+    // No iPad o HOME do app é a pasta tmp do contêiner, que o iOS esvazia sozinho. Os dados ficam
+    // em Library/Application Support (sem apagar sozinho); o que já estava em tmp/.playvs vai junto.
+    final safe = p.join(p.dirname(home), 'Library', 'Application Support', 'playvs');
+    final old = Directory(p.join(home, '.playvs'));
+    try {
+      if (!Directory(safe).existsSync() && old.existsSync()) {
+        Directory(p.dirname(safe)).createSync(recursive: true);
+        old.renameSync(safe);
+      }
+    } catch (_) {
+      // sem mover: o app abre vazio em vez de cair
+    }
+    return safe;
+  }
+  return p.join(home, '.playvs');
 }
 
 class AppStore {

@@ -1,15 +1,21 @@
 // Interface do motor vista pelo app (spec 0004, Design). Duas implementações: a ponte nativa
 // (FfiEngine, com áudio) e o motor falso (FakeEngine, para testes e modo de demonstração).
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 /// Tipos de aparelho (PV_DEVICE_* de engine.h).
 class DeviceType {
   static const int asio = 1;
   static const int wasapiExclusive = 2;
+  static const int ios = 3;
+
+  /// Tipo padrão da plataforma (iPad: CoreAudio; Windows: ASIO).
+  static int get platformDefault => Platform.isIOS ? ios : asio;
   static String name(int t) => switch (t) {
         asio => 'ASIO',
         wasapiExclusive => 'WASAPI exclusivo',
+        ios => 'CoreAudio (iPad)',
         _ => 'tipo $t',
       };
 }

@@ -62,3 +62,12 @@ if(TARGET playvs_device_juce)
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON)
 endif()
+
+if(TARGET playvs_device_ios)
+  # iPad: biblioteca estática, ligada ao app com -force_load (app/native/build-ios.sh junta o
+  # motor e o gerador de stems nela). O Dart acha os pvb_* por DynamicLibrary.process().
+  add_library(playvs_bridge STATIC src/bridge_ios.mm $<TARGET_OBJECTS:playvs_bridge_core> $<TARGET_OBJECTS:playvs_drmp3>)
+  target_include_directories(playvs_bridge PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(playvs_bridge PRIVATE playvs_bridge_core playvs_device_ios)
+  target_compile_options(playvs_bridge PRIVATE -fobjc-arc -Wall)
+endif()
