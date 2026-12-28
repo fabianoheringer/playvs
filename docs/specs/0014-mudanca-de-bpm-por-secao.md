@@ -51,7 +51,7 @@ click é um stem gravado, já traz o andamento).
 
 ## Critérios de aceite (viram testes antes do código)
 - A1. Lista vazia: `beatToSeconds` igual ao valor atual em 1000 batidas aleatórias.
-- A2. 100 BPM até o compasso 5 e 50 BPM depois, 4/4: `barStartSeconds(4)` = 9,6 s; `barStartSeconds(6)` = 9,6 + 2·4,8 = 19,2 s; `secondsToBeat` é a inversa em ida e volta.
+- A2. 100 BPM até o compasso 5 e 50 BPM depois, 4/4: `barStartSeconds(4)` = 9,6 s; `barStartSeconds(5)` = 12,0 s; `barStartSeconds(6)` = 12,0 + 4,8 = 16,8 s; `secondsToBeat` é a inversa em ida e volta.
 - A3. Palco: com a mesma música, o acorde/seção/letra mostrado em t = 20 s é o do compasso 6 do mapa, não o da reta de 100 BPM.
 - A4. Montagem: "Mudar BPM aqui" na seção Ponte cria `{bar: <1º compasso da Ponte>, bpm}`; o marcador aparece na grade; "Voltar" remove e restaura A1.
 - A5. Mudança com compasso inalterado depois de inserir 2 compassos antes: continua no mesmo compasso musical.

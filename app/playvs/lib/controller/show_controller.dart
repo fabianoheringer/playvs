@@ -17,6 +17,7 @@ import '../model/importer.dart';
 import '../model/mix.dart';
 import '../model/song_info.dart';
 import '../model/store.dart';
+import '../model/tempo_map.dart';
 import '../model/waveform.dart';
 import 'stage_cues.dart';
 
@@ -960,6 +961,7 @@ class ShowController extends ChangeNotifier {
     if (info == null) return;
     final bpm = info.bpm;
     if (bpm != null && bpm >= 20 && bpm <= 400) chart.bpm = bpm;
+    chart.tempoChanges = normalizeTempoChanges(info.tempoChanges, chart.bpm);
     final m = _tsRe.firstMatch(info.timeSignature.trim());
     if (m != null) {
       chart.beatsPerBar = int.parse(m.group(1)!).clamp(1, 16);

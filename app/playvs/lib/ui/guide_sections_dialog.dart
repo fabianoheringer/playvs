@@ -257,7 +257,7 @@ class _GuideSectionsDialogState extends State<GuideSectionsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final barSeconds = chart.beatsPerBar * chart.secondsPerBeat;
+    final barSeconds = chart.beatsPerBar * chart.secondsPerBeat; // do BPM inicial: é só o texto de ajuda
     return AlertDialog(
       title: const Text('Sugerir seções pela guia'),
       content: SizedBox(

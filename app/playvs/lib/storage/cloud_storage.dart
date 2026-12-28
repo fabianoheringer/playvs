@@ -280,7 +280,11 @@ class CloudStorage implements LibraryStorage {
     };
     final id = Uri.encodeComponent(info.id);
     try {
-      await session.sendJson('POST', '/api/songs', {'id': info.id, ...fields, 'extra': info.extra});
+      await session.sendJson('POST', '/api/songs', {
+        'id': info.id, ...fields,
+        // Campo que o servidor ainda não conhece vai em `extra`, que ele guarda e devolve (spec 0014).
+        'extra': {...info.extra, if (info.tempoChanges.isNotEmpty) 'tempoChanges': [for (final c in info.tempoChanges) c.toJson()]},
+      });
     } on SiteException catch (e) {
       if (e.status != 409) rethrow; // já existe na conta: só completa o que falta
     }

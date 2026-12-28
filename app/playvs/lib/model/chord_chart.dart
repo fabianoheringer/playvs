@@ -1,6 +1,8 @@
 // Arquivo de cifra do playvs (spec 0004, "Arquivo de cifra"): leitura, gravação, linha do tempo
 // e transposição. Formato provisório do app; o .playvs v1 (fase 2) decide o definitivo.
 
+import 'tempo_map.dart';
+
 /// Erro de formato, com a linha (a partir de 1) e o motivo.
 class ChordChartError implements Exception {
   ChordChartError(this.line, this.message);
@@ -126,10 +128,50 @@ class ChordChart {
   /// Na ordem em que tocam. Uma seção de referência usa os compassos da primeira de mesmo nome.
   List<Section> sections;
 
+  /// Mudanças de BPM (spec 0014), ordenadas por compasso. Vêm dos dados da música (unifyTiming).
+  List<TempoChange> tempoChanges = const [];
+
+  /// Segundos por tempo no BPM inicial; com [tempoChanges] use [beatToSeconds].
   double get secondsPerBeat => 60.0 / bpm;
 
-  double beatToSeconds(double beat) => startSeconds + beat * secondsPerBeat;
-  double secondsToBeat(double seconds) => (seconds - startSeconds) / secondsPerBeat;
+  double beatToSeconds(double beat) {
+    var t = startSeconds;
+    var from = 0.0;
+    var spb = secondsPerBeat;
+    for (final c in tempoChanges) {
+      final at = c.bar * beatsPerBar.toDouble();
+      if (beat <= at) break;
+      t += (at - from) * spb;
+      from = at;
+      spb = 60.0 / c.bpm;
+    }
+    return t + (beat - from) * spb;
+  }
+
+  double secondsToBeat(double seconds) {
+    var t = startSeconds;
+    var from = 0.0;
+    var spb = secondsPerBeat;
+    for (final c in tempoChanges) {
+      final at = c.bar * beatsPerBar.toDouble();
+      final end = t + (at - from) * spb;
+      if (seconds <= end) break;
+      t = end;
+      from = at;
+      spb = 60.0 / c.bpm;
+    }
+    return from + (seconds - t) / spb;
+  }
+
+  /// BPM em vigor no tempo [beat].
+  double bpmAtBeat(double beat) {
+    var v = bpm;
+    for (final c in tempoChanges) {
+      if (beat < c.bar * beatsPerBar.toDouble()) break;
+      v = c.bpm;
+    }
+    return v;
+  }
 
   /// A seção que define os compassos de [s] (ela mesma, ou a primeira de mesmo nome com compassos).
   Section definitionOf(Section s) {

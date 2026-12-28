@@ -1078,7 +1078,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       _detected(d, song),
       const Divider(),
       Text('${t.sections.length} seções tocadas, ${(t.totalBeats / d.beatsPerBar).round()} compassos, '
-          '${(t.totalBeats * d.secondsPerBeat / 60).toStringAsFixed(1)} min',
+          '${((d.beatToSeconds(t.totalBeats) - d.startSeconds) / 60).toStringAsFixed(1)} min',
           style: const TextStyle(color: PvColors.textDim)),
     ]));
   }
