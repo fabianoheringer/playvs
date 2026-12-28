@@ -1,4 +1,4 @@
-# Anexo da spec 0014 — Viabilidade, custos, benefícios e riscos
+# Anexo da spec 0015 — Viabilidade, custos, benefícios e riscos
 
 Data: 28/12/2026. Números de preço vêm das páginas públicas citadas; tempos de GPU são **estimativas
 a medir** no critério A1 (nenhum benchmark foi rodado ainda).

@@ -1,6 +1,6 @@
 # ADR-010 – Separação de stems por IA (HT-Demucs em GPU sob demanda)
 
-Status: Proposto (28/12/2026; decide o Fabiano ao aprovar o PR). Spec: 0014 (Rascunho).
+Status: Proposto (28/12/2026; decide o Fabiano ao aprovar o PR). Spec: 0015 (Rascunho).
 
 ## Contexto
 O Fabiano quer gerar stems a partir de áudio/vídeo de músicas (estilo Moises.ai e Harmony AI Studio).

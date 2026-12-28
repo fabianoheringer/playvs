@@ -1,7 +1,7 @@
-# Spec 0014 — Gerar stems a partir de uma música (arquivo, vídeo ou link)
+# Spec 0015 — Gerar stems a partir de uma música (arquivo, vídeo ou link)
 
 Status: Rascunho (decisões do Fabiano de 28/12 aplicadas) · Pedido do Fabiano em 28/12/2026 · Relacionadas: 0012 (site), 0013 (criar música), ADR-010
-Referências de produto: Moises.ai e Harmony AI Studio. Viabilidade e custos: `0014-anexo-viabilidade.md`.
+Referências de produto: Moises.ai e Harmony AI Studio. Viabilidade e custos: `0015-anexo-viabilidade.md`.
 
 ## Objetivo
 Hoje o PlayTracks só toca stems prontos. Esta spec deixa o usuário partir de uma música "mixada"
