@@ -253,6 +253,11 @@ void main() {
     final listed = r.c.isInSetlist(song);
     r.c.addToSetlist(song);
     expect(r.c.isInSetlist(song), isTrue);
+    // Mesmo título e artista (sem acento/caixa), mesmo sem vínculo com a nuvem: reconhecida como repetida.
+    String norm(String v) => v.toLowerCase().trim();
+    writeSongInfo(song.folder, SongInfo(id: 'nuvem-1', title: 'Aleluia', artist: 'Coral'));
+    expect(r.c.songLike(' ALELUIA', 'coral', norm), same(song));
+    expect(r.c.songLike('Aleluia', 'Outro', norm), isNull);
     r.c.addToSetlist(song); // não duplica
     expect(r.c.setlist!.entries.where((e) => e.songId == song.id).length, listed ? 1 : 1);
   });

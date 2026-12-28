@@ -182,6 +182,12 @@ class _SiteDialogState extends State<_SiteDialog> {
       _say('"${s.info.title}" já está na setlist.');
       return;
     }
+    // Outra música do app com o mesmo título e artista (que não veio desta da nuvem): não duplica.
+    final like = have == null ? widget.c.songLike(s.info.title, s.info.artist, _norm) : null;
+    if (like != null && !p.equals(like.folder, dest)) {
+      _say('Já existe "${like.title}" no app (mesmo título e artista). Não adicionei de novo.', error: true);
+      return;
+    }
     final cancel = CancelToken();
     setState(() {
       _cancel = cancel;

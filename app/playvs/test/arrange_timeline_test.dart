@@ -166,6 +166,15 @@ void main() {
     expect(lastSeekFrame(r.engine.calls) / 48000, closeTo(15, 30 / rect.width));
     expect(painter(tester).currentBar, 3); // 14 a 18 s
 
+    // Clicar perto da borda direita não anda a vista e o cursor fica onde se clicou (sem piscar).
+    final leftBefore = painter(tester).view.left;
+    await tester.tapAt(Offset(rect.left + rect.width * 0.95, rect.top + 15)); // no alto: os botões de zoom ficam no canto de baixo
+    await tester.pump();
+    expect(painter(tester).view.left, leftBefore);
+    expect(painter(tester).position, closeTo(painter(tester).view.tOf(rect.width * 0.95), 0.01));
+    await settle(tester, r);
+    expect(painter(tester).view.left, leftBefore, reason: 'nem depois que o motor responde');
+
     // Segurar e arrastar leva a barra de posição (ajuste fino).
     final g = await tester.startGesture(Offset(rect.left + rect.width / 2, rect.top + 60));
     await g.moveTo(Offset(rect.left + rect.width * 0.75, rect.top + 60));

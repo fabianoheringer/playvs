@@ -3,6 +3,10 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.17.1 – 28/12/2026
+- Montagem: o cursor da linha do tempo não pisca nem muda a vista a cada clique. Clicar ou arrastar põe o cursor exatamente onde está o mouse, na hora, e a linha só anda sozinha quando a música toca. Arrastar (segurando o botão) leva o cursor com precisão.
+- Música repetida: além da mesma música da nuvem e da já na setlist, agora também recusa uma música do app com o mesmo título e artista.
+
 ## 0.17.0 – 27/12/2026
 - Seções, cifra e letras agora sincronizam com a nuvem: "Adicionar" traz a cifra junto da música, "Enviar do computador" manda a cifra com os stems, e salvar na Montagem envia para a nuvem (com a conta aberta). O botão de sincronizar da Montagem puxa ou envia o que mudou. Se a cifra mudou nos dois lados, o app pergunta qual vale e guarda a sua ao lado; nada é sobrescrito sem avisar.
 - Música repetida não entra de novo: a que já está no app ou na setlist aparece como "Na setlist", e o envio do computador e o site recusam título e artista que já existem.
