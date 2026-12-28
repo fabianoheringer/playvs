@@ -6,7 +6,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 ## 0.20.0 – 28/12/2026
 - Login ao abrir: o app pede e-mail e senha da conta do PlayTracks antes de tudo. Só o primeiro acesso precisa de internet; depois a sessão fica guardada e o app abre e toca sem rede. Sair da conta (em Adicionar música) volta para essa tela.
 - "Adicionar música" não pede mais login: usa a conta de quem entrou.
-- Montagem: o botão "Sincronizar" (seções, cifra e letras com a nuvem) agora tem nome e fica visível; os botões da barra passam para uma segunda linha quando a tela é estreita, como no iPad.
+- Montagem: saiu o botão Sincronizar. Só existe Salvar: ao salvar, a cifra (seções, acordes e letras) vai para a nuvem e vale a que foi salva por último, no app ou na web, sem perguntar. Em tela estreita (iPad) os botões da barra passam para uma segunda linha.
 - Saiu o botão antigo "Enviar para a biblioteca (Dropbox)" e o login por código de acesso: a biblioteca é a do site.
 
 ## 0.19.1 – 28/12/2026

@@ -260,68 +260,24 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       c.arrangeDrafts.remove(song.id);
       setState(() => dirty = false);
       _say('Salvo.');
-      _cloudSync(song, afterSave: true); // seções, cifra e letras também vão para a nuvem
+      _cloudPush(song); // seções, cifra e letras também vão para a nuvem
     }
   }
 
-  /// Sincroniza a cifra (seções, acordes, letras) com a nuvem. Depois de salvar só avisa o que
-  /// mudou; conflito (mudou nos dois lados) pergunta qual vale, e a local vai para um arquivo de segurança.
-  Future<void> _cloudSync(Song song, {bool afterSave = false}) async {
+  /// Depois de salvar, a cifra (seções, acordes, letras) também vai para a nuvem: vale a que foi
+  /// salva por último, no app ou na web.
+  Future<void> _cloudPush(Song song) async {
     final deps = SiteDeps.instance;
-    if (!deps.session.signedIn) {
-      if (!afterSave) _say('Sem sessão do PlayTracks: feche e abra o app para entrar de novo.', error: true);
-      return;
-    }
-    if (!afterSave && dirty) {
-      _say('Salve ou descarte as alterações antes de sincronizar.', error: true);
-      return;
-    }
+    if (!deps.session.signedIn) return;
     final info = c.infoOf(song);
     if (info == null) return;
-    final cloud = CloudStorage(deps.session);
     try {
-      var r = await cloud.syncChart(song.folder, info.id);
-      if (r == ChartSync.conflict && mounted) {
-        final useCloud = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('A cifra mudou na nuvem e aqui'),
-            content: const Text('Qual vale? Se escolher a da nuvem, a sua fica guardada ao lado '
-                '(playvs.cifra.local-antes-da-nuvem.txt).'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Decidir depois')),
-              TextButton(key: const Key('cloud-use-mine'), onPressed: () => Navigator.pop(context, false), child: const Text('Enviar a minha')),
-              FilledButton(key: const Key('cloud-use-cloud'), onPressed: () => Navigator.pop(context, true), child: const Text('Usar a da nuvem')),
-            ],
-          ),
-        );
-        if (useCloud == null) {
-          _say('A cifra mudou na nuvem e aqui; nada foi trocado. Use Sincronizar quando quiser decidir.', error: true);
-          return;
-        }
-        await cloud.resolveChart(song.folder, info.id, useCloud: useCloud);
-        r = useCloud ? ChartSync.pulled : ChartSync.pushed;
-      }
-      if (!mounted) return;
-      switch (r) {
-        case ChartSync.pulled:
-          c.reloadChart(song);
-          songId = null;
-          setState(() => _sync(song));
-          _say('Cifra atualizada com a da nuvem.');
-        case ChartSync.pushed:
-          _say(afterSave ? 'Salvo e enviado para a nuvem.' : 'Enviado para a nuvem.');
-        case ChartSync.inSync:
-          if (!afterSave) _say('Em dia com a nuvem.');
-        case ChartSync.notInCloud:
-          if (!afterSave) _say('Esta música ainda não está na nuvem: use Setlist > Adicionar música > Criar nova música.', error: true);
-        default:
-          break;
-      }
+      final r = await CloudStorage(deps.session).pushChart(song.folder, info.id);
+      if (r == ChartSync.pushed) _say('Salvo e enviado para a nuvem.');
     } on SiteException catch (e) {
-      _say(afterSave ? 'Salvo no computador; a nuvem não foi atualizada: ${e.message}' : e.message, error: true);
+      _say('Salvo no computador; a nuvem não foi atualizada: ${e.message}', error: true);
     } catch (e) {
-      _say('Não consegui sincronizar com a nuvem: $e', error: true);
+      _say('Salvo no computador; a nuvem não foi atualizada: $e', error: true);
     }
   }
 
@@ -630,15 +586,6 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                 ),
               ),
             ],
-            Tooltip(
-              message: 'Sincronizar seções, cifra e letras com a nuvem',
-              child: OutlinedButton.icon(
-                key: const Key('arrange-cloud-sync'),
-                onPressed: c.isPlaying ? null : () => _cloudSync(song),
-                icon: const Icon(Icons.sync),
-                label: const Text('Sincronizar'),
-              ),
-            ),
             FilledButton.icon(
               key: const Key('arrange-save'),
               onPressed: d != null && dirty ? () => _save(song) : null,

@@ -203,7 +203,7 @@ class _SiteDialogState extends State<_SiteDialog> {
   }
 
   String _chartNote(ChartSync r, String ok) => r == ChartSync.conflict
-      ? '$ok Atenção: a cifra mudou na nuvem e aqui; ficou a daqui. Resolva em Montagem > Sincronizar.'
+      ? '$ok Atenção: a cifra mudou na nuvem e aqui; ficou a daqui; ao salvar na Montagem ela vai para a nuvem.'
       : r == ChartSync.pulled
           ? '$ok Seções, cifra e letras vieram da nuvem.'
           : ok;
