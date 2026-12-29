@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.22.0 – 29/12/2026
+- Músicas na nuvem bem menores: os stems agora sobem em FLAC de 24 bits, sem perda de qualidade e sem atraso entre eles (cerca de 40% a 60% do tamanho de antes).
+- Novo botão "Reduzir músicas da nuvem" na janela "Adicionar música": troca os WAV que já estão na nuvem por FLAC, conferindo cada stem antes de apagar o WAV. Pode demorar; deixe o app aberto até acabar.
+- O app e o site aceitam arquivos FLAC ao criar uma música.
+
 ## 0.21.2 – 29/12/2026
 - iPad: quando aparece um aviso de erro com caminho longo, agora ele mostra o motivo (antes o texto era cortado antes dele).
 
