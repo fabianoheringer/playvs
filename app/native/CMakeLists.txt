@@ -12,7 +12,8 @@ FetchContent_Declare(dr_libs
 FetchContent_MakeAvailable(dr_libs)
 
 # Código de terceiros: compilado à parte, sem os avisos-como-erro do playvs.
-add_library(playvs_drmp3 OBJECT src/dr_mp3_impl.c)
+# dr_flac (mesmo repositório): decodifica o FLAC baixado da nuvem (spec 0016).
+add_library(playvs_drmp3 OBJECT src/dr_mp3_impl.c src/dr_flac_impl.c)
 target_include_directories(playvs_drmp3 PUBLIC ${dr_libs_SOURCE_DIR})
 if(PLAYVS_TSAN)
   target_compile_options(playvs_drmp3 PRIVATE -fsanitize=thread -g)
@@ -21,6 +22,8 @@ endif()
 add_library(playvs_bridge_core OBJECT
   src/bridge.cpp
   src/mp3_reader.cpp
+  src/flac_reader.cpp
+  src/flac_writer.cpp
   src/resampler.cpp
   src/thread_executor.cpp)
 target_include_directories(playvs_bridge_core
@@ -31,7 +34,7 @@ target_link_libraries(playvs_bridge_core PUBLIC playvs_engine playvs_stemgen)
 playvs_set_compile_options(playvs_bridge_core)
 
 if(PLAYVS_BUILD_TESTS)
-  add_executable(playvs_bridge_tests tests/bridge_test.cpp tests/resampler_test.cpp tests/mp3_test.cpp
+  add_executable(playvs_bridge_tests tests/bridge_test.cpp tests/resampler_test.cpp tests/mp3_test.cpp tests/flac_test.cpp
     $<TARGET_OBJECTS:playvs_bridge_core> $<TARGET_OBJECTS:playvs_drmp3>)
   target_include_directories(playvs_bridge_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/engine/src)

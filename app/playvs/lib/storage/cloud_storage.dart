@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:path/path.dart' as p;
 
+import '../engine/engine.dart';
 import '../model/importer.dart' show kChartName, kConvertedDir, kManifestName;
 import '../model/song_info.dart';
 import 'library_files.dart';
@@ -17,9 +18,46 @@ import 'site_session.dart';
 /// já foi importado (convertido) no app. Sem isso, o original apagado faria baixar tudo de novo.
 const String kSiteSyncName = 'playvs-site-sync.json';
 
+/// Roda conversões do motor (origem, destino) e espera acabar; devolve os erros (vazio = tudo certo).
+Future<List<String>> runConvertJobs(Engine engine, List<(String, String)> jobs, {CancelToken? cancel}) async {
+  final r = await engine.convertStart(jobs);
+  if (!r.ok) return [r.error];
+  var st = engine.convertStatus();
+  while (st.running) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    st = engine.convertStatus();
+  }
+  cancel?.check(); // só depois de a conversão acabar: a ponte roda uma por vez
+  return st.errors;
+}
+
+/// Subpasta da música com os FLACs que vão para a nuvem (spec 0016); apagada depois do envio.
+const String kFlacDir = 'playvs-flac';
+
+/// Nome do stem na nuvem: `baixo.wav` e `baixo.mp3.wav` (do MP3 convertido) viram `baixo.flac`.
+String flacNameFor(String wavName) {
+  var b = wavName;
+  if (b.toLowerCase().endsWith('.wav')) b = b.substring(0, b.length - 4);
+  final low = b.toLowerCase();
+  if (low.endsWith('.mp3') || low.endsWith('.flac')) b = b.substring(0, b.lastIndexOf('.'));
+  return '$b.flac';
+}
+
+/// Resultado de [CloudStorage.reduceSong]: stems trocados, bytes antes e depois, e o que ficou como estava.
+class ReduceResult {
+  ReduceResult({this.converted = 0, this.bytesBefore = 0, this.bytesAfter = 0, List<String>? problems})
+    : problems = problems ?? [];
+  int converted;
+  int bytesBefore;
+  int bytesAfter;
+  final List<String> problems;
+}
+
 class CloudStorage implements LibraryStorage {
-  CloudStorage(this.session);
+  /// Com [engine], os stems sobem em FLAC de 24 bits (spec 0016); sem ele, sobem como estão (WAV).
+  CloudStorage(this.session, {this.engine});
   final SiteSession session;
+  final Engine? engine;
 
   /// Todas as músicas da conta; as sem stems prontos vêm com `bytes == 0` (a tela mostra e não deixa baixar).
   @override
@@ -276,6 +314,33 @@ class CloudStorage implements LibraryStorage {
       stems.add((file: f, name: p.basename(f.path), kind: kind));
     }
     if (stems.isEmpty) throw SiteException('A música não tem stems.');
+    // Nome antigo (WAV) de cada stem enviado: o que já estava na nuvem com esse nome sai depois do FLAC.
+    final legacy = <String, String>{};
+    if (engine != null) {
+      final flacDir = Directory(p.join(folder, kFlacDir));
+      final jobs = <(String, String)>[];
+      final out = <({File file, String name, String kind})>[];
+      final used = <String>{};
+      for (final s in stems) {
+        final name = flacNameFor(s.name);
+        if (!used.add(name.toLowerCase())) throw SiteException('Dois stems dariam o mesmo nome na nuvem: $name.');
+        final dst = File(p.join(flacDir.path, name));
+        // Já codificado (envio interrompido): vale se é mais novo que o WAV; o rename final garante que está inteiro.
+        if (!dst.existsSync() || dst.lastModifiedSync().isBefore(s.file.lastModifiedSync())) {
+          jobs.add((s.file.path, dst.path));
+        }
+        legacy[name] = s.name;
+        out.add((file: dst, name: name, kind: s.kind));
+      }
+      if (jobs.isNotEmpty) {
+        flacDir.createSync(recursive: true);
+        final errors = await runConvertJobs(engine!, jobs, cancel: cancel);
+        if (errors.isNotEmpty) throw SiteException('Não consegui comprimir para FLAC: ${errors.join('; ')}');
+      }
+      stems
+        ..clear()
+        ..addAll(out);
+    }
 
     final fields = {
       'title': info.title, 'artist': info.artist, 'genre': info.genre, 'originalKey': info.originalKey,
@@ -315,6 +380,121 @@ class CloudStorage implements LibraryStorage {
       if (s.kind != 'banda') await session.sendJson('PATCH', '/api/songs/$id/files/$fid', {'kind': s.kind});
       done += size;
       onProgress?.call(done, total);
+    }
+    if (engine != null) {
+      // Com os FLACs na nuvem, o WAV do mesmo stem (envio antigo) é apagado, para não haver dois.
+      for (final e in legacy.entries) {
+        final old = existing[e.value];
+        if (old != null && e.value != e.key) await session.sendJson('DELETE', '/api/songs/$id/files/${old['id']}');
+      }
+      final flacDir = Directory(p.join(folder, kFlacDir));
+      if (flacDir.existsSync()) flacDir.deleteSync(recursive: true);
+    }
+  }
+
+  /// Troca os stems WAV da música na nuvem por FLAC de 24 bits (spec 0016, R6). Um stem por vez:
+  /// baixa, converte para 48 kHz, comprime, confere que o FLAC volta idêntico, envia, e só então
+  /// apaga o WAV. Qualquer falha deixa o WAV como estava. [work] é uma pasta de trabalho do app.
+  Future<ReduceResult> reduceSong(String songId, String work, {Progress? onProgress, CancelToken? cancel}) async {
+    final eng = engine;
+    if (eng == null) throw SiteException('Sem o motor, não dá para comprimir.');
+    final id = Uri.encodeComponent(songId);
+    final j = await session.getJson('/api/songs/$id/bundle');
+    final files = [for (final f in (j['files'] as List? ?? const [])) f as Map<String, dynamic>];
+    final names = {for (final f in files) (f['name'] as String).toLowerCase()};
+    final wavs = [
+      for (final f in files)
+        if ((f['name'] as String).toLowerCase().endsWith('.wav') && f['ready'] == true) f,
+    ];
+    final r = ReduceResult();
+    final total = wavs.fold<int>(0, (a, f) => a + (f['size'] as num).toInt());
+    var done = 0;
+    for (final f in wavs) {
+      cancel?.check();
+      final name = f['name'] as String;
+      final size = (f['size'] as num).toInt();
+      final flacName = flacNameFor(name);
+      if (names.contains(flacName.toLowerCase())) {
+        r.problems.add('$name: já existe $flacName na música; o WAV ficou');
+        done += size;
+        continue;
+      }
+      final dir = Directory(work);
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      dir.createSync(recursive: true);
+      try {
+        final src = File(p.join(work, 'origem.wav'));
+        await _fetch(
+          f['url'] as String,
+          src,
+          size,
+          (f['contentHash'] ?? '') as String,
+          (n) => onProgress?.call(done + n ~/ 2, total),
+          cancel,
+        );
+        final n48 = p.join(work, 'n48.wav');
+        final out = p.join(work, 'saida.flac');
+        final chk = p.join(work, 'volta.wav');
+        final chk2 = p.join(work, 'volta.flac');
+        for (final step in [(src.path, n48), (n48, out), (out, chk), (chk, chk2)]) {
+          final errors = await runConvertJobs(eng, [step], cancel: cancel);
+          if (errors.isNotEmpty) throw SiteException(errors.join('; '));
+        }
+        // O FLAC decodificado e comprimido de novo tem de dar o mesmo arquivo: o decodificador devolveu
+        // exatamente as amostras que o codificador recebeu.
+        if (!await _sameBytes(File(out), File(chk2)) || File(chk).lengthSync() != File(n48).lengthSync()) {
+          throw SiteException('a conferência do FLAC não bateu');
+        }
+        final flac = File(out);
+        final fsize = flac.lengthSync();
+        final res = await session.sendJson('POST', '/api/songs/$id/files', {'name': flacName, 'size': fsize});
+        final fid = (res['arquivo'] as Map<String, dynamic>)['id'] as String;
+        await session.postFile(
+          res['uploadUrl'] as String,
+          flac,
+          onProgress: (n) => onProgress?.call(done + size ~/ 2 + n * size ~/ 2 ~/ (fsize == 0 ? 1 : fsize), total),
+          cancel: cancel,
+        );
+        await session.sendJson('POST', '/api/songs/$id/files/$fid/confirm');
+        await session.sendJson('PATCH', '/api/songs/$id/files/$fid', {
+          'kind': (f['kind'] ?? 'banda') as String,
+          'label': (f['label'] ?? '') as String,
+          'color': (f['color'] ?? '') as String,
+        });
+        await session.sendJson('DELETE', '/api/songs/$id/files/${f['id']}');
+        r.converted++;
+        r.bytesBefore += size;
+        r.bytesAfter += fsize;
+      } on SiteCancelled {
+        rethrow;
+      } catch (e) {
+        r.problems.add('$name: ${e is SiteException ? e.message : e}; o WAV ficou');
+      } finally {
+        final d = Directory(work);
+        if (d.existsSync()) d.deleteSync(recursive: true);
+      }
+      done += size;
+      onProgress?.call(done, total);
+    }
+    return r;
+  }
+
+  static Future<bool> _sameBytes(File a, File b) async {
+    if (a.lengthSync() != b.lengthSync()) return false;
+    final ra = a.openSync(), rb = b.openSync();
+    try {
+      for (;;) {
+        final x = ra.readSync(1 << 20);
+        if (x.isEmpty) return true;
+        final y = rb.readSync(1 << 20);
+        if (x.length != y.length) return false;
+        for (var i = 0; i < x.length; i++) {
+          if (x[i] != y[i]) return false;
+        }
+      }
+    } finally {
+      ra.closeSync();
+      rb.closeSync();
     }
   }
 

@@ -203,13 +203,51 @@ void main() {
     expect(e.convertJobs, isEmpty);
   });
 
+  // Spec 0016 R3 e A5: FLAC baixado da nuvem vira playvs-48k/<nome>.flac.wav; com WAV do mesmo nome, o WAV vale.
+  test('FLAC da nuvem é convertido para WAV e entra com o nome do original', () async {
+    final folder = p.join(dir.path, 'Da nuvem');
+    Directory(folder).createSync();
+    for (final f in ['Bateria.flac', 'Click.flac', 'Click.wav']) {
+      File(p.join(folder, f)).writeAsStringSync('dados $f');
+    }
+    Map<String, Object> flac(String file) => {
+      'file': file,
+      'ok': false,
+      'convertible': true,
+      'channels': 2,
+      'sampleRate': 48000,
+      'frames': 480000,
+      'error': 'FLAC, vira WAV de 48 kHz na importação',
+    };
+    e.folders[folder] = [
+      flac('Bateria.flac'),
+      flac('Click.flac'),
+      {
+        'file': 'Click.wav',
+        'ok': true,
+        'convertible': false,
+        'channels': 1,
+        'sampleRate': 48000,
+        'frames': 480000,
+        'error': '',
+      },
+    ];
+    e.songs[p.join(folder, kManifestName)] = FakeSong(480000);
+    final r = await importFolder(e, folder);
+    expect(r.song, isNotNull, reason: r.problems.join('\n'));
+    expect(e.convertJobs, [(p.join(folder, 'Bateria.flac'), p.join(folder, kConvertedDir, 'Bateria.flac.wav'))]);
+    expect([for (final s in r.song!.stems) s.file], ['$kConvertedDir/Bateria.flac.wav', 'Click.wav']);
+    expect([for (final s in r.song!.stems) s.id], ['Bateria', 'Click']);
+    expect(r.problems, ['Click.flac: a pasta já tem Click.wav com o mesmo nome; fica o WAV']);
+  });
+
   test('pasta sem WAV nem MP3 diz isso', () async {
     final empty = p.join(dir.path, 'vazia');
     Directory(empty).createSync();
     e.folders[empty] = [];
     final r = await importFolder(e, empty);
     expect(r.song, isNull);
-    expect(r.problems, ['nenhum WAV ou MP3 na pasta $empty']);
+    expect(r.problems, ['nenhum WAV, MP3 ou FLAC na pasta $empty']);
   });
 
   test('música baixada da biblioteca (só manifesto e convertidos) importa pelo manifesto', () async {

@@ -153,7 +153,7 @@ $('novos-arq').onchange = async (ev) => {
         avisos.push(file.name + ': .rar não é aceito, converta para .zip.');
       } else if (Criar.ehAudio(file.name)) {
         if (!novos.some((x) => x.name.toLowerCase() === file.name.toLowerCase())) novos.push({ name: file.name, size: file.size, kind: Criar.sugereTipo(file.name), file });
-      } else avisos.push(file.name + ': só WAV, MP3 e ZIP.');
+      } else avisos.push(file.name + ': só WAV, MP3, FLAC e ZIP.');
     } catch (e) {
       avisos.push(e instanceof Criar.ErroZip ? e.message : file.name + ': não consegui abrir o .zip.');
     }
@@ -213,7 +213,7 @@ async function carregaMusicas() {
     b.textContent = lix ? 'A lixeira está vazia' : q ? 'Nenhuma música encontrada' : 'Você ainda não tem músicas';
     vz.append(b);
     if (!lix && !q) {
-      const p = document.createElement('span'); p.textContent = 'Crie uma música e envie os stems dela (WAV, MP3 ou .zip).'; vz.append(p);
+      const p = document.createElement('span'); p.textContent = 'Crie uma música e envie os stems dela (WAV, MP3, FLAC ou .zip).'; vz.append(p);
       vz.append(btn('Nova música', abreNova, 'p'));
     }
   }

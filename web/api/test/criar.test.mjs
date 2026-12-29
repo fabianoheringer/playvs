@@ -15,6 +15,11 @@ describe('criar.js', () => {
     expect(r.stems.map((s) => s.kind)).toEqual(['banda', 'click', 'guia']);
     expect(r.ignorados).toBe(5);
   });
+  it('spec 0016 A7: .flac solto ou no zip entra na lista, com o tipo pelo nome', () => {
+    const r = C.escolheEntradas([f('Multi/Bateria.flac'), f('Multi/Click.FLAC'), f('Multi/capa.png')]);
+    expect(r.stems.map((s) => s.name)).toEqual(['Bateria.flac', 'Click.FLAC']);
+    expect(r.stems.map((s) => s.kind)).toEqual(['banda', 'click']);
+  });
   it('A3: caminho inseguro recusa o zip todo', () => {
     for (const n of ['../x.wav', 'a/../../x.wav', '/etc/x.wav', 'C:\\x.wav']) {
       expect(() => C.escolheEntradas([f('ok.wav'), f(n)])).toThrow(/inseguro/);
