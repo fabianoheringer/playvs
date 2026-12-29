@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:playvs/engine/fake_engine.dart';
 import 'package:playvs/model/song_info.dart';
 import 'package:playvs/storage/cloud_storage.dart';
 import 'package:playvs/storage/secret_box.dart';
@@ -24,6 +25,7 @@ class FakeSite {
   final created = <Map<String, dynamic>>[]; // músicas criadas pelo app
   final uploaded = <String, List<int>>{}; // nome -> bytes recebidos
   final ready = <String>{};
+  final deleted = <String>[]; // arquivos apagados da nuvem
   String chartText = '';
   int chartRev = 0;
   String get base => 'http://localhost:${server.port}';
@@ -71,18 +73,26 @@ class FakeSite {
         created.add(jsonDecode(body) as Map<String, dynamic>);
         return json({'musica': {'id': (created.last['id'])}}, 201);
       }
+      if (RegExp(r'^/api/songs/(novo|m1)/files/[^/]+$').hasMatch(path) && r.method == 'DELETE') {
+        final n = Uri.decodeComponent(path.split('/')[5]).substring(2);
+        deleted.add(n);
+        files.remove(n);
+        ready.remove(n);
+        uploaded.remove(n);
+        return json({'ok': true});
+      }
       if (path == '/api/songs/novo/files' && r.method == 'GET') {
         return json({'arquivos': [for (final n in ready) {'id': 'f-$n', 'name': n, 'size': uploaded[n]!.length, 'ready': true}]});
       }
-      if (path == '/api/songs/novo/files' && r.method == 'POST') {
+      if ((path == '/api/songs/novo/files' || path == '/api/songs/m1/files') && r.method == 'POST') {
         final b = jsonDecode(body) as Map<String, dynamic>;
         return json({'arquivo': {'id': 'f-${b['name']}'}, 'uploadUrl': '$base/upload/${Uri.encodeComponent(b['name'] as String)}'}, 201);
       }
-      if (path.startsWith('/api/songs/novo/files/') && r.method == 'POST') {
+      if ((path.startsWith('/api/songs/novo/files/') || path.startsWith('/api/songs/m1/files/')) && r.method == 'POST') {
         ready.add(Uri.decodeComponent(path.split('/')[5]).substring(2));
         return json({'ok': true});
       }
-      if (path.startsWith('/api/songs/novo/files/') && r.method == 'PATCH') {
+      if ((path.startsWith('/api/songs/novo/files/') || path.startsWith('/api/songs/m1/files/')) && r.method == 'PATCH') {
         kinds[Uri.decodeComponent(path.split('/')[5]).substring(2)] = (jsonDecode(body) as Map)['kind'] as String;
         return json({'ok': true});
       }
@@ -111,6 +121,8 @@ class FakeSite {
           'files': [
             for (final e in files.entries)
               {
+                'id': 'f-${e.key}',
+                'ready': true,
                 'name': e.key == 'ok' ? badName : e.key,
                 'size': e.value.length,
                 'contentHash': dbxHash(e.value),
@@ -268,6 +280,96 @@ void main() {
       site.log.clear();
       await CloudStorage(session).upload(dir.path); // repetir não reenvia
       expect(site.log.where((l) => l.startsWith('POST /upload/')), isEmpty);
+    });
+  });
+
+  group('FLAC na nuvem (spec 0016)', () {
+    FakeEngine engineWithBridge() => FakeEngine()..folders['x'] = const [];
+
+    Directory twoStems(String name) {
+      final dir = Directory(p.join(tmp.path, name))..createSync();
+      File(p.join(dir.path, 'Bateria.wav')).writeAsBytesSync(List.generate(50, (i) => i));
+      File(p.join(dir.path, 'Baixo.mp3.wav')).writeAsBytesSync(List.generate(20, (i) => 200 + i));
+      File(p.join(dir.path, 'playvs-manifest.json')).writeAsStringSync(
+        jsonEncode({
+          'stems': [
+            {'file': 'Bateria.wav', 'role': 'bateria'},
+            {'file': 'Baixo.mp3.wav', 'role': 'click'},
+          ],
+        }),
+      );
+      writeSongInfo(dir.path, SongInfo(id: 'novo', title: 'Nova'));
+      return dir;
+    }
+
+    test('A1: o envio sobe FLAC (Baixo.mp3.wav vira Baixo.flac), com o tipo, e limpa a pasta de trabalho', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = twoStems('musica');
+      final e = engineWithBridge();
+      await CloudStorage(session, engine: e).upload(dir.path);
+      expect(site.uploaded.keys.toSet(), {'Bateria.flac', 'Baixo.flac'});
+      expect(site.uploaded['Bateria.flac'], List.generate(50, (i) => i)); // o motor falso copia
+      expect(site.kinds['Baixo.flac'], 'click');
+      expect(e.convertJobs.every((j) => j.$2.endsWith('.flac')), isTrue);
+      expect(Directory(p.join(dir.path, kFlacDir)).existsSync(), isFalse);
+      expect(site.log.where((l) => l.startsWith('DELETE')), isEmpty);
+    });
+
+    test('sem o motor o envio continua em WAV, como antes', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = twoStems('musica2');
+      await CloudStorage(session).upload(dir.path);
+      expect(site.uploaded.keys.toSet(), {'Bateria.wav', 'Baixo.mp3.wav'});
+    });
+
+    test('reenviar depois de um envio em WAV troca o WAV pelo FLAC, só depois de subir o FLAC', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = twoStems('musica3');
+      await CloudStorage(session).upload(dir.path); // envio antigo, em WAV
+      await CloudStorage(session, engine: engineWithBridge()).upload(dir.path);
+      expect(site.ready, {'Bateria.flac', 'Baixo.flac'});
+      expect(site.deleted, containsAll(['Bateria.wav', 'Baixo.mp3.wav']));
+      final lastUpload = site.log.lastIndexWhere((l) => l.startsWith('POST /upload/'));
+      expect(site.log.indexWhere((l) => l.startsWith('DELETE')), greaterThan(lastUpload));
+    });
+
+    test('erro na compressão não envia nada nem apaga nada', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = twoStems('musica4');
+      final e = engineWithBridge()..badConvert.add(p.join(dir.path, 'Bateria.wav'));
+      await expectLater(
+        CloudStorage(session, engine: e).upload(dir.path),
+        throwsA(isA<SiteException>().having((x) => x.message, 'message', contains('FLAC'))),
+      );
+      expect(site.uploaded, isEmpty);
+    });
+
+    test('A6: reduzir troca o WAV da nuvem por FLAC, mantém o tipo e deixa o mp3 e o que falhar', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final work = p.join(tmp.path, 'trabalho');
+      final r = await CloudStorage(session, engine: engineWithBridge()).reduceSong('m1', work);
+      expect(r.converted, 2);
+      expect(r.problems, isEmpty);
+      expect(site.uploaded.keys.toSet(), {'Bateria.flac', 'Click.flac'});
+      expect(site.kinds['Click.flac'], 'click');
+      expect(site.deleted.toSet(), {'Bateria.wav', 'Click.wav'});
+      expect(site.files.containsKey('Voz guia.mp3'), isTrue);
+      expect(Directory(work).existsSync(), isFalse);
+      // o WAV só é apagado depois do FLAC confirmado
+      final firstDelete = site.log.indexWhere((l) => l.startsWith('DELETE'));
+      expect(site.log.sublist(0, firstDelete).where((l) => l.contains('/confirm')), isNotEmpty);
+    });
+
+    test('A6: se a conferência ou a conversão falha, o WAV fica na nuvem', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final work = p.join(tmp.path, 'trabalho2');
+      final e = engineWithBridge()..badConvert.add(p.join(work, 'origem.wav'));
+      final r = await CloudStorage(session, engine: e).reduceSong('m1', work);
+      expect(r.converted, 0);
+      expect(r.problems.length, 2);
+      expect(r.problems.every((x) => x.contains('o WAV ficou')), isTrue);
+      expect(site.deleted, isEmpty);
+      expect(site.uploaded, isEmpty);
     });
   });
 

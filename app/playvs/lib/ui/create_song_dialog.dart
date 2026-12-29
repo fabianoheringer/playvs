@@ -19,7 +19,7 @@ typedef PickDir = Future<String?> Function();
 
 Future<List<String>> _defaultPickFiles() async => [
       for (final f in await openFiles(acceptedTypeGroups: const [
-        XTypeGroup(label: 'Áudio (WAV, MP3) e ZIP', extensions: ['wav', 'mp3', 'zip'])
+        XTypeGroup(label: 'Áudio (WAV, MP3, FLAC) e ZIP', extensions: ['wav', 'mp3', 'flac', 'zip'])
       ]))
         f.path
     ];
@@ -108,7 +108,7 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
           final n = p.basename(path);
           _addStem(StemSource(name: n, size: File(path).lengthSync(), kind: suggestKind(n), file: path));
         } else {
-          notes.add('${p.basename(path)}: só WAV, MP3 e ZIP');
+          notes.add('${p.basename(path)}: só WAV, MP3, FLAC e ZIP');
         }
       } on ZipImportError catch (e) {
         notes.add(e.message);
@@ -250,7 +250,7 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
               ),
             ]),
             if (_stems.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nenhum stem ainda. Aceita WAV, MP3 e .zip com os stems dentro.')),
+              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nenhum stem ainda. Aceita WAV, MP3, FLAC e .zip com os stems dentro.')),
             for (var i = 0; i < _stems.length; i++)
               Row(key: Key('create-stem-$i'), children: [
                 Expanded(child: Text(_stems[i].name, overflow: TextOverflow.ellipsis)),

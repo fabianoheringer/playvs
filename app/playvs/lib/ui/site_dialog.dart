@@ -83,7 +83,7 @@ class _SiteDialogState extends State<_SiteDialog> {
   CancelToken? _cancel; // enquanto baixa ou envia
   bool _canCancel = false;
 
-  CloudStorage get _storage => CloudStorage(deps.session);
+  CloudStorage get _storage => CloudStorage(deps.session, engine: widget.c.engine);
 
   @override
   void initState() {
@@ -210,6 +210,73 @@ class _SiteDialogState extends State<_SiteDialog> {
 
   String _norm(String v) => normalizeTitle(v);
 
+  /// "Reduzir músicas da nuvem" (spec 0016, R6): troca os stems WAV por FLAC de 24 bits, sem perda,
+  /// conferindo cada um antes de apagar o WAV.
+  Future<void> _reduce() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reduzir músicas da nuvem'),
+        content: const Text(
+          'Cada stem em WAV vira FLAC de 24 bits (sem perda de qualidade). O WAV só é apagado depois de o FLAC ser conferido. '
+          'Pode demorar e usa a internet; deixe o PlayTracks aberto até acabar.',
+        ),
+        actions: [
+          TextButton(key: const Key('reduce-no'), onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(key: const Key('reduce-yes'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Reduzir')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final songs = [
+      for (final s in _songs ?? const <LibrarySong>[])
+        if (s.bytes > 0) s,
+    ];
+    final cancel = CancelToken();
+    setState(() {
+      _busy = true;
+      _cancel = cancel;
+      _canCancel = true;
+      _progress = null;
+      _error = false;
+      _message = 'Reduzindo...';
+    });
+    final total = ReduceResult();
+    try {
+      for (var i = 0; i < songs.length; i++) {
+        cancel.check();
+        final s = songs[i];
+        if (mounted) setState(() => _message = 'Reduzindo "${s.info.title}" (${i + 1} de ${songs.length})...');
+        final r = await _storage.reduceSong(
+          s.info.id,
+          p.join(libraryCacheRoot(deps.dataDir), '_reduzir'),
+          cancel: cancel,
+          onProgress: (d, t) {
+            if (mounted) setState(() => _progress = t == 0 ? null : d / t);
+          },
+        );
+        total.converted += r.converted;
+        total.bytesBefore += r.bytesBefore;
+        total.bytesAfter += r.bytesAfter;
+        total.problems.addAll([for (final x in r.problems) '${s.info.title}: $x']);
+      }
+    } on SiteCancelled {
+      await _load();
+      _say('Cancelado. O que já foi reduzido ficou (${total.converted} stems).');
+      return;
+    } on SiteException catch (e) {
+      await _load();
+      _say('${e.message} (${total.converted} stems reduzidos antes).', error: true);
+      return;
+    }
+    await _load();
+    _say(
+      'Pronto: ${total.converted} stems em FLAC, de ${_size(total.bytesBefore)} para ${_size(total.bytesAfter)}.'
+      '${total.problems.isEmpty ? '' : ' Ficaram como estavam: ${total.problems.join('; ')}'}',
+      error: total.problems.isNotEmpty,
+    );
+  }
+
   /// "Criar nova música" (spec 0013): janela com os dados e os stems (arquivos, pasta ou .zip).
   Future<void> _create() async {
     final title = await showCreateSongDialog(
@@ -313,6 +380,8 @@ class _SiteDialogState extends State<_SiteDialog> {
         ),
       ),
       actions: [
+        if (signedIn && !_busy && !playing)
+          TextButton(key: const Key('site-reduce'), onPressed: _reduce, child: const Text('Reduzir músicas da nuvem')),
         if (signedIn && !_busy) TextButton(key: const Key('site-refresh'), onPressed: playing ? null : _load, child: const Text('Atualizar lista')),
         if (signedIn && !_busy) TextButton(key: const Key('site-logout'), onPressed: _signOut, child: const Text('Sair da conta')),
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Fechar')),
