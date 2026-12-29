@@ -25,7 +25,9 @@ jobs:
   compila:
     name: iOS compila
     if: github.event_name == 'workflow_dispatch' && !inputs.testflight
-    runs-on: macos-15
+    # Variável do repositório IOS_RUNNER = ["self-hosted","playvs-ios"] usa o Mac mini; sem ela, macos-15 do GitHub.
+    # Seguro em repo público: o iOS só roda por disparo manual (quem tem escrita), nunca por PR.
+    runs-on: ${{ vars.IOS_RUNNER && fromJSON(vars.IOS_RUNNER) || 'macos-15' }}
     timeout-minutes: 40
     defaults:
       run:
@@ -45,7 +47,9 @@ jobs:
   testflight:
     name: TestFlight
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
-    runs-on: macos-15
+    # Variável do repositório IOS_RUNNER = ["self-hosted","playvs-ios"] usa o Mac mini; sem ela, macos-15 do GitHub.
+    # Seguro em repo público: o iOS só roda por disparo manual (quem tem escrita), nunca por PR.
+    runs-on: ${{ vars.IOS_RUNNER && fromJSON(vars.IOS_RUNNER) || 'macos-15' }}
     timeout-minutes: 60
     env:
       TEAM_ID: ${{ vars.APPLE_TEAM_ID || '3MTY74C8PD' }}
@@ -66,9 +70,10 @@ jobs:
       - name: Xcode 26 ou mais novo (o TestFlight exige o SDK do iOS 26)
         working-directory: .
         run: |
-          X=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sort -V | tail -1)
+          X=$(ls -d /Applications/Xcode_2[6-9]*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -1)
           if [ -z "$X" ]; then echo "::error::este executor não tem Xcode 26"; ls /Applications | grep -i xcode; exit 1; fi
-          sudo xcode-select -s "$X/Contents/Developer"
+          # no Mac mini o instalar.sh já deixou o Xcode escolhido e não há sudo sem senha
+          sudo -n xcode-select -s "$X/Contents/Developer" || true
           xcodebuild -version
       - uses: subosito/flutter-action@v2
         with:
