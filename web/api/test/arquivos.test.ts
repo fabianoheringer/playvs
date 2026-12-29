@@ -219,4 +219,18 @@ describe('pacote para o app (bundle)', () => {
     await chama(`/api/songs/${musica}/files/${s.id}`, { token: a, method: 'DELETE' });
     expect((await j(await chama(`/api/songs/${musica}`, { token: a }))).musica.updatedAt).not.toBe(new Date(1).toISOString());
   });
+  it('administrador não tem limite de cota', async () => {
+    await env.DB!.prepare("UPDATE usuarios SET papel = 'admin', quota_bytes = 1000 WHERE id = ?").bind('a@ex.com').run();
+    expect((await envia('grande.wav', 5000)).status).toBe(201);
+    const me = await j(await chama('/api/me', { token: a }));
+    expect(me.quotaBytes).toBeNull();
+  });
+  it('lista de contas mostra uso e cota de cada uma', async () => {
+    await env.DB!.prepare("UPDATE usuarios SET papel = 'admin' WHERE id = ?").bind('a@ex.com').run();
+    await chama('/api/admin/users/b@ex.com', { token: a, method: 'PATCH', body: { quotaBytes: 777 } });
+    const { usuarios } = await j(await chama('/api/admin/users', { token: a }));
+    const ub = usuarios.find((u: { id: string }) => u.id === 'b@ex.com');
+    const ua = usuarios.find((u: { id: string }) => u.id === 'a@ex.com');
+    expect([ub.quotaBytes, ub.usadoBytes, ua.quotaBytes]).toEqual([777, 0, null]);
+  });
 });
