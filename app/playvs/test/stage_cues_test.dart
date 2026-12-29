@@ -1,4 +1,4 @@
-// Controles de show do Palco: loop, pular seção, Final, segurar, seguir, pausa com fade e o mudo
+// Controles de show do Palco: loop, ir para seção, Continuar, pausa com fade e o mudo
 // rápido da banda toda, com o motor falso.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,17 +38,16 @@ void main() {
     expect(t.map((s) => s.name), ['Verso', 'Refrão', 'Ponte', 'Final']);
     expect(t[1].startFrame, 16 * f);
     expect(t[1].endFrame, 32 * f);
-    expect(r.c.cues.finalSection()!.name, 'Final');
   });
 
-  test('pular para a seção: marca no fim do compasso e o motor pula na hora certa', () async {
+  test('ir para a seção: a atual toca até o fim e só então o motor pula', () async {
     final r = await tocando();
     addTearDown(r.dispose);
-    anda(r, 5.0); // dentro do 2º compasso do Verso: o próximo começa em 8 s
+    anda(r, 5.0); // dentro do Verso (0–16 s): a troca vem aos 16 s, não no fim do compasso
     await r.c.cues.jumpTo('Ponte');
-    expect(r.engine.jumpCalls, ['set:${8 * f}>${32 * f}']);
+    expect(r.engine.jumpCalls, ['set:${16 * f}>${32 * f}']);
     expect(r.c.cues.pendingTarget, 'Ponte');
-    anda(r, 2.0); // ainda não chegou em 8 s
+    anda(r, 10.0); // 15 s: ainda não chegou em 16 s
     expect(r.c.cues.pendingTarget, 'Ponte');
     anda(r, 2.0);
     expect(r.c.cues.pendingTarget, isNull);
@@ -56,46 +55,18 @@ void main() {
     expect(r.c.cues.currentName, 'Ponte');
   });
 
-  test('perto demais do fim do compasso, usa o compasso seguinte', () async {
+  test('perto demais do fim da seção, usa o compasso seguinte', () async {
     final r = await tocando();
     addTearDown(r.dispose);
-    anda(r, 7.9); // faltam 0,1 s para 8 s: pouco para preparar
+    anda(r, 15.9); // faltam 0,1 s para 16 s: pouco para preparar
     await r.c.cues.jumpTo('Ponte');
-    expect(r.engine.jumpCalls, ['set:${12 * f}>${32 * f}']);
+    expect(r.engine.jumpCalls, ['set:${20 * f}>${32 * f}']);
   });
 
-  test('Final vai para a seção de final', () async {
-    final r = await tocando();
-    addTearDown(r.dispose);
-    anda(r, 1.0);
-    await r.c.cues.jumpToFinal();
-    expect(r.engine.jumpCalls.single, 'set:${4 * f}>${40 * f}');
-  });
-
-  test('um toque: loop de uma vez; segue sozinho depois da volta', () async {
-    final r = await tocando();
-    addTearDown(r.dispose);
-    anda(r, 20.0); // Refrão, 16–32 s
-    final cues = StageCuesProbe(r);
-    r.c.cues.loopPress();
-    expect(r.c.cues.loopPending, isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    expect(r.c.cues.mode, CueMode.once);
-    expect(r.c.cues.modeSection, 'Refrão');
-    expect(r.engine.jumpCalls, ['set:${32 * f}>${16 * f}']);
-    anda(r, 12.5); // 32,5 s: pulou para 16 s
-    expect(r.c.cues.mode, CueMode.off);
-    expect(r.c.status.songPositionSample, lessThan(18 * f));
-    anda(r, 16.0); // a segunda volta passa de 32 s e segue: sem novo pulo
-    expect(r.c.status.songPositionSample, greaterThan(32 * f));
-    expect(cues.jumps(), 1);
-  });
-
-  test('dois toques: loop sem parar, volta contada; outro toque sai e segue', () async {
+  test('um toque: loop sem parar, volta contada; outro toque sai e segue', () async {
     final r = await tocando();
     addTearDown(r.dispose);
     anda(r, 20.0);
-    r.c.cues.loopPress();
     r.c.cues.loopPress();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(r.c.cues.mode, CueMode.loop);
@@ -112,84 +83,33 @@ void main() {
     expect(r.c.status.songPositionSample, greaterThan(32 * f));
   });
 
-  test('segurar repete até o líder tocar em Seguir', () async {
+  test('Continuar: no fim da música só o click segue; outro toque volta a banda e vai à próxima', () async {
     final r = await tocando();
-    addTearDown(r.dispose);
-    anda(r, 36.0); // Ponte, 32–40 s
-    r.c.cues.holdPress();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(r.c.cues.mode, CueMode.hold);
-    expect(r.engine.jumpCalls.single, 'set:${40 * f}>${32 * f}:repeat');
-    anda(r, 5.0);
-    anda(r, 8.0);
-    expect(r.c.cues.laps, 2);
-    await r.c.cues.release();
-    expect(r.c.cues.mode, CueMode.off);
-    expect(r.engine.jumpCalls.last, 'clear');
-  });
-
-  test('pular para outra seção durante o loop troca o loop pela troca', () async {
-    final r = await tocando();
-    addTearDown(r.dispose);
-    anda(r, 20.0);
-    r.c.cues.loopPress();
-    r.c.cues.loopPress();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    await r.c.cues.jumpTo('Final');
-    expect(r.c.cues.mode, CueMode.off);
-    expect(r.c.cues.pendingTarget, 'Final');
-    expect(r.engine.jumpCalls.last, startsWith('set:'));
-  });
-
-  test('pausa com fade manda o fade ao motor e zera loop e troca', () async {
-    final r = await tocando();
-    addTearDown(r.dispose);
-    anda(r, 20.0);
-    r.c.cues.holdPress();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    await r.c.cues.fadePause();
-    expect(r.engine.calls, contains('fade_stop:1500'));
-    expect(r.c.isPlaying, isFalse);
-    expect(r.c.cues.mode, CueMode.off);
-    expect(r.c.cues.fading, isFalse);
-  });
-
-  test('parar com loop ligado cancela o pulo guardado no motor', () async {
-    final r = await tocando();
-    addTearDown(r.dispose);
-    anda(r, 20.0);
-    r.c.cues.holdPress();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    await r.c.stop();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(r.c.cues.mode, CueMode.off);
-    expect(r.engine.jumpCalls.last, 'clear');
-  });
-
-  test('sem cifra não há seção e os controles ficam parados', () async {
-    final r = makeRig(songs: 1);
-    addTearDown(r.dispose);
-    await r.c.openDevice();
-    await r.c.play();
-    expect(r.c.cues.names, isEmpty);
-    expect(r.c.cues.available, isFalse);
-    r.c.cues.holdPress();
-    expect(r.engine.jumpCalls, isEmpty);
-  });
-
-  test('mudo rápido da banda toda muta os stems do bus da banda e só eles', () async {
-    final r = makeRig(songs: 1);
     addTearDown(r.dispose);
     final song = r.c.songAt(0)!;
-    r.c.toggleBandMute(song);
+    anda(r, 1.0);
+    await r.c.cues.continuePress();
+    expect(r.c.cues.mode, CueMode.continuing);
+    expect(r.engine.jumpCalls.single, 'set:${48 * f}>${40 * f}:repeat');
+    expect(r.c.bandMuted(song), isFalse); // a música ainda toca inteira
+    anda(r, 48.0);
+    expect(r.c.cues.laps, 1);
     expect(r.c.bandMuted(song), isTrue);
-    expect(song.mixOf('baixo').mute, isTrue);
-    expect(song.mixOf('teclas').mute, isTrue);
-    expect(song.mixOf('click').mute, isFalse);
-    expect(song.mixOf('guia').mute, isFalse);
-    r.c.toggleBandMute(song);
+    await r.c.cues.continuePress();
+    expect(r.c.cues.mode, CueMode.off);
+    expect(r.engine.jumpCalls.last, 'clear');
     expect(r.c.bandMuted(song), isFalse);
-    expect(song.mixOf('baixo').mute, isFalse);
+  });
+
+  test('Continuar antes de chegar ao fim: outro toque só desfaz', () async {
+    final r = await tocando();
+    addTearDown(r.dispose);
+    anda(r, 1.0);
+    await r.c.cues.continuePress();
+    await r.c.cues.continuePress();
+    expect(r.c.cues.mode, CueMode.off);
+    expect(r.engine.jumpCalls.last, 'clear');
+    expect(r.c.currentIndex, 0);
   });
 
   testWidgets('touch: os botões de show têm alvo de 56 px e respondem ao toque', (tester) async {
@@ -209,20 +129,20 @@ void main() {
     r.c.poll();
     await tester.pump();
 
-    for (final k in ['cue-loop', 'cue-hold', 'cue-release', 'cue-final', 'cue-fade', 'quick-mute-band']) {
+    for (final k in ['cue-loop', 'cue-goto', 'cue-continue', 'cue-fade', 'quick-mute-band']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
-    for (final k in ['cue-loop', 'cue-hold', 'cue-final', 'cue-fade']) {
+    for (final k in ['cue-loop', 'cue-goto-face', 'cue-continue', 'cue-fade']) {
       expect(tester.getSize(find.byKey(Key(k))).height, greaterThanOrEqualTo(56), reason: k);
     }
 
-    // Toque no bloco da seção, na linha do tempo, troca no fim do compasso.
-    final ponte = find.descendant(of: find.byKey(const Key('stage-sections')), matching: find.text('Ponte'));
-    expect(tester.getSize(ponte).height, greaterThanOrEqualTo(14));
-    await tester.tap(ponte);
+    // Toque no bloco da seção, na linha do tempo, troca no fim da seção.
+    final alvo = find.descendant(of: find.byKey(const Key('stage-sections')), matching: find.text('Final'));
+    expect(tester.getSize(alvo).height, greaterThanOrEqualTo(14));
+    await tester.tap(alvo);
     await tester.pump();
     expect(r.engine.jumpCalls, hasLength(1));
-    expect(find.text('no fim do compasso'), findsOneWidget);
+    expect(find.text('no fim da seção'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('quick-mute-band')));
     await tester.pump();

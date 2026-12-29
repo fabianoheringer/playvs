@@ -3,6 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.21.0 – 29/12/2026
+- Palco, botões de controle da música: **Loop** agora é um toque para repetir a seção que toca, sem parar, e outro toque para sair (saíram o "Segurar" e o "Seguir").
+- **Ir para Seção** (no lugar de "Seguir"): abre a lista das seções da música; a troca vem quando a seção que está tocando termina, não no próximo compasso. O mesmo vale ao tocar num bloco da linha do tempo.
+- **Continuar** (no lugar de "Final"): ao tocar, no fim da música só o click e a guia seguem repetindo a última seção, para uma preleção ou ministração. Tocando de novo, a banda volta e entra a próxima música da lista.
+
 ## 0.20.0 – 28/12/2026
 - Login ao abrir: o app pede e-mail e senha da conta do PlayTracks antes de tudo. Só o primeiro acesso precisa de internet; depois a sessão fica guardada e o app abre e toca sem rede. Sair da conta (em Adicionar música) volta para essa tela.
 - "Adicionar música" não pede mais login: usa a conta de quem entrou.

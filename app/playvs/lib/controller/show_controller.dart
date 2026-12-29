@@ -663,8 +663,8 @@ class ShowController extends ChangeNotifier {
   /// Mudo rápido da banda toda: todos os stems que saem no bus da banda (tudo menos click e guia).
   /// Só muta ou desmuta o que é da banda; o mudo de cada stem em separado continua o mesmo para
   /// quem não foi tocado quando todos já estavam mudos.
-  void toggleBandMute(Song song) {
-    if (mixLocked) return;
+  void toggleBandMute(Song song, {bool force = false}) {
+    if (mixLocked && !force) return;
     final ids = _bandIds(song);
     if (ids.isEmpty) return;
     final mute = !ids.every((id) => song.mixOf(id).mute);

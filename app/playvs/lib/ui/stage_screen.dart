@@ -1,5 +1,5 @@
 // Tela Palco no estilo de player (spec 0011, sobre a 0003 e a 0004): controles em cima (transporte,
-// loop, segurar, seguir, final e o tempo), a setlist em cartões na horizontal, o painel com abas
+// loop, ir para seção, continuar e o tempo), a setlist em cartões na horizontal, o painel com abas
 // Cifras, Vídeo e Lyrics (R24), uma só linha do tempo com compassos, seções, onda e acordes (R25) e
 // o mixer embaixo. Tudo cabe sem rolagem em 1180x820 e 1366x768.
 import 'package:material_ui/material_ui.dart';
@@ -103,7 +103,7 @@ class _Panel extends StatelessWidget {
   );
 }
 
-/// Barra de cima: anterior, tocar, parar (segurar), próxima; loop, segurar, seguir, final e pausa
+/// Barra de cima: anterior, tocar, parar (segurar), próxima; loop, ir para seção, continuar e pausa
 /// com fade; nome, tom e BPM; tempo. Alvos de pelo menos 52 px, para toque.
 class _TopControls extends StatelessWidget {
   const _TopControls({required this.c});
@@ -122,26 +122,13 @@ class _TopControls extends StatelessWidget {
     final preparing = c.status.transport == Transport.preparing;
     final q = c.cues;
     final can = q.available;
-    final holding = q.mode == CueMode.hold;
-    final loopOn =
-        q.mode == CueMode.once || q.mode == CueMode.loop || q.loopPending;
-    final loopLabel = q.mode == CueMode.once
-        ? 'Loop 1x'
-        : q.mode == CueMode.loop
-        ? 'Loop ∞'
-        : 'Loop';
-    final loopTip = q.loopPending
-        ? 'Loop… toque de novo: sem parar'
-        : switch (q.mode) {
-            CueMode.once => 'Loop 1x: toque para sair',
-            CueMode.loop =>
-              'Loop sem parar, volta ${q.laps + 1}: toque para sair',
-            CueMode.hold => 'Segurando',
-            CueMode.off =>
-              'Loop: 1 toque repete a seção 1x; 2 toques repetem sempre',
-          };
-    final finalPending =
-        q.pendingTarget != null && q.pendingTarget == q.finalSection()?.name;
+    final loopOn = q.mode == CueMode.loop;
+    final continuing = q.mode == CueMode.continuing;
+    final loopLabel = loopOn ? 'Loop ∞' : 'Loop';
+    final loopTip = switch (q.mode) {
+      CueMode.loop => 'Loop sem parar, volta ${q.laps + 1}: toque para sair',
+      _ => 'Loop: repete a seção que toca, sem parar. Outro toque desliga',
+    };
     return _Panel(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: SizedBox(
@@ -215,37 +202,26 @@ class _TopControls extends StatelessWidget {
               onTap: q.loopPress,
             ),
             const SizedBox(width: 6),
-            _CueButton(
-              key: const Key('cue-hold'),
-              icon: Icons.pause_circle_outline,
-              label: 'Segurar',
-              tip: holding
-                  ? 'Segurando, volta ${q.laps + 1}: toque em Seguir'
-                  : 'Repete a seção até Seguir',
-              highlight: holding,
-              enabled: (can && !q.fading) || holding,
-              onTap: q.holdPress,
+            _GotoSectionButton(
+              key: const Key('cue-goto'),
+              names: q.names,
+              pending: q.pendingTarget,
+              enabled: can && !q.fading,
+              onSelected: (n) => n == null ? q.release() : q.jumpTo(n),
             ),
             const SizedBox(width: 6),
             _CueButton(
-              key: const Key('cue-release'),
-              icon: Icons.east,
-              label: 'Seguir',
-              tip: 'Sai do loop no fim da volta',
-              enabled: q.mode != CueMode.off || q.pendingTarget != null,
-              onTap: q.release,
-            ),
-            const SizedBox(width: 6),
-            _CueButton(
-              key: const Key('cue-final'),
-              icon: Icons.flag,
-              label: 'Final',
-              tip: finalPending
-                  ? 'Indo para o final, no fim do compasso'
-                  : 'Vai para a seção de final no fim do compasso',
-              highlight: finalPending,
-              enabled: can && !q.fading && q.names.isNotEmpty,
-              onTap: q.jumpToFinal,
+              key: const Key('cue-continue'),
+              icon: Icons.all_inclusive,
+              label: 'Continuar',
+              tip: continuing
+                  ? (q.laps > 0
+                      ? 'Só o click e a guia seguem: toque para ir à próxima música'
+                      : 'Continuar armado: toque para desfazer')
+                  : 'No fim da música o click segue tocando. Toque de novo para ir à próxima',
+              highlight: continuing,
+              enabled: (can && !q.fading) || continuing,
+              onTap: q.continuePress,
             ),
             const SizedBox(width: 6),
             HoldButton(
@@ -846,6 +822,68 @@ class _Lyrics extends StatelessWidget {
             style: const TextStyle(fontSize: 18, color: PvColors.textDim),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "Ir para Seção": abre a lista das seções da música; a troca acontece quando a seção que toca
+/// termina. Com uma troca marcada, a lista oferece também cancelar.
+class _GotoSectionButton extends StatelessWidget {
+  const _GotoSectionButton({
+    super.key,
+    required this.names,
+    required this.pending,
+    required this.enabled,
+    required this.onSelected,
+  });
+  final List<String> names;
+  final String? pending;
+  final bool enabled;
+
+  /// null = cancelar a troca marcada.
+  final void Function(String? name) onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = pending != null;
+    final on2 = enabled || on;
+    return PopupMenuButton<String>(
+      enabled: on2 && names.isNotEmpty,
+      tooltip: 'Ir para Seção: a troca vem quando a seção atual terminar',
+      onSelected: (v) => onSelected(v == '\u0000cancel' ? null : v),
+      itemBuilder: (_) => [
+        if (on) const PopupMenuItem(value: '\u0000cancel', child: Text('Cancelar a troca')),
+        for (final n in names) PopupMenuItem(value: n, child: Text(n)),
+      ],
+      child: Container(
+        key: const Key('cue-goto-face'),
+        width: 76,
+        height: 56,
+        decoration: BoxDecoration(
+          color: on ? PvColors.accent.withValues(alpha: 0.22) : null,
+          border: Border.all(color: on ? PvColors.accent : PvColors.line),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Opacity(
+          opacity: on2 && names.isNotEmpty ? 1 : 0.4,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.arrow_drop_down_circle_outlined, size: 20, color: on ? PvColors.accent : PvColors.text),
+              Text(
+                on ? pending! : 'Ir p/ Seção',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: on ? PvColors.accent : PvColors.text,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

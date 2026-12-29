@@ -146,7 +146,7 @@ class SectionTimeline extends StatefulWidget {
   /// Onda da banda (a mesma da Montagem), desenhada atrás das seções; sem ela, só os blocos.
   final Waveform? waveform;
 
-  /// Toque num bloco: troca para a seção no fim do compasso. Sem isso, os blocos são só visuais.
+  /// Toque num bloco: troca para a seção quando a atual terminar. Sem isso, os blocos são só visuais.
   final void Function(String name)? onSection;
 
   /// Seção já pedida e esperando o fim do compasso.
@@ -346,7 +346,7 @@ class _Block extends StatelessWidget {
                     )),
               ),
               Flexible(
-                child: Text(pending ? 'no fim do compasso' : '${block.bars} comp.',
+                child: Text(pending ? 'no fim da seção' : '${block.bars} comp.',
                     maxLines: 1,
                     overflow: TextOverflow.clip,
                     softWrap: false,
