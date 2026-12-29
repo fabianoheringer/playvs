@@ -180,10 +180,34 @@ class ShowController extends ChangeNotifier {
     return (stems: {for (var i = 0; i < song.stems.length; i++) song.stems[i].id: l.stems[i]}, bus: l.bus);
   }
 
+  // Diagnóstico de velocidade (iPad): amostras que o motor contou contra o relógio real, desde que a
+  // interface abriu. Perto de 1,0000 é normal; abaixo de 1 a posição na tela atrasa em relação ao som.
+  DateTime? _clockWall0;
+  int _clockSample0 = 0;
+  double? clockRatio;
+  double clockSeconds = 0;
+
+  void _trackClock() {
+    if (!status.open) {
+      _clockWall0 = null;
+      clockRatio = null;
+      return;
+    }
+    final w0 = _clockWall0;
+    if (w0 == null) {
+      _clockWall0 = statusAt;
+      _clockSample0 = status.clockSample;
+      return;
+    }
+    clockSeconds = statusAt.difference(w0).inMicroseconds / 1e6;
+    clockRatio = clockSeconds >= 10 ? (status.clockSample - _clockSample0) / (clockSeconds * rate) : null;
+  }
+
   void poll() {
     final before = status;
     status = engine.readStatus();
     statusAt = DateTime.now();
+    _trackClock();
     for (final e in engine.pollEvents()) {
       _handleEvent(e);
       cues.onEvent(e);
