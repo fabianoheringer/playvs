@@ -203,8 +203,11 @@ class HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    // No iPad a barra de estado (hora, bateria) não pode cobrir a barra de abas.
     return Scaffold(
-      body: ListenableBuilder(
+      body: SafeArea(
+        bottom: false,
+        child: ListenableBuilder(
         listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
         builder: (context, _) => Column(children: [
           _TopBar(tab: tab, onTab: goTo, c: c, u: widget.updates),
@@ -220,6 +223,7 @@ class HomeShellState extends State<HomeShell> {
             },
           ),
         ]),
+        ),
       ),
     );
   }

@@ -203,6 +203,7 @@ class _OutputsScreenState extends State<OutputsScreen> {
                 const Divider(),
                 _kv('CPU do callback', 'p99 ${(s.cpuP99 * 100).toStringAsFixed(1)}%, pico ${(s.cpuPeakTotal * 100).toStringAsFixed(1)}%'),
                 _kv('Memória', '${(s.privateBytes / (1024 * 1024)).toStringAsFixed(1)} MB'),
+                _kv('Velocidade do relógio', c.clockRatio == null ? 'medindo (10 s)...' : '${c.clockRatio!.toStringAsFixed(5)} em ${c.clockSeconds.round()} s'),
               ],
               if (c.lastLogPath != null && c.lastLogPath!.isNotEmpty) ...[
                 const Divider(),
