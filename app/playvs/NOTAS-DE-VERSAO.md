@@ -3,6 +3,10 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.21.1 – 29/12/2026
+- iPad: a barra de cima do sistema (hora, bateria) não cobre mais o menu Palco, Mixer, Setlist.
+- Saídas: nova linha "Velocidade do relógio" (1,0000 é normal), para achar por que a linha do tempo fica para trás do som no iPad.
+
 ## 0.21.0 – 29/12/2026
 - Palco, botões de controle da música: **Loop** agora é um toque para repetir a seção que toca, sem parar, e outro toque para sair (saíram o "Segurar" e o "Seguir").
 - **Ir para Seção** (no lugar de "Seguir"): abre a lista das seções da música; a troca vem quando a seção que está tocando termina, não no próximo compasso. O mesmo vale ao tocar num bloco da linha do tempo.
