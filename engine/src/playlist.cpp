@@ -17,9 +17,7 @@ void pushDiskError(Playlist& p, int64_t clock, const std::string& what) {
   DiskEvent ev{};
   ev.type = PV_EV_ERROR;
   ev.clock_sample = clock;
-  const std::size_t n = std::min(what.size(), sizeof(ev.detail) - 1);
-  std::memcpy(ev.detail, what.data(), n);
-  ev.detail[n] = '\0';
+  copyDetailTail(ev.detail, what);
   p.diskEvents.push(ev);  // fila cheia: o evento se perde, a música não para
 }
 
