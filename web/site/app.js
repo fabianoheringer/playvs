@@ -63,7 +63,7 @@ async function carregaArquivos() {
   const id = editando;
   const [{ arquivos }, me] = await Promise.all([api('/api/songs/' + id + '/files'), api('/api/me')]);
   if (id !== editando) return;
-  $('cota').textContent = '(usado ' + fmtTam(me.usadoBytes) + ' de ' + fmtTam(me.quotaBytes) + ')';
+  $('cota').textContent = '(usado ' + fmtTam(me.usadoBytes) + (me.quotaBytes == null ? ' · sem limite' : ' de ' + fmtTam(me.quotaBytes)) + ')';
   const tb = $('a-lista');
   tb.replaceChildren();
   for (const a of arquivos) {
@@ -298,6 +298,19 @@ async function carregaLista() {
     tr.insertCell().textContent = u.nome + (u.ativo ? '' : ' (desativada)');
     tr.insertCell().textContent = u.email;
     tr.insertCell().textContent = u.papel === 'admin' ? 'Administrador' : 'Usuário';
+    const cc = tr.insertCell();
+    cc.textContent = fmtTam(u.usadoBytes) + (u.quotaBytes == null ? ' · sem limite' : ' de ' + fmtTam(u.quotaBytes));
+    if (u.quotaBytes != null) {
+      const bc = document.createElement('button'); bc.className = 'sec mini'; bc.textContent = 'Cota';
+      bc.onclick = async () => {
+        const g = prompt('Nova cota de ' + u.email + ' em GiB (atual: ' + (u.quotaBytes / 2 ** 30) + '):');
+        if (g == null || g.trim() === '') return;
+        const v = Number(g.replace(',', '.'));
+        if (!Number.isFinite(v) || v < 0) { msg('Valor inválido.', true); return; }
+        try { await api('/api/admin/users/' + u.id, { method: 'PATCH', body: { quotaBytes: Math.round(v * 2 ** 30) } }); msg('Cota alterada.'); carregaLista(); } catch (e) { falha(e); }
+      };
+      cc.append(' ', bc);
+    }
     const ac = tr.insertCell();
     const b1 = document.createElement('button'); b1.className = 'sec mini'; b1.textContent = 'Nova senha';
     b1.onclick = async () => {

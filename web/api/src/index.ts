@@ -105,8 +105,13 @@ async function admin(request: Request, db: D1Database, pathname: string, eu: Usu
   if (eu.papel !== 'admin') return erro(403, 'proibido');
   if (pathname === '/api/admin/users') {
     if (request.method === 'GET') {
-      const r = await db.prepare('SELECT id, email, nome, papel, ativo, criado_em FROM usuarios ORDER BY criado_em').all<Usuario>();
-      return json({ usuarios: r.results.map(publico) });
+      const r = await db.prepare('SELECT id, email, nome, papel, ativo, criado_em, quota_bytes FROM usuarios ORDER BY criado_em').all<Usuario & { quota_bytes: number }>();
+      const usuarios = await Promise.all(r.results.map(async (u) => ({
+        ...publico(u),
+        usadoBytes: await usoDe(db, u.id),
+        quotaBytes: u.papel === 'admin' ? null : u.quota_bytes,
+      })));
+      return json({ usuarios });
     }
     if (request.method === 'POST') {
       const b = await corpo(request);
@@ -177,7 +182,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   if (!eu) return erro(401, 'nao_autenticado');
   if (pathname === '/api/me' && request.method === 'GET') {
     const q = await db.prepare('SELECT quota_bytes FROM usuarios WHERE id = ?').bind(eu.id).first<{ quota_bytes: number }>();
-    return json({ usuario: publico(eu), usadoBytes: await usoDe(db, eu.id), quotaBytes: q?.quota_bytes ?? 0 });
+    // quotaBytes null = sem limite (administrador).
+    return json({ usuario: publico(eu), usadoBytes: await usoDe(db, eu.id), quotaBytes: eu.papel === 'admin' ? null : (q?.quota_bytes ?? 0) });
   }
   if (pathname === '/api/logout' && request.method === 'POST') {
     const th = await hashToken((request.headers.get('authorization') ?? '').slice(7));
