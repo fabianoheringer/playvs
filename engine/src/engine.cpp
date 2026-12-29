@@ -109,7 +109,7 @@ using playvs::SlotState;
 using playvs::SongSlot;
 
 void copyDetail(char (&dst)[128], const std::string& text) {
-  copyDetailTail(dst, text);
+  playvs::copyDetailTail(dst, text);
 }
 
 pv_output_profile defaultProfile() {
