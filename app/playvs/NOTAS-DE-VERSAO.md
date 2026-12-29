@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.21.2 – 29/12/2026
+- iPad: quando aparece um aviso de erro com caminho longo, agora ele mostra o motivo (antes o texto era cortado antes dele).
+
 ## 0.21.1 – 29/12/2026
 - iPad: a barra de cima do sistema (hora, bateria) não cobre mais o menu Palco, Mixer, Setlist.
 - Saídas: nova linha "Velocidade do relógio" (1,0000 é normal), para achar por que a linha do tempo fica para trás do som no iPad.
