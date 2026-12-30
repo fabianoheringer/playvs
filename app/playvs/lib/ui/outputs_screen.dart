@@ -208,7 +208,7 @@ class _OutputsScreenState extends State<OutputsScreen> {
                 _kv('Velocidade da posição', c.posRatioEngine == null
                     ? 'toque uma música por 10 s'
                     : 'motor ${c.posRatioEngine!.toStringAsFixed(4)}, tela ${c.posRatioScreen!.toStringAsFixed(4)} em ${c.posSeconds.round()} s'),
-                if (Platform.isIOS) _kv('Contêiner (iPad)', containerNote ?? 'não medido (HOME ${Platform.environment['HOME']})'),
+                if (Platform.isIOS) _kv('Contêiner (iPad)', containerNote ?? 'não medido (HOME ${Platform.environment['HOME']}, tmp ${Directory.systemTemp.path})'),
                 _kv('Velocidade do relógio', c.clockRatio == null ? 'medindo (10 s)...' : '${c.clockRatio!.toStringAsFixed(5)} em ${c.clockSeconds.round()} s'),
               ],
               if (c.lastLogPath != null && c.lastLogPath!.isNotEmpty) ...[
