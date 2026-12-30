@@ -177,11 +177,11 @@ class _TopControls extends StatelessWidget {
             const SizedBox(width: 8),
             HoldButton(
               key: const Key('btn-stop'),
-              semanticLabel: 'Parar (segure 1 s)',
+              semanticLabel: 'Parar com fade (segure 1 s)',
               width: 56,
               height: 56,
-              enabled: playing,
-              onHeld: c.stop,
+              enabled: playing && !q.fading,
+              onHeld: q.fadePause,
               child: const Icon(Icons.stop, size: 26),
             ),
             const SizedBox(width: 8),
@@ -214,14 +214,17 @@ class _TopControls extends StatelessWidget {
             _CueButton(
               key: const Key('cue-solo'),
               icon: Icons.timer_outlined,
-              label: 'Solo',
-              tip: q.solo
+              label: q.soloReturning ? 'Indo…' : 'Solo',
+              tip: q.soloReturning
+                  ? 'Indo para ${q.pendingTarget ?? q.soloTarget} no próximo compasso; a banda volta lá'
+                  : q.solo
                   ? (q.soloTarget == null
                       ? 'Só o click toca: toque para a banda voltar daqui'
                       : 'Toque para pular para ${q.soloTarget} e a banda voltar')
                   : 'Banda e guia saem com fade e só o click segue. Escolha uma seção em Ir p/ Seção e toque de novo para voltar',
-              highlight: q.solo,
-              enabled: (can && !q.fading) || q.solo,
+              highlight: q.solo && !q.soloReturning,
+              pulse: q.soloReturning,
+              enabled: (can && !q.fading) || (q.solo && !q.soloReturning),
               onTap: q.soloPress,
             ),
             const SizedBox(width: 6),
@@ -237,32 +240,6 @@ class _TopControls extends StatelessWidget {
               highlight: continuing,
               enabled: (can && !q.fading) || continuing,
               onTap: q.continuePress,
-            ),
-            const SizedBox(width: 6),
-            HoldButton(
-              key: const Key('cue-fade'),
-              semanticLabel: 'Pausa com fade (segure)',
-              width: 76,
-              height: 56,
-              hold: const Duration(milliseconds: 700),
-              enabled: playing && !q.fading,
-              onHeld: q.fadePause,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    q.fading ? Icons.volume_down : Icons.volume_mute,
-                    size: 20,
-                  ),
-                  Text(
-                    q.fading ? 'Fade…' : 'Fade',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -912,12 +889,16 @@ class _CueButton extends StatelessWidget {
     required this.icon,
     this.tip,
     this.highlight = false,
+    this.pulse = false,
     this.enabled = true,
   });
   final String label;
   final String? tip;
   final IconData icon;
   final bool highlight;
+
+  /// Pisca devagar: o comando foi aceito e está a caminho (ex.: Solo indo para a seção marcada).
+  final bool pulse;
   final bool enabled;
   final VoidCallback onTap;
 
@@ -952,6 +933,32 @@ class _CueButton extends StatelessWidget {
         ),
       ),
     );
-    return tip == null ? b : Tooltip(message: tip!, child: b);
+    final shown = pulse ? _Pulse(child: b) : b;
+    return tip == null ? shown : Tooltip(message: tip!, child: shown);
   }
+}
+
+class _Pulse extends StatefulWidget {
+  const _Pulse({required this.child});
+  final Widget child;
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 600))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        key: const Key('cue-pulse'),
+        opacity: Tween<double>(begin: 0.35, end: 1).animate(_c),
+        child: widget.child,
+      );
 }
