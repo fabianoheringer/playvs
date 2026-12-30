@@ -8,7 +8,8 @@ const double kSilenceDb = -120;
 const double kTrimMinDb = -12;
 const double kTrimMaxDb = 24;
 
-Map<String, double> effectiveGains(Song song) {
+/// [duckDb] é a queda do Solo Click: vale para a banda e a guia, nunca para o click (nem o pad).
+Map<String, double> effectiveGains(Song song, {double duckDb = 0}) {
   final bandSolo = song.stems.any((s) => !s.isClickBus && song.mixOf(s.id).solo);
   return {
     for (final s in song.stems)
@@ -16,7 +17,9 @@ Map<String, double> effectiveGains(Song song) {
         final m = song.mixOf(s.id);
         if (m.mute) return kSilenceDb;
         if (!s.isClickBus && bandSolo && !m.solo) return kSilenceDb;
-        return m.trimDb + m.gainDb;
+        final g = m.trimDb + m.gainDb;
+        if (duckDb < 0 && (!s.isClickBus || s.role == 'guide')) return (g + duckDb).clamp(kSilenceDb, 24.0);
+        return g;
       }()
   };
 }

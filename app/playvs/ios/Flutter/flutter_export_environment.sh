@@ -1,13 +1,13 @@
 #!/bin/sh
 # This is a generated file; do not edit or check into version control.
-export "FLUTTER_ROOT=/tmp/flutter"
+export "FLUTTER_ROOT=/tmp/fl"
 export "FLUTTER_APPLICATION_PATH=/home/user/playvs/app/playvs"
 export "FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=/home/user/playvs/app/playvs/ios/Flutter/ephemeral/Packages/.packages/FlutterFramework"
 export "COCOAPODS_PARALLEL_CODE_SIGN=true"
 export "FLUTTER_TARGET=lib/main.dart"
 export "FLUTTER_BUILD_DIR=build"
-export "FLUTTER_BUILD_NAME=0.20.0"
-export "FLUTTER_BUILD_NUMBER=27"
+export "FLUTTER_BUILD_NAME=0.22.0"
+export "FLUTTER_BUILD_NUMBER=31"
 export "DART_OBFUSCATION=false"
 export "TRACK_WIDGET_CREATION=true"
 export "TREE_SHAKE_ICONS=false"

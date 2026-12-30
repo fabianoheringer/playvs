@@ -205,9 +205,23 @@ class _TopControls extends StatelessWidget {
             _GotoSectionButton(
               key: const Key('cue-goto'),
               names: q.names,
-              pending: q.pendingTarget,
+              pending: q.pendingTarget ?? q.soloTarget,
               enabled: can && !q.fading,
               onSelected: (n) => n == null ? q.release() : q.jumpTo(n),
+            ),
+            const SizedBox(width: 6),
+            _CueButton(
+              key: const Key('cue-solo'),
+              icon: Icons.timer_outlined,
+              label: 'Solo',
+              tip: q.solo
+                  ? (q.soloTarget == null
+                      ? 'Só o click toca: toque para a banda voltar daqui'
+                      : 'Toque para pular para ${q.soloTarget} e a banda voltar')
+                  : 'Banda e guia saem com fade e só o click segue. Escolha uma seção em Ir p/ Seção e toque de novo para voltar',
+              highlight: q.solo,
+              enabled: (can && !q.fading) || q.solo,
+              onTap: q.soloPress,
             ),
             const SizedBox(width: 6),
             _CueButton(
