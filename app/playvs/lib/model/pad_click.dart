@@ -371,7 +371,13 @@ Future<int> writePadClickFolder(String folder, PadClickConfig c) async {
   final dir = Directory(folder)..createSync(recursive: true);
   for (final f in dir.listSync().whereType<File>()) {
     final n = p.basename(f.path);
-    if (RegExp(r'^pad(-\d+)?\.wav$').hasMatch(n) || n == 'click.wav') f.deleteSync();
+    if (RegExp(r'^pad(-\d+)?\.wav$').hasMatch(n) || n == 'click.wav') {
+      try {
+        f.deleteSync();
+      } catch (_) {
+        // em uso pelo motor (Windows): o chamador usa uma pasta nova a cada vez
+      }
+    }
   }
   if (c.withClick) _putWav(p.join(folder, 'click.wav'), audio.click);
   for (var i = 0; i < audio.pads.length; i++) {
@@ -379,7 +385,11 @@ Future<int> writePadClickFolder(String folder, PadClickConfig c) async {
   }
   // O importador reconverte quando o arquivo muda; a conversão antiga não pode ficar valendo.
   final conv = Directory(p.join(folder, 'playvs-48k'));
-  if (conv.existsSync()) conv.deleteSync(recursive: true);
+  try {
+    if (conv.existsSync()) conv.deleteSync(recursive: true);
+  } catch (_) {
+    // idem
+  }
   return audio.loopFrames;
 }
 
