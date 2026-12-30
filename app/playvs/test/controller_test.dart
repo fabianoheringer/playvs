@@ -14,6 +14,7 @@ import 'package:playvs/model/store.dart';
 import 'helpers.dart';
 
 void main() {
+  pastaSumida();
   test('abrir carrega a música escolhida; parar e tocar seguem a lista', () async {
     final r = makeRig();
     addTearDown(r.dispose);
@@ -294,5 +295,17 @@ void main() {
     r.engine.stale = true;
     r.c.poll();
     expect(r.c.alert!.text, contains('não responde'));
+  });
+}
+
+void pastaSumida() {
+  test('pasta da música sumida (iPad após atualizar): aviso claro, sem chamar o motor', () async {
+    final r = makeRig();
+    addTearDown(r.dispose);
+    Directory(r.c.songAt(0)!.folder).deleteSync(recursive: true);
+    await r.c.openDevice();
+    expect(r.c.alert!.text, contains('sumiu do aparelho'));
+    expect(r.c.alert!.text, contains('Música 1'));
+    expect(r.engine.calls.where((c) => c.startsWith('set_playlist')), isEmpty);
   });
 }
