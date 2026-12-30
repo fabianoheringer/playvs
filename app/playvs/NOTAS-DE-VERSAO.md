@@ -3,6 +3,12 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.2 – 30/12/2026
+- Palco, **Solo**: ao tocar de novo para voltar com uma seção marcada, o botão solta na hora e fica piscando "Indo…" até a música pular para a seção; assim dá para ver que o toque valeu.
+- Palco: o botão **Fade** saiu. Agora o botão **Parar** (segure 1 s) faz o fade out e para. O botão grande de tocar e a barra de espaço continuam parando na hora.
+- Palco: a faixa dos acordes ficou mais alta.
+- Pad e Click: corrigido o erro "não consegui apagar o arquivo, em uso" ao tocar de novo depois de enviar pads. Agora cada vez que você toca o loop é gerado do zero e a música "Pad e Click" anterior sai da setlist.
+
 ## 0.23.1 – 30/12/2026
 - Pad e Click mudou: agora a aba tem duas seções, **Click** e **Pad**. Os tons são 24 botões grandes (12 maiores e 12 menores), como um octapad: tocar um botão já toca e, se estiver tocando, troca o tom. Dá para escolher várias camadas de pad (cada pad vira um canal) e o click continua um só.
 - Pad e Click: **Criar track Click + Pad** põe uma música nova na setlist só com o click e os pads. **Adicionar pad na música** acrescenta os canais de pad numa música que já existe, no tom dela (o do dia, se estiver transposta) e do tamanho dela, sem mexer nos outros canais. Com a conta entrada, sobe para a nuvem. A música precisa estar parada.
