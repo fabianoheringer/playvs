@@ -31,6 +31,7 @@ void anda(Rig r, double seconds) {
 const f = 48000;
 
 void main() {
+  soloTests();
   test('seções da cifra viram quadros, sem repetir o nome', () async {
     final r = await tocando();
     addTearDown(r.dispose);
@@ -165,4 +166,75 @@ class StageCuesProbe {
   StageCuesProbe(this.r);
   final Rig r;
   int jumps() => r.engine.jumpsDone;
+}
+
+void soloTests() {
+  group('Solo Click', () {
+    test('um toque cala banda e guia; o click segue; o mix salvo não muda', () async {
+      final r = await tocando();
+      addTearDown(r.dispose);
+      r.c.cues.soloFadeMs = 0;
+      anda(r, 5.0);
+      await r.c.cues.soloPress();
+      expect(r.c.cues.solo, isTrue);
+      expect(r.engine.gains['baixo'], lessThanOrEqualTo(-100));
+      expect(r.engine.gains['teclas'], lessThanOrEqualTo(-100));
+      expect(r.engine.gains['guia'], lessThanOrEqualTo(-100));
+      expect(r.engine.gains['click'] ?? 0, 0);
+      expect(r.c.bandMuted(r.c.songAt(0)!), isFalse);
+    });
+
+    test('com o solo ligado, escolher a seção só arma; o segundo toque pula e a banda volta', () async {
+      final r = await tocando();
+      addTearDown(r.dispose);
+      r.c.cues.soloFadeMs = 0;
+      anda(r, 5.0);
+      await r.c.cues.soloPress();
+      await r.c.cues.jumpTo('Ponte');
+      expect(r.engine.jumpCalls, isEmpty);
+      expect(r.c.cues.soloTarget, 'Ponte');
+      await r.c.cues.soloPress();
+      expect(r.engine.jumpCalls, ['set:${8 * f}>${32 * f}']); // próximo compasso (8 s) com folga
+      expect(r.c.cues.solo, isTrue); // a banda só volta quando o pulo acontece
+      anda(r, 4.0);
+      expect(r.c.cues.solo, isFalse);
+      expect(r.engine.gains['baixo'], 0);
+      expect(r.engine.gains['guia'], 0);
+      expect(r.c.cues.currentName, 'Ponte');
+    });
+
+    test('sem seção escolhida, o segundo toque só devolve a banda', () async {
+      final r = await tocando();
+      addTearDown(r.dispose);
+      r.c.cues.soloFadeMs = 0;
+      anda(r, 5.0);
+      await r.c.cues.soloPress();
+      await r.c.cues.soloPress();
+      expect(r.c.cues.solo, isFalse);
+      expect(r.engine.jumpCalls, isEmpty);
+      expect(r.engine.gains['baixo'], 0);
+    });
+
+    test('o fade é gradual: passos intermediários até o silêncio', () async {
+      final r = await tocando();
+      addTearDown(r.dispose);
+      r.c.cues.soloFadeMs = 200;
+      await r.c.cues.soloPress();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      final baixo = [for (final g in r.engine.gainCalls) if (g.startsWith('baixo:')) g];
+      expect(baixo.length, greaterThan(2));
+      expect(r.engine.gains['baixo'], lessThanOrEqualTo(-100));
+    });
+
+    test('parar a música desfaz o solo', () async {
+      final r = await tocando();
+      addTearDown(r.dispose);
+      r.c.cues.soloFadeMs = 0;
+      await r.c.cues.soloPress();
+      await r.c.stop();
+      r.c.poll();
+      expect(r.c.cues.solo, isFalse);
+      expect(r.c.duckDb, 0);
+    });
+  });
 }

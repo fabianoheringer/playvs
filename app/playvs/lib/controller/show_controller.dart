@@ -750,8 +750,17 @@ class ShowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Queda de ganho do Solo Click (0 = normal), aplicada à banda e à guia sem mexer no mix salvo.
+  double duckDb = 0;
+
+  void setDuck(double db) {
+    duckDb = db;
+    final song = currentSong;
+    if (song != null && loaded && status.open) _sendMix(song);
+  }
+
   void _sendMix(Song song) {
-    final gains = effectiveGains(song);
+    final gains = effectiveGains(song, duckDb: duckDb);
     for (final e in gains.entries) {
       final key = '${song.id}/${e.key}';
       if (_sentGains[key] == e.value) continue;

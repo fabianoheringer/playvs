@@ -4,11 +4,13 @@
 // música; quem faz o pulo, sem corte e na amostra exata, é o motor (pv_engine_set_jump).
 // Nada aqui roda no callback de áudio.
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show VoidCallback;
 
 import '../engine/engine.dart';
 import '../model/app_data.dart' show Song;
 import '../model/chord_chart.dart';
+import '../model/mix.dart' show kSilenceDb;
 import 'show_controller.dart';
 
 /// O que o botão de loop está fazendo.
@@ -61,10 +63,24 @@ class StageCues {
   /// Pausa com fade em andamento.
   bool fading = false;
 
+  /// Solo Click: banda e guia caídas (ou caindo), só o click segue. Com o solo ligado, escolher uma
+  /// seção só a arma ([soloTarget]); o toque seguinte em Solo pula para ela e a banda volta com fade.
+  bool solo = false;
+  String? soloTarget;
+
+  /// Solo desligando: o pulo para [soloTarget] está marcado e a banda volta quando ele acontecer.
+  bool soloReturning = false;
+
+  /// Duração do fade do Solo (queda e volta) e passo da rampa.
+  int soloFadeMs = 1500;
+  static const int _stepMs = 40;
+  Timer? _fadeTimer;
+  double _level = 1; // amplitude da banda e da guia: 1 = normal, 0 = calada
+
   /// Música cuja banda foi calada pelo Continuar (volta ao normal ao sair).
   Song? _bandMutedSong;
 
-  bool get active => mode != CueMode.off || pendingTarget != null;
+  bool get active => mode != CueMode.off || pendingTarget != null || solo;
 
   // ------------------------------------------------------------ seções no tempo
 
@@ -133,6 +149,12 @@ class StageCues {
   /// Troca para a seção [name] quando a seção que toca agora terminar. Com a seção repetida na
   /// música, vai para a próxima que ainda não tocou; se não há, para a primeira.
   Future<void> jumpTo(String name) async {
+    if (solo && !soloReturning) {
+      if (!available || !names.contains(name)) return;
+      soloTarget = name;
+      onChanged();
+      return;
+    }
     final t = timeline();
     final from = _sectionEndFrame(t);
     if (!available || from == null) return;
@@ -224,6 +246,11 @@ class StageCues {
   /// Sai do loop ou do Continuar e segue: a volta que está tocando termina e a música entra na
   /// próxima seção sozinha, sem corte.
   Future<void> release() async {
+    if (solo && !soloReturning) {
+      soloTarget = null; // no Solo, cancelar só desarma a seção escolhida
+      onChanged();
+      return;
+    }
     final had = mode != CueMode.off || pendingTarget != null;
     mode = CueMode.off;
     modeSection = null;
@@ -253,6 +280,99 @@ class StageCues {
     if (!r.ok) c.showAlert(StatusAlert(AlertLevel.warning, 'Não consegui sair do loop: ${r.error}'));
   }
 
+  // ------------------------------------------------------------ Solo Click
+
+  /// Botão Solo: o primeiro toque faz a banda e a guia caírem em fade e deixa só o click. O toque
+  /// seguinte volta a banda com fade; com uma seção escolhida, pula para o começo dela (no
+  /// próximo compasso que dá tempo, sem tirar o click do tempo) e a banda sobe a partir do pulo.
+  Future<void> soloPress() async {
+    if (soloReturning) return;
+    if (!solo) {
+      if (!available || fading) return;
+      solo = true;
+      soloTarget = null;
+      onChanged();
+      _ramp(0);
+      return;
+    }
+    final name = soloTarget;
+    final t = timeline();
+    final target = name == null ? null : t.where((s) => s.name == name).fold<CueSection?>(null, (a, s) => a ?? s);
+    final from = target == null ? null : _nextBarFrame();
+    if (target == null || from == null || from == target.startFrame || !available) {
+      _soloOff();
+      return;
+    }
+    final r = await c.engine.setJump(from, target.startFrame);
+    if (!r.ok) {
+      c.showAlert(StatusAlert(AlertLevel.warning, 'A volta para $name não foi aceita: ${r.error}'));
+      _soloOff();
+      return;
+    }
+    soloReturning = true;
+    pendingTarget = target.name;
+    onChanged();
+  }
+
+  /// Começo do próximo compasso que dá tempo de preparar o áudio de destino.
+  int? _nextBarFrame() {
+    final song = c.currentSong;
+    final chart = song == null ? null : c.chartFor(song);
+    if (chart == null) return null;
+    final beat = chart.secondsToBeat(c.positionSeconds() + leadSeconds);
+    final bar = (beat / chart.beatsPerBar).ceil();
+    return _frame(chart, (bar < 0 ? 0 : bar) * chart.beatsPerBar.toDouble());
+  }
+
+  /// Sai do Solo: a banda e a guia sobem com fade.
+  void _soloOff() {
+    solo = false;
+    soloReturning = false;
+    soloTarget = null;
+    pendingTarget = null;
+    _ramp(1);
+    onChanged();
+  }
+
+  /// Rampa linear de amplitude até [to]; o motor recebe o ganho em dB a cada passo.
+  void _ramp(double to) {
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    final from = _level;
+    if (soloFadeMs <= 0 || from == to) {
+      _apply(to);
+      return;
+    }
+    final steps = math.max(1, soloFadeMs ~/ _stepMs);
+    var i = 0;
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: _stepMs), (tm) {
+      i++;
+      if (i >= steps) {
+        tm.cancel();
+        _fadeTimer = null;
+        _apply(to);
+      } else {
+        _apply(from + (to - from) * i / steps);
+      }
+    });
+  }
+
+  void _apply(double level) {
+    _level = level;
+    c.setDuck(level >= 0.999 ? 0 : (level <= 0.001 ? kSilenceDb : 20 * math.log(level) / math.ln10));
+  }
+
+  /// Volta tudo ao normal sem rampa (música nova, parada, lista nova).
+  void _soloReset() {
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    final was = solo || _level != 1;
+    solo = false;
+    soloReturning = false;
+    soloTarget = null;
+    if (was) _apply(1);
+  }
+
   // ------------------------------------------------------------ pausa com fade
 
   Future<void> fadePause() async {
@@ -277,6 +397,10 @@ class StageCues {
   void onEvent(EngineEvent e) {
     switch (e.type) {
       case 'JUMP':
+        if (soloReturning) {
+          _soloOff();
+          return;
+        }
         if (pendingTarget != null) {
           pendingTarget = null;
         } else if (mode == CueMode.loop || mode == CueMode.continuing) {
@@ -286,6 +410,7 @@ class StageCues {
         onChanged();
       case 'JUMP_MISSED':
         final had = active;
+        if (soloReturning) _soloOff();
         mode = CueMode.off;
         modeSection = null;
         pendingTarget = null;
@@ -323,6 +448,7 @@ class StageCues {
   }
 
   void _resetState() {
+    _soloReset();
     unawaited(_restoreBand());
     mode = CueMode.off;
     modeSection = null;
@@ -336,5 +462,7 @@ class StageCues {
     onChanged();
   }
 
-  void dispose() {}
+  void dispose() {
+    _fadeTimer?.cancel();
+  }
 }

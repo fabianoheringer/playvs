@@ -14,6 +14,7 @@ import 'arrange_screen.dart';
 import 'login_gate.dart';
 import 'mixer_screen.dart';
 import 'outputs_screen.dart';
+import 'pad_click_screen.dart';
 import 'setlist_screen.dart';
 import 'stage_screen.dart';
 import 'theme.dart';
@@ -54,7 +55,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class HomeShellState extends State<HomeShell> {
-  static const tabs = ['Palco', 'Mixer', 'Setlist', 'Saídas', 'Montagem'];
+  static const tabs = ['Palco', 'Mixer', 'Setlist', 'Saídas', 'Montagem', 'Pad e Click'];
   int tab = 0;
 
   ShowController get c => widget.controller;
@@ -219,6 +220,7 @@ class HomeShellState extends State<HomeShell> {
               1 => MixerScreen(c: c),
               2 => SetlistScreen(c: c, onStage: () => goTo(0), onArrange: () => goTo(4)),
               3 => OutputsScreen(c: c),
+              5 => PadClickScreen(c: c),
               _ => ArrangeScreen(c: c),
             },
           ),
@@ -243,19 +245,20 @@ class _TopBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(children: [
           const Text('PlayTracks', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
-          const SizedBox(width: 24),
+          const SizedBox(width: 12),
           for (var i = 0; i < HomeShellState.tabs.length; i++)
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: TextButton(
                 key: Key('tab-${HomeShellState.tabs[i]}'),
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(88, 44),
+                  minimumSize: const Size(56, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   backgroundColor: i == tab ? PvColors.surfaceHigh : null,
                   foregroundColor: i == tab ? PvColors.text : PvColors.textDim,
                 ),
                 onPressed: () => onTab(i),
-                child: Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                child: Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               ),
             ),
           Expanded(

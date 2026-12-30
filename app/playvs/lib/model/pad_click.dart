@@ -1,0 +1,465 @@
+// Spec 0017: aba "Pad e Click". Gera, fora do callback de áudio, uma música curta em loop com um click
+// (BPM e compasso) e um pad no tom: os pads que vêm no app são sintetizados aqui (sem direitos
+// autorais); pads enviados pelo usuário (WAV) ficam em `dados/pads/` e entram no mesmo loop.
+// O loop tem um número inteiro de compassos e o pad é "costurado" (crossfade de potência igual) para
+// emendar sem estalo; o motor repete o trecho com um pulo programado (set_jump com repeat).
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+
+const int kRate = 48000;
+const List<String> kKeys = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+/// Pad enviado pelo usuário: arquivo em `dados/pads/`.
+class UserPad {
+  UserPad(this.name, this.path);
+  final String name;
+  final String path;
+}
+
+class PadClickError implements Exception {
+  PadClickError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Configuração do loop.
+class PadClickConfig {
+  PadClickConfig({
+    required this.keyIndex,
+    required this.minor,
+    required this.bpm,
+    required this.beatsPerBar,
+    this.bars = 8,
+    this.padFile,
+    this.padLevelDb = -14,
+    this.clickLevelDb = -8,
+    this.withClick = true,
+  });
+  final int keyIndex; // índice em kKeys
+  final bool minor;
+  final double bpm;
+  final int beatsPerBar;
+  final int bars;
+
+  /// WAV enviado; nulo = pad sintetizado do app.
+  final String? padFile;
+  final double padLevelDb;
+  final double clickLevelDb;
+  final bool withClick;
+
+  /// Quadros de um loop (compassos inteiros).
+  int get loopFrames => (bars * beatsPerBar * 60.0 / bpm * kRate).round();
+}
+
+const double _maxBpm = 300, _minBpm = 30;
+
+void validateConfig(PadClickConfig c) {
+  if (c.bpm < _minBpm || c.bpm > _maxBpm) throw PadClickError('BPM deve ficar entre 30 e 300.');
+  if (c.beatsPerBar < 1 || c.beatsPerBar > 16) throw PadClickError('Compasso inválido.');
+  if (c.keyIndex < 0 || c.keyIndex >= kKeys.length) throw PadClickError('Tom inválido.');
+}
+
+double _freq(int keyIndex, int semitones, int octave) {
+  // C de oitava `octave`: 261,63 Hz na oitava 4.
+  final midi = 12 * (octave + 1) + keyIndex + semitones;
+  return 440.0 * math.pow(2, (midi - 69) / 12.0);
+}
+
+/// Pad sintetizado: fundamental, quinta, oitava e terça (maior ou menor), cada nota com dois
+/// osciladores levemente desafinados e 4 harmônicos, mais um balanço lento de volume.
+/// Devolve [frames] amostras mono (pico de -1 dBFS antes do nível final).
+Float64List synthPad(int keyIndex, bool minor, int frames) {
+  final notes = <double>[
+    _freq(keyIndex, 0, 2),
+    _freq(keyIndex, 7, 2),
+    _freq(keyIndex, 0, 3),
+    _freq(keyIndex, minor ? 3 : 4, 3),
+    _freq(keyIndex, 7, 3),
+  ];
+  const weights = [1.0, 0.7, 0.8, 0.5, 0.45];
+  final out = Float64List(frames);
+  for (var n = 0; n < notes.length; n++) {
+    for (final cents in const [-4.0, 4.0]) {
+      final f = notes[n] * math.pow(2, cents / 1200.0);
+      final w = 2 * math.pi * f / kRate;
+      final lfoW = 2 * math.pi * (0.07 + 0.03 * n) / kRate;
+      for (var h = 1; h <= 4; h++) {
+        final a = weights[n] / (h * h);
+        for (var i = 0; i < frames; i++) {
+          final env = 0.85 + 0.15 * math.sin(lfoW * i + n);
+          out[i] += a * env * math.sin(w * h * i);
+        }
+      }
+    }
+  }
+  return _normalize(out, -1);
+}
+
+Float64List _normalize(Float64List x, double peakDb) {
+  var pk = 0.0;
+  for (final v in x) {
+    if (v.abs() > pk) pk = v.abs();
+  }
+  if (pk == 0) return x;
+  final g = math.pow(10, peakDb / 20) / pk;
+  for (var i = 0; i < x.length; i++) {
+    x[i] *= g;
+  }
+  return x;
+}
+
+/// Faz de [base] (longa, ao menos [period] + [xf] amostras) um sinal periódico de [period] amostras:
+/// o começo é misturado (potência igual) com a continuação, de modo que r[period] == r[0].
+Float64List makeLoop(Float64List base, int period, {int? xfade}) {
+  if (base.length < period + 2) throw PadClickError('Pad curto demais para o loop.');
+  final xf = math.min(xfade ?? kRate, math.min(period ~/ 2, base.length - period));
+  final r = Float64List(period);
+  for (var i = 0; i < period; i++) {
+    if (i < xf) {
+      final t = (i + 0.5) / xf * math.pi / 2;
+      r[i] = base[i] * math.sin(t) + base[i + period] * math.cos(t);
+    } else {
+      r[i] = base[i];
+    }
+  }
+  return r;
+}
+
+/// Lê um WAV (PCM 16/24/32 ou float 32, qualquer número de canais), mistura em mono e leva a 48 kHz.
+/// Lê só o começo do arquivo: no máximo [maxSeconds] s (pads de 15 min não vão inteiros para a memória).
+Float64List readWavMono48k(String path, {int maxSeconds = 60}) {
+  final raf = File(path).openSync();
+  try {
+    final total = raf.lengthSync();
+    final head = Uint8List(math.min(total, 65536));
+    raf.setPositionSync(0);
+    raf.readIntoSync(head);
+    if (head.length < 44 || String.fromCharCodes(head.sublist(0, 4)) != 'RIFF' || String.fromCharCodes(head.sublist(8, 12)) != 'WAVE') {
+      throw PadClickError('${p.basename(path)}: não é um WAV.');
+    }
+    final hd = ByteData.sublistView(head);
+    var pos = 12;
+    int? format, channels, rate, bits, dataAt, dataLen;
+    while (pos + 8 <= head.length) {
+      final id = String.fromCharCodes(head.sublist(pos, pos + 4));
+      final len = hd.getUint32(pos + 4, Endian.little);
+      final body = pos + 8;
+      if (id == 'fmt ' && body + 16 <= head.length) {
+        format = hd.getUint16(body, Endian.little);
+        channels = hd.getUint16(body + 2, Endian.little);
+        rate = hd.getUint32(body + 4, Endian.little);
+        bits = hd.getUint16(body + 14, Endian.little);
+        if (format == 0xFFFE && len >= 26 && body + 26 <= head.length) format = hd.getUint16(body + 24, Endian.little);
+      } else if (id == 'data') {
+        dataAt = body;
+        dataLen = math.min(len, total - body);
+        break;
+      }
+      pos = body + len + (len & 1);
+    }
+    if (format == null || dataAt == null || dataLen == null || channels == null || rate == null || bits == null) {
+      throw PadClickError('${p.basename(path)}: WAV sem fmt ou data.');
+    }
+    final float = format == 3;
+    if (!(format == 1 || float) || channels < 1 || rate < 8000 || !(bits == 16 || bits == 24 || bits == 32) || (float && bits != 32)) {
+      throw PadClickError('${p.basename(path)}: formato de WAV não suportado.');
+    }
+    final bytes = bits ~/ 8;
+    final frameBytes = bytes * channels;
+    final n = math.min(dataLen ~/ frameBytes, maxSeconds * rate);
+    if (n < 1) throw PadClickError('${p.basename(path)}: WAV vazio.');
+    final b = Uint8List(n * frameBytes);
+    raf.setPositionSync(dataAt);
+    raf.readIntoSync(b);
+    final bd = ByteData.sublistView(b);
+    final mono = Float64List(n);
+    for (var i = 0; i < n; i++) {
+      var sum = 0.0;
+      for (var ch = 0; ch < channels; ch++) {
+        final o = (i * channels + ch) * bytes;
+        double v;
+        if (float) {
+          v = bd.getFloat32(o, Endian.little);
+        } else if (bits == 16) {
+          v = bd.getInt16(o, Endian.little) / 32768.0;
+        } else if (bits == 24) {
+          var x = b[o] | (b[o + 1] << 8) | (b[o + 2] << 16);
+          if (x & 0x800000 != 0) x -= 0x1000000;
+          v = x / 8388608.0;
+        } else {
+          v = bd.getInt32(o, Endian.little) / 2147483648.0;
+        }
+        sum += v;
+      }
+      mono[i] = sum / channels;
+    }
+    if (rate == kRate) return mono;
+    final outLen = (n * kRate / rate).round();
+    final out = Float64List(outLen);
+    for (var i = 0; i < outLen; i++) {
+      final src = i * rate / kRate;
+      final i0 = src.floor().clamp(0, n - 1);
+      final i1 = math.min(i0 + 1, n - 1);
+      final fr = src - i0;
+      out[i] = mono[i0] * (1 - fr) + mono[i1] * fr;
+    }
+    return out;
+  } finally {
+    raf.closeSync();
+  }
+}
+
+/// Pad de usuário repetido até ter ao menos [need] amostras (cada volta emendada com crossfade).
+Float64List _tileUserPad(Float64List src, int need) {
+  if (src.length >= need) return src;
+  final xf = math.min(kRate ~/ 2, src.length ~/ 4);
+  if (xf < 1) {
+    final out = Float64List(need);
+    for (var i = 0; i < need; i++) {
+      out[i] = src[i % src.length];
+    }
+    return out;
+  }
+  final step = src.length - xf;
+  final out = Float64List(need);
+  var o = 0;
+  while (o < need) {
+    for (var i = 0; i < src.length && o + i < need; i++) {
+      var v = src[i];
+      if (o > 0 && i < xf) {
+        final t = (i + 0.5) / xf * math.pi / 2;
+        v = src[i] * math.sin(t) + out[o + i] * math.cos(t);
+      }
+      out[o + i] = v;
+    }
+    o += step;
+  }
+  return out;
+}
+
+/// Click: 30 ms de tom com queda rápida; 1º tempo mais agudo e mais forte.
+Float64List renderClick(PadClickConfig c, int frames) {
+  final out = Float64List(frames);
+  final beat = 60.0 / c.bpm * kRate;
+  final total = c.bars * c.beatsPerBar;
+  final len = (0.03 * kRate).round();
+  // A volta continua o padrão (frames > loopFrames traz um pedaço do começo de novo).
+  for (var k = 0; k < total + c.beatsPerBar + 1; k++) {
+    final start = (k * beat).round();
+    if (start >= frames) break;
+    final accent = k % c.beatsPerBar == 0;
+    final f = accent ? 1500.0 : 1000.0;
+    final a = accent ? 1.0 : 0.65;
+    for (var i = 0; i < len && start + i < frames; i++) {
+      final e = math.exp(-i / (0.006 * kRate));
+      out[start + i] += a * e * math.sin(2 * math.pi * f * i / kRate);
+    }
+  }
+  return out;
+}
+
+/// Os dois stems da música em loop, em float, com [extra] quadros a mais que repetem o começo
+/// (o pulo do motor sai do quadro [PadClickConfig.loopFrames] e volta ao 0, sem emenda).
+class PadClickAudio {
+  PadClickAudio(this.click, this.pad, this.loopFrames);
+  final Float32List click;
+  final Float32List pad;
+  final int loopFrames;
+}
+
+PadClickAudio renderPadClick(PadClickConfig c, {int extra = kRate}) {
+  validateConfig(c);
+  final period = c.loopFrames;
+  final total = period + extra;
+  final Float64List base;
+  if (c.padFile == null) {
+    base = synthPad(c.keyIndex, c.minor, period + kRate + 1);
+  } else {
+    base = _tileUserPad(readWavMono48k(c.padFile!), period + kRate + 1);
+  }
+  final loop = makeLoop(base, period);
+  final g = math.pow(10, c.padLevelDb / 20).toDouble();
+  final pad = Float32List(total);
+  for (var i = 0; i < total; i++) {
+    pad[i] = (loop[i % period] * g).toDouble();
+  }
+  final click = Float32List(total);
+  if (c.withClick) {
+    final raw = renderClick(c, total);
+    final cg = math.pow(10, c.clickLevelDb / 20).toDouble();
+    for (var i = 0; i < total; i++) {
+      click[i] = raw[i] * cg;
+    }
+  }
+  return PadClickAudio(click, pad, period);
+}
+
+/// WAV float 32 mono a 48 kHz.
+Uint8List wavFloat32(Float32List x) {
+  final data = x.length * 4;
+  final b = BytesBuilder();
+  final h = ByteData(44);
+  void tag(int o, String s) {
+    for (var i = 0; i < 4; i++) {
+      h.setUint8(o + i, s.codeUnitAt(i));
+    }
+  }
+
+  tag(0, 'RIFF');
+  h.setUint32(4, 36 + data, Endian.little);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  h.setUint32(16, 16, Endian.little);
+  h.setUint16(20, 3, Endian.little);
+  h.setUint16(22, 1, Endian.little);
+  h.setUint32(24, kRate, Endian.little);
+  h.setUint32(28, kRate * 4, Endian.little);
+  h.setUint16(32, 4, Endian.little);
+  h.setUint16(34, 32, Endian.little);
+  tag(36, 'data');
+  h.setUint32(40, data, Endian.little);
+  b.add(h.buffer.asUint8List());
+  b.add(x.buffer.asUint8List(x.offsetInBytes, data));
+  return b.toBytes();
+}
+
+/// Grava click.wav e pad.wav em [folder] (pasta nova ou a da vez anterior) e devolve os quadros do
+/// loop. Roda num isolate: a síntese leva alguns segundos.
+Future<int> writePadClickFolder(String folder, PadClickConfig c) async {
+  validateConfig(c);
+  final audio = await Isolate.run(() => renderPadClick(c));
+  Directory(folder).createSync(recursive: true);
+  void put(String name, Float32List x) {
+    final f = File(p.join(folder, name));
+    final tmp = File('${f.path}.tmp');
+    tmp.writeAsBytesSync(wavFloat32(x), flush: true);
+    tmp.renameSync(f.path);
+  }
+
+  put('click.wav', audio.click);
+  put('pad.wav', audio.pad);
+  // O importador reconverte quando o arquivo muda; a conversão antiga não pode ficar valendo.
+  final conv = Directory(p.join(folder, 'playvs-48k'));
+  if (conv.existsSync()) conv.deleteSync(recursive: true);
+  return audio.loopFrames;
+}
+
+/// Pasta dos pads enviados.
+String padsDir(String dataDir) => p.join(dataDir, 'pads');
+
+List<UserPad> listUserPads(String dataDir) {
+  final d = Directory(padsDir(dataDir));
+  if (!d.existsSync()) return const [];
+  final out = [
+    for (final f in d.listSync().whereType<File>())
+      if (p.extension(f.path).toLowerCase() == '.wav') UserPad(p.basenameWithoutExtension(f.path), f.path),
+  ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  return out;
+}
+
+String _safeName(String v) => v.replaceAll(RegExp(r'[\x00-\x1f\\/:*?"<>|]'), '_').trim();
+
+/// Grava [x] (mono, 48 kHz) como pad do usuário `[nome].wav`, sem sobrescrever um que já existe.
+UserPad _savePad(String dataDir, String name, Float64List x, {bool overwrite = false}) {
+  final dir = Directory(padsDir(dataDir))..createSync(recursive: true);
+  var n = _safeName(name);
+  if (n.isEmpty) n = 'pad';
+  var dst = p.join(dir.path, '$n.wav');
+  for (var k = 2; !overwrite && File(dst).existsSync(); k++) {
+    dst = p.join(dir.path, '$n ($k).wav');
+  }
+  final f32 = Float32List(x.length);
+  for (var i = 0; i < x.length; i++) {
+    f32[i] = x[i];
+  }
+  final tmp = File('$dst.tmp')..writeAsBytesSync(wavFloat32(f32), flush: true);
+  tmp.renameSync(dst);
+  return UserPad(p.basenameWithoutExtension(dst), dst);
+}
+
+/// Confere um WAV (lê, não é vazio) e grava um pad de 48 kHz mono de no máximo 60 s: o que passar
+/// disso é cortado (um pad de 15 min não precisa ficar inteiro no loop de 8 compassos).
+UserPad importUserPad(String dataDir, String source) {
+  if (p.extension(source).toLowerCase() != '.wav') throw PadClickError('Envie um arquivo WAV.');
+  final x = readWavMono48k(source);
+  if (x.length < kRate ~/ 2) throw PadClickError('O pad é curto demais (mínimo de 0,5 s).');
+  return _savePad(dataDir, p.basenameWithoutExtension(source), x);
+}
+
+String? _keyName(String token) {
+  const alias = {'Db': 'C#', 'D#': 'Eb', 'Gb': 'F#', 'G#': 'Ab', 'A#': 'Bb'};
+  final t = token.length > 1 ? token[0].toUpperCase() + token.substring(1) : token.toUpperCase();
+  final k = alias[t] ?? t;
+  return kKeys.contains(k) ? k : null;
+}
+
+/// "- C#-Solara Pads" -> (C#, Solara Pads). Nulo se o nome não começa pelo tom.
+(String, String)? parsePadFileName(String base) {
+  final m = RegExp(r'^[-\s]*([A-Ga-g][#b]?)[\s_-]+(.+)$').firstMatch(base.trim());
+  if (m == null) return null;
+  final key = _keyName(m.group(1)!);
+  return key == null ? null : (key, m.group(2)!.trim());
+}
+
+/// Nome do arquivo de um pad de conjunto: `Conjunto [C#]`.
+String setFileName(String set, String key) => '$set [$key]';
+
+/// Importa uma pasta com um pad por tom (ex.: `- C#-Solara Pads.wav`) como um conjunto: o app
+/// escolhe o arquivo pelo tom da aba. Procura também numa subpasta `wav`. Devolve os tons importados
+/// e o que foi recusado.
+({String set, List<String> keys, List<String> problems}) importPadFolder(String dataDir, String folder) {
+  final d = Directory(folder);
+  if (!d.existsSync()) throw PadClickError('Pasta não encontrada.');
+  final wavDir = Directory(p.join(folder, 'wav'));
+  final files = [
+    for (final f in (wavDir.existsSync() ? wavDir : d).listSync().whereType<File>())
+      if (p.extension(f.path).toLowerCase() == '.wav' && !p.basename(f.path).startsWith('._')) f,
+  ];
+  String? set;
+  final keys = <String>[];
+  final problems = <String>[];
+  for (final f in files) {
+    final parsed = parsePadFileName(p.basenameWithoutExtension(f.path));
+    if (parsed == null) {
+      problems.add('${p.basename(f.path)}: não achei o tom no nome');
+      continue;
+    }
+    set ??= parsed.$2;
+    try {
+      final x = readWavMono48k(f.path);
+      if (x.length < kRate ~/ 2) throw PadClickError('curto demais');
+      _savePad(dataDir, setFileName(set, parsed.$1), x, overwrite: true);
+      keys.add(parsed.$1);
+    } on PadClickError catch (e) {
+      problems.add('${p.basename(f.path)}: ${e.message}');
+    }
+  }
+  if (set == null) throw PadClickError('Nenhum WAV com o tom no nome (ex.: "- C#-Solara Pads.wav").');
+  return (set: set, keys: keys, problems: problems);
+}
+
+/// Conjuntos de pads por tom: nome -> tons presentes.
+Map<String, Set<String>> listPadSets(String dataDir) {
+  final out = <String, Set<String>>{};
+  for (final pad in listUserPads(dataDir)) {
+    final m = RegExp(r'^(.+) \[([A-G][#b]?)\]$').firstMatch(pad.name);
+    if (m != null) out.putIfAbsent(m.group(1)!, () => <String>{}).add(m.group(2)!);
+  }
+  return out;
+}
+
+/// Arquivo do conjunto [set] para o tom [keyIndex]; nulo se o conjunto não tem esse tom.
+String? padFileForSet(String dataDir, String set, int keyIndex) {
+  final f = File(p.join(padsDir(dataDir), '${setFileName(set, kKeys[keyIndex])}.wav'));
+  return f.existsSync() ? f.path : null;
+}
+
+void deleteUserPad(UserPad pad) {
+  final f = File(pad.path);
+  if (f.existsSync()) f.deleteSync();
+}

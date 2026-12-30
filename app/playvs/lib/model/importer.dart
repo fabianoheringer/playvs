@@ -33,7 +33,7 @@ String roleForFile(String fileName) {
   return n;
 }
 
-int busForRole(String role) => role == 'click' || role == 'guide' ? 0 : 1;
+int busForRole(String role) => role == 'click' || role == 'guide' || role == 'pad' ? 0 : 1;
 
 class ImportResult {
   ImportResult(this.song, this.problems);
