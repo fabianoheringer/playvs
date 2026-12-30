@@ -113,6 +113,38 @@ void main() {
     expect(r.c.currentIndex, 0);
   });
 
+  testWidgets('Solo: ao voltar o botão solta na hora e pisca "Indo…" até o pulo', (tester) async {
+    final r = makeRig(songs: 2, seconds: 120);
+    addTearDown(r.dispose);
+    await tester.runAsync(() async {
+      await r.c.openDevice();
+      r.c.loadChartText(r.c.songAt(0)!, _chart);
+      await r.c.play();
+    });
+    r.c.cues.soloFadeMs = 0;
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(PlayvsApp(controller: r.c));
+    await tester.pump();
+    r.engine.advance(5 * f);
+    r.c.poll();
+    await tester.pump();
+    await tester.runAsync(() async {
+      await r.c.cues.soloPress();
+      await r.c.cues.jumpTo('Ponte');
+      await r.c.cues.soloPress();
+    });
+    await tester.pump();
+    expect(find.text('Indo…'), findsOneWidget);
+    expect(find.byKey(const Key('cue-pulse')), findsOneWidget);
+    r.engine.advance(4 * f);
+    r.c.poll();
+    await tester.pump();
+    expect(find.text('Solo'), findsOneWidget);
+    expect(find.byKey(const Key('cue-pulse')), findsNothing);
+  });
+
   testWidgets('touch: os botões de show têm alvo de 56 px e respondem ao toque', (tester) async {
     final r = makeRig(songs: 2, seconds: 120);
     addTearDown(r.dispose);
@@ -130,10 +162,10 @@ void main() {
     r.c.poll();
     await tester.pump();
 
-    for (final k in ['cue-loop', 'cue-goto', 'cue-continue', 'cue-fade', 'quick-mute-band']) {
+    for (final k in ['cue-loop', 'cue-goto', 'cue-continue', 'quick-mute-band']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
-    for (final k in ['cue-loop', 'cue-goto-face', 'cue-continue', 'cue-fade']) {
+    for (final k in ['cue-loop', 'cue-goto-face', 'cue-continue']) {
       expect(tester.getSize(find.byKey(Key(k))).height, greaterThanOrEqualTo(56), reason: k);
     }
 
@@ -149,15 +181,17 @@ void main() {
     await tester.pump();
     expect(r.c.bandMuted(r.c.songAt(0)!), isTrue);
 
-    // Pausa com fade: toque curto não faz nada; segurar faz.
-    await tester.tap(find.byKey(const Key('cue-fade')));
+    // Parar com fade: toque curto não faz nada; segurar faz o fade.
+    expect(find.byKey(const Key('cue-fade')), findsNothing);
+    await tester.tap(find.byKey(const Key('btn-stop')));
     await tester.pump(const Duration(seconds: 1));
     expect(r.engine.calls.where((c) => c.startsWith('fade_stop')), isEmpty);
-    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('cue-fade'))));
-    await tester.pump(const Duration(milliseconds: 800));
+    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('btn-stop'))));
+    await tester.pump(const Duration(milliseconds: 1200));
     await g.up();
     await tester.pump();
     expect(r.engine.calls.where((c) => c.startsWith('fade_stop')), hasLength(1));
+    expect(r.engine.calls, isNot(contains('stop')));
   });
 }
 

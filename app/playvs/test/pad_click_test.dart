@@ -148,7 +148,7 @@ void main() {
     addTearDown(r.dispose);
     await r.c.openDevice();
     final player = PadClickPlayer(r.c);
-    final folder = player.folder;
+    final folder = player.folderFor(1);
     final c0 = cfg(bars: 2);
     final loop = c0.loopFrames;
     final e = r.engine;
@@ -254,5 +254,34 @@ void main() {
     final blocked = await player.addToSong(song, [null], 2, false);
     expect(blocked, isEmpty);
     expect(player.error, contains('Pare'));
+  });
+
+  test('tocar de novo (Aplicar) usa pasta nova e tira a anterior da setlist: arquivo em uso não atrapalha', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final player = PadClickPlayer(r.c);
+    final c0 = cfg(bars: 2);
+    for (final g in [1, 2]) {
+      final dir = player.folderFor(g);
+      r.engine.folders[dir] = [
+        for (final n in ['click.wav', 'pad.wav'])
+          {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+      ];
+      r.engine.songs[p.join(dir, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click');
+    }
+    await player.start(c0);
+    expect(player.error, isNull);
+    final first = player.folder;
+    // O Windows não deixa apagar nem trocar o que o motor segura: simula com um arquivo "travado".
+    await player.start(cfg(bars: 2, minor: true));
+    expect(player.error, isNull);
+    expect(player.folder, isNot(first));
+    expect(File(p.join(player.folder, 'click.wav')).existsSync(), isTrue);
+    // uma só música de pad e click na setlist (a anterior saiu)
+    final padSongs = [for (var i = 0; i < r.c.entries.length; i++) if (r.c.songAt(i)!.title == 'Pad e Click') i];
+    expect(padSongs.length, 1);
+    expect(r.c.entries.length, 2);
+    expect(player.playing, isTrue);
   });
 }

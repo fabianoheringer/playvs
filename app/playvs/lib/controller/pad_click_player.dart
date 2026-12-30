@@ -23,7 +23,35 @@ class PadClickPlayer {
   bool busy = false;
   String? error;
 
-  String get folder => p.join(c.store.dir, 'pad-e-click', kPadClickTitle);
+  final int _run = DateTime.now().millisecondsSinceEpoch;
+  int _gen = 0;
+
+  /// Raiz das pastas geradas.
+  String get root => p.join(c.store.dir, 'pad-e-click');
+
+  /// Pasta da geração [gen]. Cada vez que se toca nasce uma pasta nova: o motor (no Windows) mantém
+  /// abertos os WAVs da música carregada, e apagar ou trocar um arquivo em uso dá erro 32.
+  String folderFor(int gen) => p.join(root, 'loop-$_run-$gen', kPadClickTitle);
+
+  /// Pasta da geração atual (a última que tocou).
+  String get folder => folderFor(_gen);
+
+  /// Apaga pastas de gerações antigas; as que o motor ainda segura ficam para a próxima vez.
+  void _cleanOld() {
+    try {
+      for (final d in Directory(root).listSync().whereType<Directory>()) {
+        final n = p.basename(d.path);
+        if (!n.startsWith('loop-') || p.equals(d.path, p.dirname(folder))) continue;
+        try {
+          d.deleteSync(recursive: true);
+        } catch (_) {
+          // em uso: tenta de novo na próxima geração
+        }
+      }
+    } catch (_) {
+      // sem a pasta ainda
+    }
+  }
 
   /// A música da vez está tocando.
   bool get playing {
@@ -53,8 +81,19 @@ class PadClickPlayer {
         if (c.isPlaying) throw PadClickError('Não consegui parar a música que toca.');
         await c.engine.clearJump();
       }
+      // A música da vez anterior sai da setlist: a nova ocupa o lugar dela.
+      final old = songId == null ? null : c.data.songs[songId];
+      if (old != null) {
+        final at = [for (var i = 0; i < c.entries.length; i++) if (c.entries[i].songId == old.id) i];
+        for (final i in at.reversed) {
+          c.removeEntry(i);
+        }
+        c.data.songs.remove(old.id);
+      }
+      _gen++;
       final loopFrames = await writePadClickFolder(folder, cfg);
       final problems = await c.addFolders([folder]);
+      _cleanOld();
       final idx = [
         for (var i = 0; i < c.entries.length; i++)
           if (c.songAt(i) != null && p.equals(c.songAt(i)!.folder, folder)) i

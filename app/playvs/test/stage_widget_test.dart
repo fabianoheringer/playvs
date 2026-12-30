@@ -46,8 +46,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1500));
     expect(r.engine.calls, isNot(contains('stop')));
 
-    // Segurar 1 s: stop.
-    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('btn-stop'))));
+    // Segurar 1 s no botão grande: stop na hora.
+    final g = await tester.startGesture(tester.getCenter(find.byKey(const Key('btn-play-hold'))));
     await tester.pump(const Duration(milliseconds: 600));
     expect(r.engine.calls, isNot(contains('stop')));
     await tester.pump(const Duration(milliseconds: 500));
