@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.1 – 30/12/2026
+- iPad: se os arquivos de uma música sumirem do aparelho (aconteceu depois de atualizar o app), o aviso agora diz isso e o que fazer (tirar da setlist e adicionar de novo), em vez de "manifesto ausente ou ilegível".
+
 ## 0.23.0 – 30/12/2026
 - Palco: novo botão **Solo**. Um toque e a banda e a guia saem com fade, ficando só o click (e o pad). Com o Solo ligado, escolha uma seção em "Ir p/ Seção" e toque em Solo de novo: a música pula para essa seção no próximo compasso e a banda volta com fade, sem tirar o click do tempo. Serve para quando errar: tira num ponto e volta em outro.
 - Nova aba **Pad e Click**: escolha tom, maior ou menor, BPM e compasso e toque o click com um pad no tom, em loop, para tocar sem multitrack. Os pads vêm no app. "Enviar pad" traz um WAV seu (até 60 s) e "Enviar pasta de pads" traz um conjunto com um WAV por tom (ex.: Solara Pads).

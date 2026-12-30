@@ -430,7 +430,15 @@ class ShowController extends ChangeNotifier {
       try {
         writeManifest(song);
       } catch (e) {
-        song.error = 'não consegui gravar o manifesto: $e';
+        // Sem o manifesto o motor só devolveria "manifesto ausente": diz já o que houve de verdade.
+        final gone = !Directory(song.folder).existsSync();
+        final why = gone
+            ? 'a pasta da música sumiu do aparelho (${song.folder}). Tire a música da setlist e adicione de novo em Adicionar música'
+            : 'não consegui gravar o manifesto: $e';
+        song.error = gone ? 'arquivos sumiram do aparelho' : why;
+        alert = StatusAlert(AlertLevel.error, 'Não deu para carregar "${song.title}": $why');
+        notifyListeners();
+        return false;
       }
       paths.add(song.manifestPath);
     }
