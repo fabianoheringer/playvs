@@ -169,6 +169,10 @@ void main() {
     await player.stop();
     expect(player.playing, isFalse);
     expect(e.jumpCalls.last, 'clear');
+    // tocar aqui não deixa música na setlist: a temporária sai ao parar
+    expect(r.c.entries.length, 1);
+    expect(r.c.entries.every((x) => r.c.data.songs[x.songId]!.title != 'Pad e Click'), isTrue);
+    expect(r.c.allDb, 0);
   });
 
   test('tocar sem a interface aberta avisa e não gera nada', () async {
@@ -283,5 +287,10 @@ void main() {
     expect(padSongs.length, 1);
     expect(r.c.entries.length, 2);
     expect(player.playing, isTrue);
+    // trocar o tom com o loop tocando: fade out do antigo (não corta) e o novo entra por fade in
+    expect(r.engine.calls.where((x) => x.startsWith('fade_stop')).length, 1);
+    expect(r.c.allDb, lessThan(0));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(r.c.allDb, 0);
   });
 }

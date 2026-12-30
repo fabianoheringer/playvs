@@ -15,11 +15,11 @@ import 'site_dialog.dart' show SiteDeps;
 import 'theme.dart';
 
 class PadClickScreen extends StatefulWidget {
-  const PadClickScreen({super.key, required this.c, this.pickPad, this.pickDir});
+  const PadClickScreen({super.key, required this.c, this.pickPads, this.pickDir});
   final ShowController c;
 
-  /// Para os testes: devolvem o WAV ou a pasta a enviar.
-  final Future<String?> Function()? pickPad;
+  /// Para os testes: devolvem os WAVs ou a pasta a enviar.
+  final Future<List<String>> Function()? pickPads;
   final Future<String?> Function()? pickDir;
 
   @override
@@ -32,7 +32,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
   });
   int key = 2; // D
   bool minor = false;
-  int beats = 4;
+  final timeSig = TextEditingController(text: '4/4');
   bool withClick = true;
   final bpm = TextEditingController(text: '72');
 
@@ -41,6 +41,8 @@ class _PadClickScreenState extends State<PadClickScreen> {
   int targetIndex = -1; // música que recebe o pad (-1 = a escolhida na setlist)
   String? note;
   bool _again = false; // um botão foi tocado enquanto gerava: gera de novo ao terminar
+
+  static final ButtonStyle _btn = ButtonStyle(minimumSize: WidgetStateProperty.all(const Size(200, 48)));
 
   ShowController get c => widget.c;
   String get dataDir => c.store.dir;
@@ -52,13 +54,25 @@ class _PadClickScreenState extends State<PadClickScreen> {
   }
 
   void _tick() {
+    // Parou por outro lado (Palco, espaço): a música temporária do loop sai da setlist.
+    if (player.songId != null && !player.busy && !c.isPlaying) player.discard();
     if (mounted) setState(() {});
+  }
+
+  /// Compasso digitado como X/X (4/4, 6/8...): numerador de 1 a 16, unidade 1, 2, 4, 8 ou 16.
+  (int, int)? get _sig {
+    final m = RegExp(r'^\s*(\d{1,2})\s*/\s*(\d{1,2})\s*$').firstMatch(timeSig.text);
+    if (m == null) return null;
+    final n = int.parse(m.group(1)!), d = int.parse(m.group(2)!);
+    if (n < 1 || n > 16 || ![1, 2, 4, 8, 16].contains(d)) return null;
+    return (n, d);
   }
 
   @override
   void dispose() {
     c.removeListener(_tick);
     bpm.dispose();
+    timeSig.dispose();
     super.dispose();
   }
 
@@ -90,9 +104,14 @@ class _PadClickScreenState extends State<PadClickScreen> {
       setState(() => note = 'BPM inválido.');
       return null;
     }
+    final sig = _sig;
+    if (sig == null) {
+      setState(() => note = 'Compasso inválido: digite como 4/4, 3/4, 6/8...');
+      return null;
+    }
     final files = withPads ? _files(key) : <String?>[];
     if (files == null) return null;
-    return PadClickConfig(keyIndex: key, minor: minor, bpm: v, beatsPerBar: beats, padFiles: files, withClick: withClick);
+    return PadClickConfig(keyIndex: key, minor: minor, bpm: v, beatsPerBar: sig.$1, padFiles: files, withClick: withClick);
   }
 
   // ------------------------------------------------------------ tocar
@@ -152,7 +171,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
       title: title,
       originalKey: '${kKeys[key]}$modo',
       bpm: v,
-      timeSignature: '$beats/4',
+      timeSignature: '${_sig!.$1}/${_sig!.$2}',
     );
     final song = await player.createTrack(cfg, title: title, info: info);
     if (song == null) return;
@@ -185,17 +204,21 @@ class _PadClickScreenState extends State<PadClickScreen> {
 
   // ------------------------------------------------------------ envio de pads
 
-  Future<void> _upload() async {
+  Future<void> _uploadFiles() async {
     try {
-      final path = widget.pickPad != null
-          ? await widget.pickPad!()
-          : (await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Pad (WAV)', extensions: ['wav'])]))?.path;
-      if (path == null) return;
-      final pad = importUserPad(dataDir, path);
-      setState(() {
+      final paths = widget.pickPads != null
+          ? await widget.pickPads!()
+          : [
+              for (final f in await openFiles(acceptedTypeGroups: const [XTypeGroup(label: 'Pad (WAV)', extensions: ['wav'])])) f.path
+            ];
+      if (paths.isEmpty) return;
+      final names = <String>[];
+      for (final path in paths) {
+        final pad = importUserPad(dataDir, path);
         layers.add(pad.path);
-        note = 'Pad "${pad.name}" enviado.';
-      });
+        names.add(pad.name);
+      }
+      setState(() => note = names.length == 1 ? 'Pad "${names.first}" enviado.' : '${names.length} pads enviados.');
     } on PadClickError catch (e) {
       setState(() => note = e.message);
     } catch (e) {
@@ -217,6 +240,30 @@ class _PadClickScreenState extends State<PadClickScreen> {
     } catch (e) {
       setState(() => note = 'Não consegui importar a pasta: $e');
     }
+  }
+
+  /// Um botão só: o usuário escolhe se envia arquivos ou uma pasta.
+  Future<void> _upload() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Enviar pads'),
+        children: [
+          SimpleDialogOption(
+            key: const Key('pc-upload-files'),
+            onPressed: () => Navigator.of(ctx).pop('files'),
+            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher arquivos WAV')),
+          ),
+          SimpleDialogOption(
+            key: const Key('pc-upload-folder'),
+            onPressed: () => Navigator.of(ctx).pop('folder'),
+            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher uma pasta (um WAV por tom)')),
+          ),
+        ],
+      ),
+    );
+    if (choice == 'files') await _uploadFiles();
+    if (choice == 'folder') await _uploadFolder();
   }
 
   void _delete(String choice) {
@@ -266,11 +313,9 @@ class _PadClickScreenState extends State<PadClickScreen> {
               width: 90,
               child: TextField(key: const Key('pc-bpm'), controller: bpm, keyboardType: TextInputType.number),
             )),
-            _Field('Compasso', DropdownButton<int>(
-              key: const Key('pc-beats'),
-              value: beats,
-              items: [for (final n in const [2, 3, 4, 5, 6, 7, 9, 12]) DropdownMenuItem(value: n, child: Text('$n tempos'))],
-              onChanged: (v) => setState(() => beats = v ?? beats),
+            _Field('Compasso (X/X)', SizedBox(
+              width: 90,
+              child: TextField(key: const Key('pc-beats'), controller: timeSig, keyboardType: TextInputType.datetime),
             )),
             Row(mainAxisSize: MainAxisSize.min, children: [
               Switch(key: const Key('pc-click-on'), value: withClick, onChanged: (v) => setState(() => withClick = v)),
@@ -301,20 +346,16 @@ class _PadClickScreenState extends State<PadClickScreen> {
             Wrap(spacing: 12, runSpacing: 8, children: [
               OutlinedButton.icon(
                 key: const Key('pc-upload'),
+                style: _btn,
                 onPressed: _upload,
                 icon: const Icon(Icons.upload_file),
-                label: const Text('Enviar pad'),
-              ),
-              OutlinedButton.icon(
-                key: const Key('pc-upload-folder'),
-                onPressed: _uploadFolder,
-                icon: const Icon(Icons.folder_open),
-                label: const Text('Enviar pasta de pads'),
+                label: const Text('Enviar pads'),
               ),
               for (final ch in choices)
                 if (ch.$1 != 'app' && layers.contains(ch.$1))
                   TextButton.icon(
                     key: Key('pc-delete-${ch.$1}'),
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
                     onPressed: () => _delete(ch.$1),
                     icon: const Icon(Icons.delete_outline),
                     label: Text('Apagar ${ch.$2}'),
@@ -324,59 +365,58 @@ class _PadClickScreenState extends State<PadClickScreen> {
         ),
         const SizedBox(height: 12),
         _Section(
-          'Tocar',
-          Row(children: [
-            SizedBox(
-              width: 170,
-              height: 56,
-              child: FilledButton.icon(
-                key: const Key('pc-play'),
-                onPressed: player.busy ? null : _play,
-                icon: Icon(playing ? Icons.refresh : Icons.play_arrow),
-                label: Text(player.busy ? 'Gerando...' : (playing ? 'Aplicar' : 'Tocar')),
-              ),
+          'Tocar aqui',
+          Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            FilledButton.icon(
+              key: const Key('pc-play'),
+              style: _btn,
+              onPressed: player.busy ? null : _play,
+              icon: Icon(playing ? Icons.refresh : Icons.play_arrow),
+              label: Text(player.busy ? 'Gerando...' : (playing ? 'Aplicar' : 'Tocar')),
             ),
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 130,
-              height: 56,
-              child: OutlinedButton.icon(
-                key: const Key('pc-stop'),
-                onPressed: playing ? player.stop : null,
-                icon: const Icon(Icons.stop),
-                label: const Text('Parar'),
-              ),
+            OutlinedButton.icon(
+              key: const Key('pc-stop'),
+              style: _btn,
+              onPressed: playing ? player.stop : null,
+              icon: const Icon(Icons.stop),
+              label: const Text('Parar'),
             ),
-            const SizedBox(width: 16),
-            const Expanded(
-              child: Text('Tocar o botão de um tom já toca (e troca, se estiver tocando). O loop tem 8 compassos.',
-                  style: TextStyle(color: PvColors.textDim)),
-            ),
+            const Text('Só para ouvir: não cria música. Trocar o tom ou o BPM não corta, faz fade.',
+                style: TextStyle(color: PvColors.textDim)),
           ]),
         ),
         const SizedBox(height: 12),
         _Section(
           'Levar para o app',
-          Wrap(spacing: 16, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.end, children: [
-            OutlinedButton.icon(
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FilledButton.icon(
               key: const Key('pc-new-track'),
+              style: _btn,
               onPressed: player.busy || c.isPlaying ? null : _createTrack,
               icon: const Icon(Icons.library_add),
-              label: const Text('Criar track Click + Pad'),
+              label: const Text('Criar Track'),
             ),
-            _Field('Música', DropdownButton<int>(
-              key: const Key('pc-target'),
-              value: targetValue,
-              hint: const Text('Setlist vazia'),
-              items: [for (final i in songs) DropdownMenuItem(value: i, child: Text('${i + 1}. ${c.songAt(i)!.title}'))],
-              onChanged: (v) => setState(() => targetIndex = v ?? -1),
-            )),
-            OutlinedButton.icon(
-              key: const Key('pc-add-pad'),
-              onPressed: player.busy || c.isPlaying || targetValue == null ? null : _addToTrack,
-              icon: const Icon(Icons.add),
-              label: const Text('Adicionar pad na música (no tom dela)'),
-            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              OutlinedButton.icon(
+                key: const Key('pc-add-pad'),
+                style: _btn,
+                onPressed: player.busy || c.isPlaying || targetValue == null ? null : _addToTrack,
+                icon: const Icon(Icons.add),
+                label: const Text('Adicionar na Música'),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButton<int>(
+                  key: const Key('pc-target'),
+                  isExpanded: true,
+                  value: targetValue,
+                  hint: const Text('Setlist vazia'),
+                  items: [for (final i in songs) DropdownMenuItem(value: i, child: Text('${i + 1}. ${c.songAt(i)!.title}', overflow: TextOverflow.ellipsis))],
+                  onChanged: (v) => setState(() => targetIndex = v ?? -1),
+                ),
+              ),
+            ]),
           ]),
         ),
         if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err, key: const Key('pc-note'))),
@@ -437,7 +477,7 @@ class _PadButton extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: 72,
+        height: 64,
         child: Material(
           color: on ? PvColors.accent : PvColors.surfaceHigh,
           borderRadius: BorderRadius.circular(10),

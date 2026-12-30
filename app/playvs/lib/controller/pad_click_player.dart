@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../model/app_data.dart' show Song, StemInfo;
 import '../model/importer.dart' show kConvertedDir;
+import '../model/mix.dart' show kSilenceDb;
 import '../model/pad_click.dart';
 import '../model/song_info.dart';
 import 'show_controller.dart';
@@ -37,11 +38,11 @@ class PadClickPlayer {
   String get folder => folderFor(_gen);
 
   /// Apaga pastas de gerações antigas; as que o motor ainda segura ficam para a próxima vez.
-  void _cleanOld() {
+  void _cleanOld({bool keepCurrent = true}) {
     try {
       for (final d in Directory(root).listSync().whereType<Directory>()) {
         final n = p.basename(d.path);
-        if (!n.startsWith('loop-') || p.equals(d.path, p.dirname(folder))) continue;
+        if (!n.startsWith('loop-') || (keepCurrent && p.equals(d.path, p.dirname(folder)))) continue;
         try {
           d.deleteSync(recursive: true);
         } catch (_) {
@@ -59,7 +60,40 @@ class PadClickPlayer {
     return c.isPlaying && s != null && s.id == songId;
   }
 
-  /// Gera, carrega e toca em loop. Se algo já toca, para antes.
+  /// Duração do fade de saída e de entrada ao trocar tom ou BPM com o loop tocando.
+  static const int fadeMs = 900;
+  Timer? _ramp;
+
+  /// Tira da setlist a música temporária do último loop (e apaga a pasta, se o motor já largou).
+  void discard() {
+    final old = songId == null ? null : c.data.songs[songId];
+    songId = null;
+    if (old == null || c.isPlaying) return;
+    final at = [for (var i = 0; i < c.entries.length; i++) if (c.entries[i].songId == old.id) i];
+    for (final i in at.reversed) {
+      c.removeEntry(i);
+    }
+    c.data.songs.remove(old.id);
+    _cleanOld(keepCurrent: false);
+  }
+
+  void _fadeIn() {
+    _ramp?.cancel();
+    var db = -60.0;
+    c.setAllDuck(db);
+    const steps = fadeMs ~/ 40;
+    _ramp = Timer.periodic(const Duration(milliseconds: 40), (t) {
+      db += 60.0 / steps;
+      if (db >= 0) {
+        db = 0;
+        t.cancel();
+      }
+      c.setAllDuck(db);
+    });
+  }
+
+  /// Gera, carrega e toca em loop, sem criar música na setlist (a temporária some ao parar). Se já
+  /// toca um loop, gera o novo enquanto o antigo continua, faz fade out dele e fade in do novo.
   Future<void> start(PadClickConfig cfg) async {
     if (busy) return;
     if (!c.status.open) {
@@ -72,28 +106,31 @@ class PadClickPlayer {
     onChanged?.call();
     try {
       validateConfig(cfg);
-      if (c.isPlaying) {
+      final swap = playing;
+      if (!swap && c.isPlaying) {
         await c.stop();
-        for (var i = 0; i < 40 && c.isPlaying; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 25));
-          c.poll();
-        }
-        if (c.isPlaying) throw PadClickError('Não consegui parar a música que toca.');
+        await _waitStopped();
         await c.engine.clearJump();
       }
-      // A música da vez anterior sai da setlist: a nova ocupa o lugar dela.
+      _ramp?.cancel();
+      _gen++;
+      final loopFrames = await writePadClickFolder(folder, cfg);
+      final problems = await c.addFolders([folder]);
+      if (swap) {
+        // O loop antigo ainda soa: sai com fade e só então o novo entra.
+        await c.engine.fadeStop(fadeMs);
+        await _waitStopped(extraMs: fadeMs);
+        await c.engine.clearJump();
+      }
       final old = songId == null ? null : c.data.songs[songId];
-      if (old != null) {
+      if (old != null && !p.equals(old.folder, folder)) {
         final at = [for (var i = 0; i < c.entries.length; i++) if (c.entries[i].songId == old.id) i];
         for (final i in at.reversed) {
           c.removeEntry(i);
         }
         c.data.songs.remove(old.id);
       }
-      _gen++;
-      final loopFrames = await writePadClickFolder(folder, cfg);
-      final problems = await c.addFolders([folder]);
-      _cleanOld();
+      songId = null;
       final idx = [
         for (var i = 0; i < c.entries.length; i++)
           if (c.songAt(i) != null && p.equals(c.songAt(i)!.folder, folder)) i
@@ -101,25 +138,42 @@ class PadClickPlayer {
       if (idx.isEmpty) throw PadClickError(problems.isEmpty ? 'Não consegui carregar o loop.' : problems.first);
       final song = c.songAt(idx.first)!;
       songId = song.id;
+      _cleanOld();
       if (!await c.selectSong(idx.first)) throw PadClickError('Não consegui carregar o loop.');
+      c.setAllDuck(kSilenceDb);
       await c.play();
       final r = await c.engine.setJump(loopFrames, 0, repeat: true);
       if (!r.ok) throw PadClickError('O loop não foi aceito: ${r.error}');
+      _fadeIn();
     } on PadClickError catch (e) {
       error = e.message;
+      c.setAllDuck(0);
     } catch (e) {
       error = 'Erro ao gerar o loop: $e';
+      c.setAllDuck(0);
     } finally {
       busy = false;
       onChanged?.call();
     }
   }
 
+  Future<void> _waitStopped({int extraMs = 0}) async {
+    final tries = 40 + extraMs ~/ 25;
+    for (var i = 0; i < tries && c.isPlaying; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      c.poll();
+    }
+    if (c.isPlaying) throw PadClickError('Não consegui parar a música que toca.');
+  }
+
   Future<void> stop() async {
     if (!playing) return;
+    _ramp?.cancel();
     await c.stop();
     await c.engine.clearJump();
+    c.setAllDuck(0);
     c.poll();
+    discard();
     onChanged?.call();
   }
 
