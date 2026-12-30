@@ -35,6 +35,7 @@ void main() {
 
         final panel = find.byKey(const Key('stage-panel'));
         expect(tester.getSize(panel).height, lessThanOrEqualTo(200), reason: 'expandido em $size');
+        expect(tester.getSize(panel).height, greaterThanOrEqualTo(180), reason: 'faixa de acordes alta em $size');
         // Na contagem ainda não há acorde atual; a faixa mostra o próximo.
         expect(find.byKey(const Key('chord-next')), findsOneWidget);
 
