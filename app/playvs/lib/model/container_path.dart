@@ -10,7 +10,10 @@ String? currentContainerRoot({Map<String, String>? env, bool? isIos}) {
   final home = (env ?? Platform.environment)['HOME'];
   if (home == null) return null;
   final m = _containerPrefix.firstMatch(home);
-  return m?.group(1);
+  if (m != null) return m.group(1);
+  // HOME num formato que não conhecemos: o contêiner é o HOME sem o "/tmp" do fim.
+  final h = home.endsWith('/') ? home.substring(0, home.length - 1) : home;
+  return h.endsWith('/tmp') ? h.substring(0, h.length - 4) : h;
 }
 
 /// Se [path] aponta para um contêiner antigo, devolve o mesmo caminho dentro do atual.
@@ -56,6 +59,7 @@ String? _currentDataDir() {
 String? noteContainerChange(String dataDir, {String? root}) {
   final now = root ?? currentContainerRoot();
   if (now == null) return null;
+  final home = Platform.environment['HOME'] ?? '?';
   String short(String r) => r.length > 8 ? r.substring(r.length - 8) : r;
   final f = File('$dataDir${Platform.pathSeparator}container-anterior.txt');
   String? before;
@@ -64,8 +68,9 @@ String? noteContainerChange(String dataDir, {String? root}) {
     f.parent.createSync(recursive: true);
     f.writeAsStringSync(now, flush: true);
   } catch (_) {}
-  if (before == null || before.isEmpty) return 'primeira vez medido (${short(now)})';
-  return before == now ? 'igual (${short(now)})' : 'MUDOU: ${short(before)} → ${short(now)}';
+  final tail = ' · HOME …${home.length > 40 ? home.substring(home.length - 40) : home}';
+  if (before == null || before.isEmpty) return 'primeira vez medido (${short(now)})$tail';
+  return (before == now ? 'igual (${short(now)})' : 'MUDOU: ${short(before)} → ${short(now)}') + tail;
 }
 
 /// Resultado de [noteContainerChange] desta abertura do app (mostrado em Saídas).
