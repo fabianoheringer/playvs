@@ -4,6 +4,10 @@ Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o ap
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
 ## 0.23.1 – 30/12/2026
+- Pad e Click mudou: agora a aba tem duas seções, **Click** e **Pad**. Os tons são 24 botões grandes (12 maiores e 12 menores), como um octapad: tocar um botão já toca e, se estiver tocando, troca o tom. Dá para escolher várias camadas de pad (cada pad vira um canal) e o click continua um só.
+- Pad e Click: **Criar track Click + Pad** põe uma música nova na setlist só com o click e os pads. **Adicionar pad na música** acrescenta os canais de pad numa música que já existe, no tom dela (o do dia, se estiver transposta) e do tamanho dela, sem mexer nos outros canais. Com a conta entrada, sobe para a nuvem. A música precisa estar parada.
+- Palco: a linha do tempo agora se arrasta e dá zoom (pinça ou botões + e −) sem parar a música; o botão "Seguir" volta para o ponto que toca. Linhas de compasso em toda a altura, onda menor e centralizada, acorde em fonte menor.
+- Palco: com o Solo ligado, a seção na linha do tempo só é escolhida com toque duplo; ela fica marcada e a música pula para lá quando o Solo é desligado.
 - iPad: se os arquivos de uma música sumirem do aparelho (aconteceu depois de atualizar o app), o aviso agora diz isso e o que fazer (tirar da setlist e adicionar de novo), em vez de "manifesto ausente ou ilegível".
 
 ## 0.23.0 – 30/12/2026
