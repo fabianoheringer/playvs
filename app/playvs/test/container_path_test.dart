@@ -43,4 +43,8 @@ void main() {
     expect(currentContainerRoot(env: {'HOME': '/dados/app/tmp'}, isIos: true), '/dados/app');
     expect(currentContainerRoot(env: {'HOME': '/dados/app'}, isIos: true), '/dados/app');
   });
+  test('HOME nulo (iPad): usa a pasta tmp do sistema', () {
+    expect(currentContainerRoot(env: {}, isIos: true, systemTmp: '$newRoot/tmp'), newRoot);
+    expect(currentContainerRoot(env: {}, isIos: true), isNull);
+  });
 }

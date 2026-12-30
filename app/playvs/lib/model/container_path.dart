@@ -5,9 +5,10 @@ import 'dart:io';
 final RegExp _containerPrefix = RegExp(r'^(.*/Data/Application/[0-9A-Fa-f-]{36})(/.*)?$');
 
 /// Raiz atual do contêiner (HOME é a pasta tmp dele), ou null fora do iOS.
-String? currentContainerRoot({Map<String, String>? env, bool? isIos}) {
+String? currentContainerRoot({Map<String, String>? env, bool? isIos, String? systemTmp}) {
   if (!(isIos ?? Platform.isIOS)) return null;
-  final home = (env ?? Platform.environment)['HOME'];
+  // No iPad o HOME vem nulo (visto na 0.23.5): a pasta tmp do contêiner é Directory.systemTemp.
+  final home = (env ?? Platform.environment)['HOME'] ?? systemTmp ?? (env == null ? Directory.systemTemp.path : null);
   if (home == null) return null;
   final m = _containerPrefix.firstMatch(home);
   if (m != null) return m.group(1);
@@ -46,8 +47,7 @@ String _rebaseByRoot(String path, String? now) {
 }
 
 String? _currentDataDir() {
-  final home = Platform.environment['HOME'];
-  if (home == null) return null;
+  final home = Platform.environment['HOME'] ?? Directory.systemTemp.path;
   final i = home.lastIndexOf('/tmp');
   final base = i > 0 && home.endsWith('/tmp') ? home.substring(0, i) : home;
   return '$base/Library/Application Support/playvs';
@@ -59,7 +59,7 @@ String? _currentDataDir() {
 String? noteContainerChange(String dataDir, {String? root}) {
   final now = root ?? currentContainerRoot();
   if (now == null) return null;
-  final home = Platform.environment['HOME'] ?? '?';
+  final home = Platform.environment['HOME'] ?? 'HOME nulo; tmp ${Directory.systemTemp.path}';
   String short(String r) => r.length > 8 ? r.substring(r.length - 8) : r;
   final f = File('$dataDir${Platform.pathSeparator}container-anterior.txt');
   String? before;
