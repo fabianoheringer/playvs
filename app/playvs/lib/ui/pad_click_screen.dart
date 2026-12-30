@@ -9,11 +9,12 @@ import '../model/pad_click.dart';
 import 'theme.dart';
 
 class PadClickScreen extends StatefulWidget {
-  const PadClickScreen({super.key, required this.c, this.pickPad});
+  const PadClickScreen({super.key, required this.c, this.pickPad, this.pickDir});
   final ShowController c;
 
   /// Para os testes: devolve o caminho do WAV a enviar.
   final Future<String?> Function()? pickPad;
+  final Future<String?> Function()? pickDir;
 
   @override
   State<PadClickScreen> createState() => _PadClickScreenState();
@@ -55,7 +56,16 @@ class _PadClickScreenState extends State<PadClickScreen> {
       setState(() => note = 'BPM inválido.');
       return null;
     }
-    return PadClickConfig(keyIndex: key, minor: minor, bpm: v, beatsPerBar: beats, padFile: padPath);
+    String? file = padPath;
+    if (file != null && file.startsWith('set:')) {
+      final set = file.substring(4);
+      file = padFileForSet(dataDir, set, key);
+      if (file == null) {
+        setState(() => note = 'O conjunto "$set" não tem o tom ${kKeys[key]}.');
+        return null;
+      }
+    }
+    return PadClickConfig(keyIndex: key, minor: minor, bpm: v, beatsPerBar: beats, padFile: file);
   }
 
   Future<void> _play() async {
@@ -83,18 +93,49 @@ class _PadClickScreenState extends State<PadClickScreen> {
     }
   }
 
-  void _delete(UserPad pad) {
-    deleteUserPad(pad);
+  Future<void> _uploadFolder() async {
+    try {
+      final dir = widget.pickDir != null ? await widget.pickDir!() : await getDirectoryPath();
+      if (dir == null) return;
+      final r = importPadFolder(dataDir, dir);
+      setState(() {
+        padPath = 'set:${r.set}';
+        note = 'Conjunto "${r.set}": ${r.keys.length} tons importados.${r.problems.isEmpty ? '' : ' ${r.problems.join('; ')}'}';
+      });
+    } on PadClickError catch (e) {
+      setState(() => note = e.message);
+    } catch (e) {
+      setState(() => note = 'Não consegui importar a pasta: $e');
+    }
+  }
+
+  void _deleteChoice(String choice) {
+    final dirty = <UserPad>[];
+    String name;
+    if (choice.startsWith('set:')) {
+      name = choice.substring(4);
+      dirty.addAll(listUserPads(dataDir).where((x) => RegExp('^${RegExp.escape(name)} \\[[A-G][#b]?\\]\$').hasMatch(x.name)));
+    } else {
+      final x = listUserPads(dataDir).where((x) => x.path == choice);
+      dirty.addAll(x);
+      name = x.isEmpty ? '' : x.first.name;
+    }
+    for (final x in dirty) {
+      deleteUserPad(x);
+    }
     setState(() {
-      if (padPath == pad.path) padPath = null;
-      note = 'Pad "${pad.name}" apagado.';
+      padPath = null;
+      note = 'Pad "$name" apagado.';
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final pads = listUserPads(dataDir);
-    final selected = pads.where((x) => x.path == padPath).toList();
+    final sets = listPadSets(dataDir);
+    final setRe = RegExp(r' \[[A-G][#b]?\]$');
+    final pads = [for (final x in listUserPads(dataDir)) if (!setRe.hasMatch(x.name)) x];
+    final values = <String?>{null, for (final n in sets.keys) 'set:$n', for (final x in pads) x.path};
+    final current = values.contains(padPath) ? padPath : null;
     final playing = player.playing;
     final err = player.error ?? note;
     return Padding(
@@ -134,9 +175,10 @@ class _PadClickScreenState extends State<PadClickScreen> {
             )),
             _Field('Pad', DropdownButton<String?>(
               key: const Key('pc-pad'),
-              value: selected.isEmpty ? null : padPath,
+              value: current,
               items: [
                 const DropdownMenuItem<String?>(value: null, child: Text('Pad do app')),
+                for (final n in sets.keys) DropdownMenuItem<String?>(value: 'set:$n', child: Text('$n (por tom)')),
                 for (final x in pads) DropdownMenuItem<String?>(value: x.path, child: Text(x.name)),
               ],
               onChanged: (v) => setState(() => padPath = v),
@@ -147,10 +189,16 @@ class _PadClickScreenState extends State<PadClickScreen> {
               icon: const Icon(Icons.upload_file),
               label: const Text('Enviar pad'),
             ),
-            if (selected.isNotEmpty)
+            OutlinedButton.icon(
+              key: const Key('pc-upload-folder'),
+              onPressed: _uploadFolder,
+              icon: const Icon(Icons.folder_open),
+              label: const Text('Enviar pasta de pads'),
+            ),
+            if (current != null)
               TextButton.icon(
                 key: const Key('pc-delete'),
-                onPressed: () => _delete(selected.first),
+                onPressed: () => _deleteChoice(current),
                 icon: const Icon(Icons.delete_outline),
                 label: const Text('Apagar pad'),
               ),

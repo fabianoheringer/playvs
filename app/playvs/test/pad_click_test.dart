@@ -95,11 +95,37 @@ void main() {
       expect(x.length, 48000);
     });
 
-    test('recusa não-WAV, vazio e mais de 60 s sem gravar nada', () {
+    test('mais de 60 s é cortado em 60 s', () {
+      final pad = importUserPad(dir.path, wav('longo.wav', kRate * 61));
+      expect(readWavMono48k(pad.path).length, 60 * kRate);
+    });
+
+    test('pasta com um pad por tom vira conjunto; o arquivo sai pelo tom', () {
+      final src = Directory(p.join(dir.path, 'Solara'))..createSync();
+      for (final k in ['C#', 'Bb', 'D#']) {
+        File(wav('- $k-Solara Pads.wav', kRate)).renameSync(p.join(src.path, '- $k-Solara Pads.wav'));
+      }
+      File(p.join(src.path, 'capa.wav')).writeAsStringSync('x');
+      final data = p.join(dir.path, 'dados');
+      final r = importPadFolder(data, src.path);
+      expect(r.set, 'Solara Pads');
+      expect(r.keys..sort(), ['Bb', 'C#', 'Eb']);
+      expect(r.problems.length, 1); // capa.wav sem tom no nome
+      expect(listPadSets(data)['Solara Pads'], {'C#', 'Bb', 'Eb'}); // D# vira Eb
+      expect(padFileForSet(data, 'Solara Pads', kKeys.indexOf('Eb')), isNotNull);
+      expect(padFileForSet(data, 'Solara Pads', kKeys.indexOf('G')), isNull);
+    });
+
+    test('nome do arquivo: tom e conjunto', () {
+      expect(parsePadFileName('- A-Solara Pads'), ('A', 'Solara Pads'));
+      expect(parsePadFileName('G#-Meu Pad'), ('Ab', 'Meu Pad'));
+      expect(parsePadFileName('suave'), isNull);
+    });
+
+    test('recusa não-WAV e vazio sem gravar nada', () {
       final txt = File(p.join(dir.path, 'x.wav'))..writeAsStringSync('nada');
       expect(() => importUserPad(dir.path, txt.path), throwsA(isA<PadClickError>()));
       expect(() => importUserPad(dir.path, p.join(dir.path, 'a.mp3')), throwsA(isA<PadClickError>()));
-      expect(() => importUserPad(dir.path, wav('longo.wav', kRate * 61)), throwsA(isA<PadClickError>()));
       expect(() => importUserPad(dir.path, wav('curto.wav', 100)), throwsA(isA<PadClickError>()));
       expect(listUserPads(dir.path), isEmpty);
     });
