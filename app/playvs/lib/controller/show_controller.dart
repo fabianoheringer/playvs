@@ -800,8 +800,17 @@ class ShowController extends ChangeNotifier {
     if (song != null && loaded && status.open) _sendMix(song);
   }
 
+  /// Queda geral de ganho (fade de entrada e saída do Pad e Click), 0 = normal.
+  double allDb = 0;
+
+  void setAllDuck(double db) {
+    allDb = db;
+    final song = currentSong;
+    if (song != null && loaded && status.open) _sendMix(song);
+  }
+
   void _sendMix(Song song) {
-    final gains = effectiveGains(song, duckDb: duckDb);
+    final gains = effectiveGains(song, duckDb: duckDb, allDb: allDb);
     for (final e in gains.entries) {
       final key = '${song.id}/${e.key}';
       if (_sentGains[key] == e.value) continue;
