@@ -14,8 +14,25 @@ String? currentContainerRoot({Map<String, String>? env, bool? isIos}) {
 }
 
 /// Se [path] aponta para um contêiner antigo, devolve o mesmo caminho dentro do atual.
-String rebaseContainerPath(String path, {String? root}) {
+String rebaseContainerPath(String path, {String? root, String? dataDir}) {
   final now = root ?? currentContainerRoot();
+  final byRoot = _rebaseByRoot(path, now);
+  if (File(byRoot).existsSync() || Directory(byRoot).existsSync()) return byRoot;
+  // O prefixo do contêiner não bateu (ou o arquivo não está lá): procura pelo que vem depois de
+  // ".../Application Support/playvs/" dentro da pasta de dados de agora. Só no iOS.
+  final data = dataDir ?? (Platform.isIOS ? _currentDataDir() : null);
+  if (data != null) {
+    const marker = '/Application Support/playvs/';
+    final i = path.indexOf(marker);
+    if (i >= 0) {
+      final alt = '$data/${path.substring(i + marker.length)}';
+      if (File(alt).existsSync() || Directory(alt).existsSync()) return alt;
+    }
+  }
+  return byRoot;
+}
+
+String _rebaseByRoot(String path, String? now) {
   if (now == null) return path;
   final m = _containerPrefix.firstMatch(path);
   if (m == null) return path;
@@ -23,6 +40,14 @@ String rebaseContainerPath(String path, {String? root}) {
   // Versões antigas guardavam os dados em tmp/.playvs, que o iOS esvazia; hoje é Library/Application Support/playvs.
   if (rest.startsWith('/tmp/.playvs')) rest = '/Library/Application Support/playvs${rest.substring('/tmp/.playvs'.length)}';
   return '$now$rest';
+}
+
+String? _currentDataDir() {
+  final home = Platform.environment['HOME'];
+  if (home == null) return null;
+  final i = home.lastIndexOf('/tmp');
+  final base = i > 0 && home.endsWith('/tmp') ? home.substring(0, i) : home;
+  return '$base/Library/Application Support/playvs';
 }
 
 /// Nota sobre o contêiner (iOS): guarda o do momento em dataDir/container-anterior.txt e devolve
