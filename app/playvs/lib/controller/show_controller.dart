@@ -203,11 +203,44 @@ class ShowController extends ChangeNotifier {
     clockRatio = clockSeconds >= 10 ? (status.clockSample - _clockSample0) / (clockSeconds * rate) : null;
   }
 
+  // Diagnóstico da timeline: quanto a posição avança por segundo real, tocando sem parar. "motor" é a
+  // posição da música que o motor informa; "tela" é a que o cursor usa (com a interpolação).
+  DateTime? _posWall0;
+  int _pos0 = 0;
+  int _posLast = 0;
+  double _cur0 = 0;
+  double? posRatioEngine;
+  double? posRatioScreen;
+  double posSeconds = 0;
+
+  void _trackPos() {
+    if (!status.open || status.transport != Transport.playing || !loaded) {
+      _posWall0 = null;
+      return;
+    }
+    final p = status.songPositionSample;
+    final w0 = _posWall0;
+    if (w0 == null || p < _posLast) {
+      _posWall0 = statusAt;
+      _pos0 = p;
+      _posLast = p;
+      _cur0 = positionSeconds(statusAt);
+      posRatioEngine = posRatioScreen = null;
+      return;
+    }
+    _posLast = p;
+    posSeconds = statusAt.difference(w0).inMicroseconds / 1e6;
+    if (posSeconds < 10) return;
+    posRatioEngine = (p - _pos0) / (posSeconds * rate);
+    posRatioScreen = (positionSeconds(statusAt) - _cur0) / posSeconds;
+  }
+
   void poll() {
     final before = status;
     status = engine.readStatus();
     statusAt = DateTime.now();
     _trackClock();
+    _trackPos();
     for (final e in engine.pollEvents()) {
       _handleEvent(e);
       cues.onEvent(e);

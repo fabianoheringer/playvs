@@ -205,6 +205,9 @@ class _OutputsScreenState extends State<OutputsScreen> {
                 _kv('CPU do callback', 'p99 ${(s.cpuP99 * 100).toStringAsFixed(1)}%, pico ${(s.cpuPeakTotal * 100).toStringAsFixed(1)}%'),
                 _kv('Memória', '${(s.privateBytes / (1024 * 1024)).toStringAsFixed(1)} MB'),
                 _kv('Pastas das músicas', _folders()),
+                _kv('Velocidade da posição', c.posRatioEngine == null
+                    ? 'toque uma música por 10 s'
+                    : 'motor ${c.posRatioEngine!.toStringAsFixed(4)}, tela ${c.posRatioScreen!.toStringAsFixed(4)} em ${c.posSeconds.round()} s'),
                 if (containerNote != null) _kv('Contêiner (iPad)', containerNote!),
                 _kv('Velocidade do relógio', c.clockRatio == null ? 'medindo (10 s)...' : '${c.clockRatio!.toStringAsFixed(5)} em ${c.clockSeconds.round()} s'),
               ],
