@@ -8,13 +8,23 @@ import 'package:playvs/ui/pad_click_screen.dart';
 import 'helpers.dart';
 
 void main() {
-  testWidgets('aba Pad e Click: campos, envio de pad e erro de WAV ruim', (tester) async {
+  testWidgets('aba Pad e Click: seções, 24 botões de tom e envio de pad com erro de WAV ruim', (tester) async {
     final r = makeRig(songs: 1);
     addTearDown(r.dispose);
     final bad = File('${r.dir.path}/ruim.wav')..writeAsStringSync('nada');
-    var next = bad.path;
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PadClickScreen(c: r.c, pickPad: () async => next))));
-    for (final k in ['pc-key', 'pc-mode', 'pc-bpm', 'pc-beats', 'pc-pad', 'pc-upload', 'pc-play', 'pc-stop']) {
+    tester.view.physicalSize = const Size(1366, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: PadClickScreen(c: r.c, pickPad: () async => bad.path))));
+    expect(find.text('Click'), findsOneWidget);
+    expect(find.textContaining('Pad  ·  tom'), findsOneWidget);
+    for (final k in kKeys) {
+      expect(find.byKey(Key('pc-key-$k')), findsOneWidget, reason: k);
+      expect(find.byKey(Key('pc-key-${k}m')), findsOneWidget, reason: '${k}m');
+    }
+    // botões grandes para o palco
+    expect(tester.getSize(find.byKey(const Key('pc-key-D'))).height, greaterThanOrEqualTo(56));
+    for (final k in ['pc-bpm', 'pc-beats', 'pc-upload', 'pc-upload-folder', 'pc-play', 'pc-stop', 'pc-new-track', 'pc-add-pad', 'pc-layer-app']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
     await tester.tap(find.byKey(const Key('pc-upload')));

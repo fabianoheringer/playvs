@@ -870,6 +870,26 @@ class ShowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Acrescenta canais prontos (WAV de 48 kHz já gravados em [Song.folder]/playvs-48k) a uma música que
+  /// já está no app: entram no manifesto e na mix com o ganho padrão. Parado; recarrega a música.
+  Future<bool> addStems(Song song, List<StemInfo> stems) async {
+    if (isPlaying || stems.isEmpty) return false;
+    final ids = song.stems.map((x) => x.id).toSet();
+    for (final st in stems) {
+      if (ids.add(st.id)) song.stems.add(st);
+    }
+    try {
+      writeManifest(song);
+    } catch (e) {
+      alert = StatusAlert(AlertLevel.warning, 'Não consegui gravar o manifesto: $e');
+    }
+    save();
+    loaded = false;
+    notifyListeners();
+    if (status.open && entries.isNotEmpty) await _load(selected);
+    return true;
+  }
+
   /// Importa pastas de WAVs e põe as músicas no fim da setlist atual. Devolve os problemas.
   Future<List<String>> addFolders(List<String> folders, {bool discardOriginals = false}) async {
     final problems = <String>[];

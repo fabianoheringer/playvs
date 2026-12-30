@@ -35,7 +35,7 @@ class PadClickConfig {
     required this.bpm,
     required this.beatsPerBar,
     this.bars = 8,
-    this.padFile,
+    this.padFiles = const [null],
     this.padLevelDb = -14,
     this.clickLevelDb = -8,
     this.withClick = true,
@@ -46,8 +46,9 @@ class PadClickConfig {
   final int beatsPerBar;
   final int bars;
 
-  /// WAV enviado; nulo = pad sintetizado do app.
-  final String? padFile;
+  /// Camadas de pad: cada item é um canal. Nulo = pad sintetizado do app; senão o WAV enviado.
+  /// Lista vazia = só o click.
+  final List<String?> padFiles;
   final double padLevelDb;
   final double clickLevelDb;
   final bool withClick;
@@ -266,27 +267,33 @@ Float64List renderClick(PadClickConfig c, int frames) {
 /// Os dois stems da música em loop, em float, com [extra] quadros a mais que repetem o começo
 /// (o pulo do motor sai do quadro [PadClickConfig.loopFrames] e volta ao 0, sem emenda).
 class PadClickAudio {
-  PadClickAudio(this.click, this.pad, this.loopFrames);
+  PadClickAudio(this.click, this.pads, this.loopFrames);
   final Float32List click;
-  final Float32List pad;
+
+  /// Uma lista de amostras por camada de pad.
+  final List<Float32List> pads;
   final int loopFrames;
+
+  /// A primeira camada (atalho para quem só tem uma).
+  Float32List get pad => pads.first;
 }
 
 PadClickAudio renderPadClick(PadClickConfig c, {int extra = kRate}) {
   validateConfig(c);
   final period = c.loopFrames;
   final total = period + extra;
-  final Float64List base;
-  if (c.padFile == null) {
-    base = synthPad(c.keyIndex, c.minor, period + kRate + 1);
-  } else {
-    base = _tileUserPad(readWavMono48k(c.padFile!), period + kRate + 1);
-  }
-  final loop = makeLoop(base, period);
   final g = math.pow(10, c.padLevelDb / 20).toDouble();
-  final pad = Float32List(total);
-  for (var i = 0; i < total; i++) {
-    pad[i] = (loop[i % period] * g).toDouble();
+  final pads = <Float32List>[];
+  for (final file in c.padFiles) {
+    final base = file == null
+        ? synthPad(c.keyIndex, c.minor, period + kRate + 1)
+        : _tileUserPad(readWavMono48k(file), period + kRate + 1);
+    final loop = makeLoop(base, period);
+    final pad = Float32List(total);
+    for (var i = 0; i < total; i++) {
+      pad[i] = (loop[i % period] * g).toDouble();
+    }
+    pads.add(pad);
   }
   final click = Float32List(total);
   if (c.withClick) {
@@ -296,7 +303,27 @@ PadClickAudio renderPadClick(PadClickConfig c, {int extra = kRate}) {
       click[i] = raw[i] * cg;
     }
   }
-  return PadClickAudio(click, pad, period);
+  return PadClickAudio(click, pads, period);
+}
+
+/// Pad para uma música inteira: [frames] amostras no tom [keyIndex], com entrada de 2 s e saída de 4 s
+/// (a música é longa; o pad sintetizado ou enviado é um loop de ~20 s costurado e repetido).
+Float32List renderPadForTrack(int keyIndex, bool minor, String? file, int frames, {double levelDb = -14}) {
+  if (frames < kRate) throw PadClickError('A música é curta demais para um pad.');
+  const period = 20 * kRate;
+  final base = file == null ? synthPad(keyIndex, minor, period + kRate + 1) : _tileUserPad(readWavMono48k(file), period + kRate + 1);
+  final loop = makeLoop(base, period);
+  final g = math.pow(10, levelDb / 20).toDouble();
+  final out = Float32List(frames);
+  final fin = math.min(2 * kRate, frames ~/ 4), fout = math.min(4 * kRate, frames ~/ 4);
+  for (var i = 0; i < frames; i++) {
+    var v = loop[i % period] * g;
+    if (i < fin) v *= i / fin;
+    final left = frames - 1 - i;
+    if (left < fout) v *= left / fout;
+    out[i] = v;
+  }
+  return out;
 }
 
 /// WAV float 32 mono a 48 kHz.
@@ -328,25 +355,61 @@ Uint8List wavFloat32(Float32List x) {
   return b.toBytes();
 }
 
-/// Grava click.wav e pad.wav em [folder] (pasta nova ou a da vez anterior) e devolve os quadros do
-/// loop. Roda num isolate: a síntese leva alguns segundos.
+void _putWav(String path, Float32List x) {
+  final tmp = File('$path.tmp')..writeAsBytesSync(wavFloat32(x), flush: true);
+  tmp.renameSync(path);
+}
+
+/// Nome do arquivo da camada [i] (0 = `pad.wav`, 1 = `pad-2.wav`...).
+String padFileName(int i) => i == 0 ? 'pad.wav' : 'pad-${i + 1}.wav';
+
+/// Grava click.wav e pad.wav, pad-2.wav... em [folder] (pasta nova ou a da vez anterior) e devolve os
+/// quadros do loop. Roda num isolate: a síntese leva alguns segundos.
 Future<int> writePadClickFolder(String folder, PadClickConfig c) async {
   validateConfig(c);
   final audio = await Isolate.run(() => renderPadClick(c));
-  Directory(folder).createSync(recursive: true);
-  void put(String name, Float32List x) {
-    final f = File(p.join(folder, name));
-    final tmp = File('${f.path}.tmp');
-    tmp.writeAsBytesSync(wavFloat32(x), flush: true);
-    tmp.renameSync(f.path);
+  final dir = Directory(folder)..createSync(recursive: true);
+  for (final f in dir.listSync().whereType<File>()) {
+    final n = p.basename(f.path);
+    if (RegExp(r'^pad(-\d+)?\.wav$').hasMatch(n) || n == 'click.wav') f.deleteSync();
   }
-
-  put('click.wav', audio.click);
-  put('pad.wav', audio.pad);
+  if (c.withClick) _putWav(p.join(folder, 'click.wav'), audio.click);
+  for (var i = 0; i < audio.pads.length; i++) {
+    _putWav(p.join(folder, padFileName(i)), audio.pads[i]);
+  }
   // O importador reconverte quando o arquivo muda; a conversão antiga não pode ficar valendo.
   final conv = Directory(p.join(folder, 'playvs-48k'));
   if (conv.existsSync()) conv.deleteSync(recursive: true);
   return audio.loopFrames;
+}
+
+/// Tom de uma música ("D", "Bm", "F#m", "Db") como (índice em [kKeys], menor). Nulo se não entende.
+(int, bool)? parseSongKey(String? key) {
+  if (key == null) return null;
+  final m = RegExp(r'^\s*([A-Ga-g][#b]?)\s*(m|min|minor|menor)?\s*$').firstMatch(key);
+  if (m == null) return null;
+  final name = _keyName(m.group(1)!);
+  if (name == null) return null;
+  return (kKeys.indexOf(name), m.group(2) != null);
+}
+
+/// Grava em [dir] os pads de uma música: um arquivo por camada, na duração da música.
+/// Devolve os nomes (`pad-D.wav`, `pad-D-2.wav`...). Roda num isolate.
+Future<List<String>> writeTrackPads(
+    String dir, List<String?> files, int keyIndex, bool minor, int frames) async {
+  Directory(dir).createSync(recursive: true);
+  final names = <String>[];
+  for (var i = 0; i < files.length; i++) {
+    final file = files[i];
+    final x = await Isolate.run(() => renderPadForTrack(keyIndex, minor, file, frames));
+    var n = 'pad-${kKeys[keyIndex]}${minor ? 'm' : ''}${i == 0 ? '' : '-${i + 1}'}';
+    for (var k = 2; File(p.join(dir, '$n.wav')).existsSync(); k++) {
+      n = 'pad-${kKeys[keyIndex]}${minor ? 'm' : ''}-${i + 1}-$k';
+    }
+    _putWav(p.join(dir, '$n.wav'), x);
+    names.add('$n.wav');
+  }
+  return names;
 }
 
 /// Pasta dos pads enviados.
