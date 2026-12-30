@@ -245,19 +245,20 @@ class _TopBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(children: [
           const Text('PlayTracks', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
-          const SizedBox(width: 24),
+          const SizedBox(width: 12),
           for (var i = 0; i < HomeShellState.tabs.length; i++)
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: TextButton(
                 key: Key('tab-${HomeShellState.tabs[i]}'),
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(88, 44),
+                  minimumSize: const Size(56, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   backgroundColor: i == tab ? PvColors.surfaceHigh : null,
                   foregroundColor: i == tab ? PvColors.text : PvColors.textDim,
                 ),
                 onPressed: () => onTab(i),
-                child: Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                child: Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
               ),
             ),
           Expanded(
