@@ -574,7 +574,7 @@ class _StagePanel extends StatelessWidget {
   final int transpose;
   final String? dayKey;
 
-  static const openHeight = 132.0;
+  static const openHeight = 190.0; // a faixa de acordes precisa de ~90 px depois da barra e das linhas de texto
   static const barHeight = 50.0;
 
   @override
