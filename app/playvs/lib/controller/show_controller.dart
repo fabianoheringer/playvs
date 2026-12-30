@@ -88,6 +88,12 @@ class ShowController extends ChangeNotifier {
   EngineStatus status = EngineStatus.closed;
   DateTime statusAt = DateTime.now();
   StatusAlert? alert;
+
+  /// Aviso informativo na faixa de estado (ex.: música sendo baixada de novo).
+  void setInfoAlert(String text) {
+    alert = StatusAlert(AlertLevel.info, text);
+    notifyListeners();
+  }
   bool deviceLost = false;
   bool busy = false;
 
@@ -466,7 +472,7 @@ class ShowController extends ChangeNotifier {
         // Sem o manifesto o motor só devolveria "manifesto ausente": diz já o que houve de verdade.
         final gone = !Directory(song.folder).existsSync();
         final why = gone
-            ? 'a pasta da música sumiu do aparelho (${song.folder}). Tire a música da setlist e adicione de novo em Adicionar música'
+            ? 'a pasta da música sumiu do aparelho (${song.folder}). Com a conta entrada e internet, o app baixa de novo sozinho ao abrir; senão, tire a música da setlist e adicione de novo em Adicionar música'
             : 'não consegui gravar o manifesto: $e';
         song.error = gone ? 'arquivos sumiram do aparelho' : why;
         alert = StatusAlert(AlertLevel.error, 'Não deu para carregar "${song.title}": $why');

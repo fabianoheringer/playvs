@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.4 – 30/12/2026
+- iPad: se a pasta de uma música sumir do aparelho (aconteceu depois de atualizar o app), o app baixa a música de novo da biblioteca na nuvem sozinho ao abrir, na mesma posição da setlist e com a mesma mix. Precisa da conta entrada e de internet; sem isso o aviso do Palco diz o que fazer.
+
 ## 0.23.3 – 30/12/2026
 - Saídas: duas linhas novas de diagnóstico, "Pastas das músicas" (quantas ainda existem no aparelho) e "Contêiner (iPad)" (se a pasta interna do app mudou desde a última abertura), para descobrir por que músicas somem depois de atualizar o app no iPad.
 - iPad: se o caminho guardado de uma música ficou velho depois de atualizar, o app agora procura a pasta dela dentro da pasta de dados de agora, e a música volta a tocar sem precisar remover e adicionar de novo.
