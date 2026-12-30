@@ -66,7 +66,17 @@ class StatusStrip extends StatelessWidget {
         if (a != null)
           Expanded(
             flex: 2,
-            child: Text(
+            // Toque abre a mensagem inteira, que na faixa fica cortada (caminhos longos no iPad).
+            child: InkWell(
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Aviso'),
+                  content: SingleChildScrollView(child: SelectableText(a.text, key: const Key('status-alert-full'))),
+                  actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar'))],
+                ),
+              ),
+              child: Text(
               a.text,
               key: const Key('status-alert'),
               overflow: TextOverflow.ellipsis,
@@ -79,6 +89,7 @@ class StatusStrip extends StatelessWidget {
                   AlertLevel.info => PvColors.textDim,
                 },
               ),
+            ),
             ),
           )
         else

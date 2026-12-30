@@ -1,4 +1,6 @@
 // iOS: caminhos do app.json de um contêiner antigo passam para o atual.
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:playvs/model/container_path.dart';
 
@@ -20,5 +22,21 @@ void main() {
   test('currentContainerRoot lê o HOME do iOS', () {
     expect(currentContainerRoot(env: {'HOME': '$newRoot/tmp'}, isIos: true), newRoot);
     expect(currentContainerRoot(env: {'HOME': '$newRoot/tmp'}, isIos: false), isNull);
+  });
+  test('nota do contêiner: primeira vez, igual e mudou', () {
+    final d = Directory.systemTemp.createTempSync('playvs-cont-').path;
+    addTearDown(() => Directory(d).deleteSync(recursive: true));
+    expect(noteContainerChange(d, root: oldRoot), contains('primeira vez'));
+    expect(noteContainerChange(d, root: oldRoot), startsWith('igual'));
+    expect(noteContainerChange(d, root: newRoot), startsWith('MUDOU: 342C70B5 → 55555555'));
+  });
+  test('prefixo do contêiner não bate: acha a pasta pelo caminho dentro da pasta de dados atual', () {
+    final d = Directory.systemTemp.createTempSync('playvs-dados-').path;
+    addTearDown(() => Directory(d).deleteSync(recursive: true));
+    Directory('$d/biblioteca/Meu Respirar').createSync(recursive: true);
+    const stale = '/outro/lugar/Library/Application Support/playvs/biblioteca/Meu Respirar';
+    expect(rebaseContainerPath(stale, root: null, dataDir: d), '$d/biblioteca/Meu Respirar');
+    // Se também não existe lá, o caminho fica como está.
+    expect(rebaseContainerPath('$stale/nao-existe', root: null, dataDir: d), '$stale/nao-existe');
   });
 }
