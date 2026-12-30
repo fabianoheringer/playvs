@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.5 – 30/12/2026
+- iPad: a linha "Contêiner (iPad)" em Saídas agora sempre aparece e mostra o HOME do app; e, se o formato do HOME não for o esperado, o app ainda assim acha o contêiner atual para corrigir caminhos antigos das músicas depois de atualizar.
+
 ## 0.23.4 – 30/12/2026
 - Pad e Click: tela mais enxuta. **Enviar pads** é um botão só (você escolhe arquivos WAV ou uma pasta) e "Levar para o app" ficou com **Criar Track** e **Adicionar na Música** (lista de músicas ao lado), um embaixo do outro.
 - Pad e Click: **Tocar** não cria mais música na setlist; só o Criar Track cria. A música temporária some ao parar.
