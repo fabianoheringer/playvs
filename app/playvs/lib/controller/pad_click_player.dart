@@ -2,10 +2,14 @@
 // importa como uma música ("Pad e Click") da setlist e repete o trecho com o pulo do motor.
 // Nada aqui roda no callback de áudio.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../model/app_data.dart' show Song, StemInfo;
+import '../model/importer.dart' show kConvertedDir;
 import '../model/pad_click.dart';
+import '../model/song_info.dart';
 import 'show_controller.dart';
 
 const String kPadClickTitle = 'Pad e Click';
@@ -78,5 +82,69 @@ class PadClickPlayer {
     await c.engine.clearJump();
     c.poll();
     onChanged?.call();
+  }
+
+  // ------------------------------------------------------------ levar para uma música
+
+  /// Cria uma música nova só com o click e as camadas de pad (uma pasta própria, na setlist).
+  /// Devolve a música, ou nulo com [error] preenchido.
+  Future<Song?> createTrack(PadClickConfig cfg, {required String title, SongInfo? info}) async {
+    if (busy) return null;
+    busy = true;
+    error = null;
+    onChanged?.call();
+    try {
+      validateConfig(cfg);
+      if (c.isPlaying) throw PadClickError('Pare a música antes de criar a track.');
+      final safe = title.replaceAll(RegExp(r'[\x00-\x1f\\/:*?"<>|]'), '_').trim();
+      var dir = p.join(c.store.dir, 'pad-e-click', safe);
+      for (var k = 2; Directory(dir).existsSync(); k++) {
+        dir = p.join(c.store.dir, 'pad-e-click', '$safe ($k)');
+      }
+      await writePadClickFolder(dir, cfg);
+      if (info != null) writeSongInfo(dir, info);
+      final problems = await c.addFolders([dir]);
+      final song = c.songInFolder(dir);
+      if (song == null) throw PadClickError(problems.isEmpty ? 'Não consegui criar a track.' : problems.first);
+      return song;
+    } on PadClickError catch (e) {
+      error = e.message;
+    } catch (e) {
+      error = 'Erro ao criar a track: $e';
+    } finally {
+      busy = false;
+      onChanged?.call();
+    }
+    return null;
+  }
+
+  /// Acrescenta uma camada de pad por item de [files] à [song], já no tom dela ([keyIndex], [minor]) e
+  /// do tamanho dela. Devolve os nomes dos canais criados.
+  Future<List<String>> addToSong(Song song, List<String?> files, int keyIndex, bool minor) async {
+    if (busy) return const [];
+    busy = true;
+    error = null;
+    onChanged?.call();
+    try {
+      if (c.isPlaying) throw PadClickError('Pare a música antes de acrescentar o pad.');
+      if (files.isEmpty) throw PadClickError('Escolha ao menos um pad.');
+      final frames = song.frames; // o motor toca até o stem mais curto: o pad cobre a música toda
+      final dir = p.join(song.folder, kConvertedDir);
+      final names = await writeTrackPads(dir, files, keyIndex, minor, frames);
+      final stems = [
+        for (final n in names)
+          StemInfo(id: p.basenameWithoutExtension(n), file: '$kConvertedDir/$n', role: 'pad', bus: 0, channels: 1),
+      ];
+      await c.addStems(song, stems);
+      return [for (final x in stems) x.id];
+    } on PadClickError catch (e) {
+      error = e.message;
+    } catch (e) {
+      error = 'Erro ao acrescentar o pad: $e';
+    } finally {
+      busy = false;
+      onChanged?.call();
+    }
+    return const [];
   }
 }

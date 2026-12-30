@@ -30,6 +30,7 @@ String roleForFile(String fileName) {
   final n = p.basenameWithoutExtension(fileName).toLowerCase();
   if (RegExp(r'click|clique|metr[oô]nomo|metronome').hasMatch(n)) return 'click';
   if (RegExp(r'guia|guide|\bcue|cues|vozguia').hasMatch(n)) return 'guide';
+  if (RegExp(r'^pad($|[\s_-])').hasMatch(n)) return 'pad';
   return n;
 }
 

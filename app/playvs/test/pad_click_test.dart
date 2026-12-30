@@ -13,7 +13,7 @@ import 'package:playvs/model/pad_click.dart';
 import 'helpers.dart';
 
 PadClickConfig cfg({double bpm = 120, int beats = 4, int bars = 2, String? pad, bool minor = false}) =>
-    PadClickConfig(keyIndex: 2, minor: minor, bpm: bpm, beatsPerBar: beats, bars: bars, padFile: pad);
+    PadClickConfig(keyIndex: 2, minor: minor, bpm: bpm, beatsPerBar: beats, bars: bars, padFiles: [pad]);
 
 void main() {
   test('loop com compassos inteiros: 120 BPM, 4 tempos, 2 compassos = 4 s', () {
@@ -178,5 +178,81 @@ void main() {
     await player.start(cfg());
     expect(player.error, contains('Saídas'));
     expect(Directory(player.folder).existsSync(), isFalse);
+  });
+
+  test('duas camadas de pad viram dois canais; o click é o mesmo', () {
+    final a = renderPadClick(PadClickConfig(keyIndex: 2, minor: false, bpm: 120, beatsPerBar: 4, bars: 2, padFiles: [null, null]));
+    expect(a.pads.length, 2);
+    expect(a.pads[0].length, a.click.length);
+    final none = renderPadClick(PadClickConfig(keyIndex: 2, minor: false, bpm: 120, beatsPerBar: 4, bars: 2, padFiles: const []));
+    expect(none.pads, isEmpty);
+    expect(none.click.reduce(math.max), greaterThan(0.01));
+  });
+
+  test('pad de uma música: do tamanho dela, com entrada e saída suaves', () {
+    final x = renderPadForTrack(2, false, null, 30 * kRate);
+    expect(x.length, 30 * kRate);
+    expect(x[0].abs(), lessThan(1e-6));
+    expect(x[x.length - 1].abs(), lessThan(1e-4));
+    expect(x.sublist(5 * kRate, 25 * kRate).map((v) => v.abs()).reduce(math.max), greaterThan(0.05));
+  });
+
+  test('tom da música vira índice e modo', () {
+    expect(parseSongKey('D'), (2, false));
+    expect(parseSongKey('Bm'), (11, true));
+    expect(parseSongKey('F#m'), (6, true));
+    expect(parseSongKey('Db'), (1, false));
+    expect(parseSongKey(null), isNull);
+    expect(parseSongKey('talvez'), isNull);
+    expect(roleForFile('pad-D.wav'), 'pad');
+    expect(roleForFile('Pad.wav'), 'pad');
+    expect(roleForFile('padrao.wav'), 'padrao');
+  });
+
+  test('criar track Click + Pad: pasta própria, click e duas camadas, na setlist', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    final player = PadClickPlayer(r.c);
+    final cfg = PadClickConfig(keyIndex: 2, minor: false, bpm: 120, beatsPerBar: 4, bars: 2, padFiles: [null, null]);
+    final dir = p.join(r.c.store.dir, 'pad-e-click', 'Minha track');
+    r.engine.folders[dir] = [
+      for (final n in ['click.wav', 'pad.wav', 'pad-2.wav'])
+        {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': cfg.loopFrames + kRate, 'channels': 1},
+    ];
+    r.engine.songs[p.join(dir, kManifestName)] = FakeSong(cfg.loopFrames + kRate, title: 'Minha track');
+    final song = await player.createTrack(cfg, title: 'Minha track');
+    expect(player.error, isNull);
+    expect(song, isNotNull);
+    expect(song!.stems.map((s) => s.role).toList(), ['click', 'pad', 'pad']);
+    expect(r.c.entries.length, 2);
+  });
+
+  test('adicionar pad numa música: canais novos no tom dela, do tamanho dela, sem mexer nos outros', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final song = r.c.songAt(0)!;
+    final antes = song.stems.length;
+    final player = PadClickPlayer(r.c);
+    final names = await player.addToSong(song, [null, null], 2, false);
+    expect(player.error, isNull);
+    expect(names, ['pad-D', 'pad-D-2']);
+    expect(song.stems.length, antes + 2);
+    expect(song.stems.where((s) => s.role == 'pad').every((s) => s.isClickBus), isTrue);
+    final f = File(p.join(song.folder, 'playvs-48k', 'pad-D.wav'));
+    expect(f.existsSync(), isTrue);
+    // WAV float32 mono: 44 bytes de cabeçalho + 4 bytes por amostra, do tamanho da música
+    expect(f.lengthSync(), 44 + 4 * song.frames);
+    final manifest = File(song.manifestPath).readAsStringSync();
+    expect(manifest, contains('playvs-48k/pad-D.wav'));
+    expect(manifest, contains('"role": "pad"'));
+    // de novo no mesmo tom: não sobrescreve
+    final again = await player.addToSong(song, [null], 2, false);
+    expect(again.single, isNot('pad-D'));
+    // tocando, recusa
+    await r.c.play();
+    final blocked = await player.addToSong(song, [null], 2, false);
+    expect(blocked, isEmpty);
+    expect(player.error, contains('Pare'));
   });
 }
