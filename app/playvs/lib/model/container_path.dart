@@ -24,3 +24,24 @@ String rebaseContainerPath(String path, {String? root}) {
   if (rest.startsWith('/tmp/.playvs')) rest = '/Library/Application Support/playvs${rest.substring('/tmp/.playvs'.length)}';
   return '$now$rest';
 }
+
+/// Nota sobre o contêiner (iOS): guarda o do momento em dataDir/container-anterior.txt e devolve
+/// "mudou: A → B" se for diferente do da abertura anterior, "igual (X)" se não, ou null fora do iOS.
+/// É diagnóstico: o aviso de pasta sumida depois de atualizar o app só se explica com isto.
+String? noteContainerChange(String dataDir, {String? root}) {
+  final now = root ?? currentContainerRoot();
+  if (now == null) return null;
+  String short(String r) => r.length > 8 ? r.substring(r.length - 8) : r;
+  final f = File('$dataDir${Platform.pathSeparator}container-anterior.txt');
+  String? before;
+  try {
+    if (f.existsSync()) before = f.readAsStringSync().trim();
+    f.parent.createSync(recursive: true);
+    f.writeAsStringSync(now, flush: true);
+  } catch (_) {}
+  if (before == null || before.isEmpty) return 'primeira vez medido (${short(now)})';
+  return before == now ? 'igual (${short(now)})' : 'MUDOU: ${short(before)} → ${short(now)}';
+}
+
+/// Resultado de [noteContainerChange] desta abertura do app (mostrado em Saídas).
+String? containerNote;

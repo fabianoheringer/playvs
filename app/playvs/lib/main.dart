@@ -11,6 +11,7 @@ import 'engine/fake_engine.dart';
 import 'engine/ffi_engine.dart';
 import 'model/chord_compare.dart';
 import 'model/chord_model.dart' show kBtcLicense;
+import 'model/container_path.dart';
 import 'model/store.dart';
 import 'platform/window_close.dart';
 import 'update/platform_io.dart';
@@ -42,6 +43,7 @@ Future<void> main(List<String> args) async {
   }
   final store = AppStore(defaultDataDir());
   final data = store.load();
+  containerNote = noteContainerChange(store.dir);
   final controller = ShowController(engine: engine, store: store, data: data);
   // Versões e atualização pelo próprio app (spec 0005): procura 15 s depois de abrir e a cada 6 h,
   // só com a música parada.

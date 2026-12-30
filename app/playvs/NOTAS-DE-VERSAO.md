@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.3 – 30/12/2026
+- Saídas: duas linhas novas de diagnóstico, "Pastas das músicas" (quantas ainda existem no aparelho) e "Contêiner (iPad)" (se a pasta interna do app mudou desde a última abertura), para descobrir por que músicas somem depois de atualizar o app no iPad.
+
 ## 0.23.2 – 30/12/2026
 - Palco, **Solo**: ao tocar de novo para voltar com uma seção marcada, o botão solta na hora e fica piscando "Indo…" até a música pular para a seção; assim dá para ver que o toque valeu.
 - Palco: o botão **Fade** saiu. Agora o botão **Parar** (segure 1 s) faz o fade out e para. O botão grande de tocar e a barra de espaço continuam parando na hora.

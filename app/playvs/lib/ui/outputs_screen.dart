@@ -1,11 +1,12 @@
 // Tela Saídas (spec 0003, tela 4; spec 0004): aparelho, driver, buffer, canais de click e banda,
 // teste de retorno, contadores e log.
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
 import '../engine/engine.dart';
+import '../model/container_path.dart';
 import 'theme.dart';
 
 class OutputsScreen extends StatefulWidget {
@@ -203,6 +204,8 @@ class _OutputsScreenState extends State<OutputsScreen> {
                 const Divider(),
                 _kv('CPU do callback', 'p99 ${(s.cpuP99 * 100).toStringAsFixed(1)}%, pico ${(s.cpuPeakTotal * 100).toStringAsFixed(1)}%'),
                 _kv('Memória', '${(s.privateBytes / (1024 * 1024)).toStringAsFixed(1)} MB'),
+                _kv('Pastas das músicas', _folders()),
+                if (containerNote != null) _kv('Contêiner (iPad)', containerNote!),
                 _kv('Velocidade do relógio', c.clockRatio == null ? 'medindo (10 s)...' : '${c.clockRatio!.toStringAsFixed(5)} em ${c.clockSeconds.round()} s'),
               ],
               if (c.lastLogPath != null && c.lastLogPath!.isNotEmpty) ...[
@@ -217,6 +220,13 @@ class _OutputsScreenState extends State<OutputsScreen> {
         ),
       ]),
     );
+  }
+
+  /// Quantas músicas do app ainda têm a pasta no aparelho (diagnóstico do aviso "pasta sumiu").
+  String _folders() {
+    final songs = c.data.songs.values.toList();
+    final missing = songs.where((x) => !Directory(x.folder).existsSync()).length;
+    return missing == 0 ? 'todas as ${songs.length} existem' : '$missing de ${songs.length} sumiram';
   }
 
   Widget _kv(String k, String v) => Padding(
