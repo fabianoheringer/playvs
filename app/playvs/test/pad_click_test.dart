@@ -1,0 +1,156 @@
+// Spec 0017: loop de click e pad (síntese, emenda, upload) e a aba Pad e Click com o motor falso.
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:playvs/controller/pad_click_player.dart';
+import 'package:playvs/engine/fake_engine.dart';
+import 'package:playvs/model/importer.dart';
+import 'package:playvs/model/pad_click.dart';
+
+import 'helpers.dart';
+
+PadClickConfig cfg({double bpm = 120, int beats = 4, int bars = 2, String? pad, bool minor = false}) =>
+    PadClickConfig(keyIndex: 2, minor: minor, bpm: bpm, beatsPerBar: beats, bars: bars, padFile: pad);
+
+void main() {
+  test('loop com compassos inteiros: 120 BPM, 4 tempos, 2 compassos = 4 s', () {
+    expect(cfg().loopFrames, 4 * kRate);
+    expect(cfg(bpm: 90, beats: 3, bars: 8).loopFrames, (8 * 3 * 60 / 90 * kRate).round());
+  });
+
+  test('o pad emenda sem estalo: a volta do loop continua o sinal', () {
+    final a = renderPadClick(cfg());
+    final n = a.loopFrames;
+    // a amostra n (começo da volta seguinte) é a amostra 0, e a diferença entre vizinhas é pequena
+    expect(a.pad[n], a.pad[0]);
+    var maxStep = 0.0;
+    for (var i = 1; i < n; i++) {
+      maxStep = math.max(maxStep, (a.pad[i] - a.pad[i - 1]).abs());
+    }
+    final seam = (a.pad[n] - a.pad[n - 1]).abs();
+    expect(seam, lessThanOrEqualTo(maxStep * 1.5 + 1e-6));
+    expect(a.pad.reduce(math.max), lessThan(0.5)); // nível de pad, sem estourar
+  });
+
+  test('o click cai nos tempos e a volta repete o padrão', () {
+    final a = renderPadClick(cfg(bpm: 120, bars: 2));
+    final beat = kRate ~/ 2;
+    for (var k = 0; k < 8; k++) {
+      expect(a.click[k * beat + 20].abs(), greaterThan(0.01), reason: 'tempo $k');
+    }
+    expect(a.click[beat ~/ 2].abs(), lessThan(1e-9)); // entre dois tempos, silêncio
+    // depois do fim do loop o padrão recomeça (tempo forte em loopFrames)
+    expect(a.click[a.loopFrames + 20], a.click[20]);
+    // o 1º tempo é mais forte que os outros
+    double peak(int from) => [for (var i = 0; i < 400; i++) a.click[from + i].abs()].reduce(math.max);
+    expect(peak(0), greaterThan(peak(beat)));
+  });
+
+  test('BPM e tom inválidos são recusados', () {
+    expect(() => renderPadClick(cfg(bpm: 10)), throwsA(isA<PadClickError>()));
+    expect(() => renderPadClick(cfg(bpm: 400)), throwsA(isA<PadClickError>()));
+  });
+
+  test('o pad maior e o menor diferem (terça)', () {
+    final maj = synthPad(2, false, 48000), mnr = synthPad(2, true, 48000);
+    var diff = 0.0;
+    for (var i = 0; i < maj.length; i++) {
+      diff += (maj[i] - mnr[i]).abs();
+    }
+    expect(diff, greaterThan(1));
+  });
+
+  group('pads enviados', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('playvs-pad-'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    String wav(String name, int frames, {int rate = kRate}) {
+      final x = Float32List(frames);
+      for (var i = 0; i < frames; i++) {
+        x[i] = 0.3 * math.sin(2 * math.pi * 220 * i / rate);
+      }
+      final bytes = wavFloat32(x);
+      ByteData.sublistView(bytes).setUint32(24, rate, Endian.little);
+      final f = File(p.join(dir.path, name))..writeAsBytesSync(bytes);
+      return f.path;
+    }
+
+    test('WAV curto vira loop do tamanho certo e a lista mostra o pad', () {
+      final src = wav('suave.wav', kRate * 2);
+      final pad = importUserPad(dir.path, src);
+      expect(listUserPads(dir.path).map((x) => x.name), ['suave']);
+      final a = renderPadClick(cfg(pad: pad.path)); // 4 s de loop, pad de 2 s repetido
+      expect(a.pad.length, a.loopFrames + kRate);
+      expect(a.pad[a.loopFrames], a.pad[0]);
+      deleteUserPad(pad);
+      expect(listUserPads(dir.path), isEmpty);
+    });
+
+    test('44,1 kHz é levado a 48 kHz', () {
+      final x = readWavMono48k(wav('a.wav', 44100, rate: 44100));
+      expect(x.length, 48000);
+    });
+
+    test('recusa não-WAV, vazio e mais de 60 s sem gravar nada', () {
+      final txt = File(p.join(dir.path, 'x.wav'))..writeAsStringSync('nada');
+      expect(() => importUserPad(dir.path, txt.path), throwsA(isA<PadClickError>()));
+      expect(() => importUserPad(dir.path, p.join(dir.path, 'a.mp3')), throwsA(isA<PadClickError>()));
+      expect(() => importUserPad(dir.path, wav('longo.wav', kRate * 61)), throwsA(isA<PadClickError>()));
+      expect(() => importUserPad(dir.path, wav('curto.wav', 100)), throwsA(isA<PadClickError>()));
+      expect(listUserPads(dir.path), isEmpty);
+    });
+
+    test('mesmo nome não sobrescreve', () {
+      final src = wav('p.wav', kRate);
+      importUserPad(dir.path, src);
+      importUserPad(dir.path, src);
+      expect(listUserPads(dir.path).map((x) => x.name), ['p', 'p (2)']);
+    });
+  });
+
+  test('papel pad fica no bus do click, fora da banda', () {
+    expect(busForRole('pad'), 0);
+    expect(roleForFile('pad.wav'), 'pad');
+  });
+
+  test('tocar: gera a pasta, importa, toca e programa o pulo do loop', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final player = PadClickPlayer(r.c);
+    final folder = player.folder;
+    final c0 = cfg(bars: 2);
+    final loop = c0.loopFrames;
+    final e = r.engine;
+    e.folders[folder] = [
+      for (final n in ['click.wav', 'pad.wav'])
+        {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': loop + kRate, 'channels': 1},
+    ];
+    e.songs[p.join(folder, kManifestName)] = FakeSong(loop + kRate, title: 'Pad e Click');
+    await player.start(c0);
+    expect(player.error, isNull);
+    expect(File(p.join(folder, 'click.wav')).existsSync(), isTrue);
+    expect(File(p.join(folder, 'pad.wav')).existsSync(), isTrue);
+    expect(player.playing, isTrue);
+    expect(e.jumpCalls, ['set:$loop>0:repeat']);
+    final song = r.c.currentSong!;
+    expect(song.stems.map((s) => s.role).toSet(), {'click', 'pad'});
+    expect(song.stems.every((s) => s.isClickBus), isTrue);
+    await player.stop();
+    expect(player.playing, isFalse);
+    expect(e.jumpCalls.last, 'clear');
+  });
+
+  test('tocar sem a interface aberta avisa e não gera nada', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    final player = PadClickPlayer(r.c);
+    await player.start(cfg());
+    expect(player.error, contains('Saídas'));
+    expect(Directory(player.folder).existsSync(), isFalse);
+  });
+}

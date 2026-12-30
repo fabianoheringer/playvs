@@ -14,6 +14,7 @@ import 'arrange_screen.dart';
 import 'login_gate.dart';
 import 'mixer_screen.dart';
 import 'outputs_screen.dart';
+import 'pad_click_screen.dart';
 import 'setlist_screen.dart';
 import 'stage_screen.dart';
 import 'theme.dart';
@@ -54,7 +55,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class HomeShellState extends State<HomeShell> {
-  static const tabs = ['Palco', 'Mixer', 'Setlist', 'Saídas', 'Montagem'];
+  static const tabs = ['Palco', 'Mixer', 'Setlist', 'Saídas', 'Montagem', 'Pad e Click'];
   int tab = 0;
 
   ShowController get c => widget.controller;
@@ -219,6 +220,7 @@ class HomeShellState extends State<HomeShell> {
               1 => MixerScreen(c: c),
               2 => SetlistScreen(c: c, onStage: () => goTo(0), onArrange: () => goTo(4)),
               3 => OutputsScreen(c: c),
+              5 => PadClickScreen(c: c),
               _ => ArrangeScreen(c: c),
             },
           ),
