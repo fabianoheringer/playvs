@@ -6,6 +6,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 ## 0.23.3 – 30/12/2026
 - Saídas: duas linhas novas de diagnóstico, "Pastas das músicas" (quantas ainda existem no aparelho) e "Contêiner (iPad)" (se a pasta interna do app mudou desde a última abertura), para descobrir por que músicas somem depois de atualizar o app no iPad.
 - iPad: se o caminho guardado de uma música ficou velho depois de atualizar, o app agora procura a pasta dela dentro da pasta de dados de agora, e a música volta a tocar sem precisar remover e adicionar de novo.
+- Saídas: tocar no aviso da faixa de cima abre a mensagem inteira (antes ela ficava cortada).
 
 ## 0.23.2 – 30/12/2026
 - Palco, **Solo**: ao tocar de novo para voltar com uma seção marcada, o botão solta na hora e fica piscando "Indo…" até a música pular para a seção; assim dá para ver que o toque valeu.
