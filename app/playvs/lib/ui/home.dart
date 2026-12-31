@@ -103,7 +103,8 @@ class HomeShellState extends State<HomeShell> {
         final info = c.infoOf(song);
         if (info == null) continue;
         final r = await cloud.refreshChart(song.folder, info.id);
-        if (r == ChartSync.pulled && mounted) c.reloadChart(song);
+        final timing = r != ChartSync.notInCloud && await cloud.refreshTiming(song.folder);
+        if ((r == ChartSync.pulled || timing) && mounted) c.reloadChart(song);
       }
     } on SiteException {
       // sem rede ou sessão vencida: segue com o que já está no disco

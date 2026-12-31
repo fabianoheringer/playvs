@@ -28,6 +28,7 @@ class FakeSite {
   final ready = <String>{};
   final deleted = <String>[]; // arquivos apagados da nuvem
   Map<String, dynamic>? patched; // PATCH dos dados da música
+  Map<String, dynamic> songJson = {'id': 'm1', 'title': 'T'};
   String chartText = '';
   int chartRev = 0;
   String get base => 'http://localhost:${server.port}';
@@ -98,6 +99,7 @@ class FakeSite {
         kinds[Uri.decodeComponent(path.split('/')[5]).substring(2)] = (jsonDecode(body) as Map)['kind'] as String;
         return json({'ok': true});
       }
+      if (path == '/api/songs/m1/song-json') return json(songJson);
       if (path == '/api/songs/m1' && r.method == 'PATCH') {
         patched = jsonDecode(body) as Map<String, dynamic>;
         return json({'musica': {'id': 'm1'}});
@@ -416,6 +418,37 @@ void main() {
       // Música que não está na conta: nada a fazer, sem erro.
       writeSongInfo(dir.path, SongInfo(id: 'fora', title: 'T'));
       expect(await CloudStorage(session).pushTiming(dir.path), isFalse);
+    });
+
+    test('abrir o app iguala BPM e mudanças de BPM com a nuvem: vale o salvo por último (refreshTiming)', () async {
+      await session.signIn('a@ex.com', 'senha-correta');
+      final dir = Directory(p.join(tmp.path, 'tempo2'))..createSync();
+      final cloud = CloudStorage(session);
+      writeSongInfo(dir.path, SongInfo(id: 'm1', title: 'T', bpm: 64, timeSignature: '4/4'), now: DateTime.utc(2026, 12, 1));
+      // Nuvem mais nova: os dados daqui recebem BPM e mudanças; o resto fica.
+      site.songJson = {'id': 'm1', 'title': 'Outro', 'bpm': 127.93, 'timeSignature': '4/4',
+        'tempoChanges': [{'bar': 16, 'bpm': 72}], 'updatedAt': '2026-12-30T10:00:00.000Z'};
+      expect(await cloud.refreshTiming(dir.path), isTrue);
+      var info = readSongInfo(dir.path)!;
+      expect(info.bpm, 127.93);
+      expect(info.tempoChanges.single.bar, 16);
+      expect(info.title, 'T');
+      expect(await cloud.refreshTiming(dir.path), isFalse); // já igual
+      expect(site.patched, isNull);
+      // Daqui mais novo (editado sem rede): sobe.
+      info.bpm = 100;
+      writeSongInfo(dir.path, info, now: DateTime.utc(2026, 12, 31));
+      expect(await cloud.refreshTiming(dir.path), isFalse);
+      expect(site.patched!['bpm'], 100);
+      expect(readSongInfo(dir.path)!.bpm, 100);
+      expect((site.patched!['extra'] as Map)['timingAt'], '2026-12-31T00:00:00.000Z');
+      // Outro aparelho enviou DEPOIS (servidor com data nova) algo salvo ANTES do daqui: o daqui vence.
+      site.patched = null;
+      site.songJson = {'id': 'm1', 'title': 'T', 'bpm': 64, 'timeSignature': '4/4',
+        'timingAt': '2026-12-20T00:00:00.000Z', 'updatedAt': '2027-01-05T00:00:00.000Z'};
+      expect(await cloud.refreshTiming(dir.path), isFalse);
+      expect(readSongInfo(dir.path)!.bpm, 100);
+      expect(site.patched!['bpm'], 100);
     });
 
     test('abrir o app puxa a cifra salva depois em outro aparelho, sem perder salvamento local não enviado', () async {

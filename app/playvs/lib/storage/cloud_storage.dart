@@ -508,13 +508,48 @@ class CloudStorage implements LibraryStorage {
       await session.sendJson('PATCH', '/api/songs/${Uri.encodeComponent(info.id)}', {
         if (info.bpm != null) 'bpm': info.bpm,
         if (info.timeSignature.trim().isNotEmpty) 'timeSignature': info.timeSignature,
-        'extra': {...info.extra, if (info.tempoChanges.isNotEmpty) 'tempoChanges': [for (final c in info.tempoChanges) c.toJson()]},
+        'extra': {
+          ...info.extra,
+          if (info.tempoChanges.isNotEmpty) 'tempoChanges': [for (final c in info.tempoChanges) c.toJson()],
+          // Hora em que isto foi salvo NESTE aparelho: o servidor carimba a hora do envio, que não
+          // serve para decidir entre dois aparelhos que editaram sem enviar (versões antigas).
+          if (info.updatedAt != null) 'timingAt': info.updatedAt!.toUtc().toIso8601String(),
+        },
       });
       return true;
     } on SiteException catch (e) {
       if (e.status == 404) return false;
       rethrow;
     }
+  }
+
+  /// Ao abrir o app, com internet: iguala BPM, compasso e mudanças de BPM com a conta. Vale o que
+  /// foi salvo por último: se a nuvem é mais nova, os dados daqui recebem os dela (devolve true);
+  /// se os daqui são mais novos (editados sem rede ou numa versão que não enviava), sobem.
+  Future<bool> refreshTiming(String folder) async {
+    final local = readSongInfo(folder);
+    if (local == null) return false;
+    final SongInfo remote;
+    try {
+      remote = SongInfo.fromJson(await session.getJson('/api/songs/${Uri.encodeComponent(local.id)}/song-json'));
+    } on SiteException catch (e) {
+      if (e.status == 404) return false;
+      rethrow;
+    }
+    String key(SongInfo i) => '${i.bpm}|${i.timeSignature.trim()}|${[for (final c in i.tempoChanges) '${c.bar}:${c.bpm}']}';
+    if (key(local) == key(remote)) return false;
+    final at = remote.extra['timingAt'];
+    final l = local.updatedAt, r = (at is String ? DateTime.tryParse(at) : null) ?? remote.updatedAt;
+    if (r != null && (l == null || r.isAfter(l))) {
+      local
+        ..bpm = remote.bpm ?? local.bpm
+        ..tempoChanges = remote.tempoChanges;
+      if (remote.timeSignature.trim().isNotEmpty) local.timeSignature = remote.timeSignature;
+      writeSongInfo(folder, local, now: r);
+      return true;
+    }
+    await pushTiming(folder);
+    return false;
   }
 
   /// Depois dos stems, a cifra (seções, acordes e letras) também sobe, se a pasta tiver uma.

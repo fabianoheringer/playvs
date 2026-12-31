@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.10 – 31/12/2026
+- Ao abrir o app (com internet), o BPM, o compasso e as mudanças de BPM de cada música são igualados com a nuvem: vale o que foi salvo por último, em qualquer aparelho.
+
 ## 0.23.9 – 31/12/2026
 - Palco: o compasso onde o BPM muda aparece marcado na linha do tempo, em amarelo, com o BPM novo (ex.: "17 · 72 BPM").
 - Palco: música sem cifra também segue as mudanças de BPM na grade de compassos.
