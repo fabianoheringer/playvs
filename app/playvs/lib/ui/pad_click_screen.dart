@@ -9,7 +9,6 @@ import '../storage/pad_cloud.dart';
 import '../controller/show_controller.dart';
 import '../model/pad_click.dart';
 import '../model/song_info.dart';
-import '../storage/cloud_storage.dart';
 import '../storage/uuid.dart';
 import 'site_dialog.dart' show SiteDeps;
 import 'theme.dart';
@@ -85,7 +84,10 @@ class _PadClickScreenState extends State<PadClickScreen> {
       if (l.startsWith('set:')) {
         final f = padFileForSet(dataDir, l.substring(4), k);
         if (f == null) {
-          setState(() => note = 'O conjunto "${l.substring(4)}" não tem o tom ${kKeys[k]}.');
+          final baixando = c.padSync.pendingKeysOf(l.substring(4)).contains(kKeys[k]);
+          setState(() => note = baixando
+              ? 'O pad "${l.substring(4)}" ainda está baixando da nuvem. Espere terminar e toque de novo.'
+              : 'O conjunto "${l.substring(4)}" não tem o tom ${kKeys[k]}.');
           return null;
         }
         out.add(f);
@@ -144,20 +146,6 @@ class _PadClickScreenState extends State<PadClickScreen> {
 
   // ------------------------------------------------------------ levar para o app
 
-  Future<void> _toCloud(String folder) async {
-    final session = SiteDeps.instance.session;
-    if (!session.signedIn) {
-      setState(() => note = '${note ?? ''} Fica só neste aparelho (entre na conta para enviar à nuvem).'.trim());
-      return;
-    }
-    try {
-      await CloudStorage(session, engine: c.engine).uploadWithChart(folder);
-      setState(() => note = '${note ?? ''} Enviado para a nuvem.'.trim());
-    } catch (e) {
-      setState(() => note = '${note ?? ''} Não consegui enviar à nuvem: $e'.trim());
-    }
-  }
-
   Future<void> _createTrack() async {
     final cfg = _config();
     if (cfg == null) return;
@@ -173,8 +161,8 @@ class _PadClickScreenState extends State<PadClickScreen> {
     );
     final song = await player.createTrack(cfg, title: title, info: info);
     if (song == null) return;
-    setState(() => note = 'Track "$title" criada e posta na setlist.');
-    await _toCloud(song.folder);
+    // Fica só neste aparelho e na setlist local: track de pad não vai para a biblioteca da nuvem.
+    setState(() => note = 'Track "$title" criada e posta na setlist (só neste aparelho).');
   }
 
   // ------------------------------------------------------------ pads na nuvem
@@ -185,7 +173,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
     final session = SiteDeps.instance.session;
     if (!session.signedIn) return;
     try {
-      final r = await PadCloud(session, c.engine, dataDir).sync();
+      final r = await c.padSync.run(PadCloud(session, c.engine, dataDir));
       if (!mounted) return;
       final parts = [
         if (r.uploaded > 0) '${r.uploaded} enviado(s) à nuvem',
@@ -298,7 +286,10 @@ class _PadClickScreenState extends State<PadClickScreen> {
     final setRe = RegExp(r' \[[A-G][#b]?\]$');
     final pads = [for (final x in listUserPads(dataDir)) if (!setRe.hasMatch(x.name)) x];
     final choices = <(String, String)>[
-      for (final n in sets.keys) ('set:$n', '$n (por tom)'),
+      for (final n in sets.keys) ('set:$n', '$n (por tom${c.padSync.pendingSets.contains(n) ? ', baixando...' : ''})'),
+      // Conjunto que ainda não tem nenhum tom aqui, mas está baixando da nuvem.
+      for (final n in c.padSync.pendingSets)
+        if (!sets.containsKey(n)) ('set:$n', '$n (baixando da nuvem...)'),
       for (final x in pads) (x.path, x.name),
     ];
     layers.removeWhere((l) => !choices.any((ch) => ch.$1 == l));

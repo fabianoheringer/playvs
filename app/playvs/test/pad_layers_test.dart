@@ -3,10 +3,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/engine/engine.dart' show kPadLayers;
 import 'package:playvs/model/app_data.dart';
 import 'package:playvs/model/pad_click.dart';
+import 'package:playvs/ui/home.dart';
 
 import 'helpers.dart';
 
@@ -96,5 +98,43 @@ void main() {
     final back = Song.fromJson(s.toJson());
     expect(back.padLayers, ['set:Solara']);
     expect(Song(id: 'b', title: 'B', folder: '/y', manifestPath: '/y/m.json').toJson().containsKey('padLayers'), isFalse);
+  });
+
+  testWidgets('botão Pad do Palco: um toque abre a lista; dois toques seguidos desligam todos os pads', (tester) async {
+    final r = makeRig(songs: 1, seconds: 60);
+    addTearDown(r.dispose);
+    await tester.runAsync(() async {
+      await r.c.openDevice();
+      r.c.loadChartText(r.c.songAt(0)!, _chart);
+      makeSet(r, 'Solara', kKeys);
+      await r.c.padLayers.toggle('set:Solara');
+    });
+    expect(r.engine.padOn[0], isTrue);
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(PlayvsApp(controller: r.c));
+    await tester.pump();
+
+    // um toque: abre a lista e os pads seguem ligados; outro toque, passado o tempo do duplo, só fecha
+    await tester.tap(find.byKey(const Key('cue-pad')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pad-switch-set:Solara')), findsOneWidget);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 650)));
+    await tester.tap(find.byKey(const Key('cue-pad')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pad-switch-set:Solara')), findsNothing);
+    expect(r.engine.padOn[0], isTrue);
+    expect(r.c.songAt(0)!.padLayers, ['set:Solara']);
+
+    // dois toques seguidos: desliga todos (com o fade de sempre) e fecha a lista
+    await tester.tap(find.byKey(const Key('cue-pad')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('cue-pad')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    expect(find.byKey(const Key('pad-switch-set:Solara')), findsNothing);
+    expect(r.c.songAt(0)!.padLayers, isEmpty);
+    expect(r.engine.padOn[0], isFalse);
   });
 }
