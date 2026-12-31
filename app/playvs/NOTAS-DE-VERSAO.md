@@ -3,6 +3,10 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.12 – 31/12/2026
+- Montagem: novo botão "Detectar acordes", ao lado de "Tocar desta seção", que ouve as stems e escreve os acordes só da seção aberta (troca os que já estavam).
+- Acordes pelo áudio: corrigido o caso de várias seções ficarem sem acordes em músicas com mudança de BPM; a análise agora segue as mudanças de BPM.
+
 ## 0.23.11 – 31/12/2026
 - Palco: no Solo Click, escolher uma seção que se repete (ex.: o 3º refrão) agora vai para a repetição que você tocou, não mais para a primeira.
 - Palco: duplo toque no cartão de outra música troca de música: a atual faz fade até o fim do compasso e a escolhida entra com fade. Segurar e arrastar o cartão muda a ordem (com a música parada).

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:playvs/model/chord_chart.dart';
 import 'package:playvs/model/chord_compare.dart';
 import 'package:playvs/model/chord_suggest.dart';
+import 'package:playvs/model/tempo_map.dart';
 
 ProposedSection sec(String name, int entry, int startBar, List<String> bars, {bool isNew = false}) => ProposedSection(
       name: name,
@@ -165,5 +166,17 @@ bpm: 80
     final written = ChordChart.parse(t.replaceFirst('| - | - |', '| C | G |'));
     final out2 = ChordChart.parse(applyChordProposal(written, pr2).write());
     expect(out2.sections.map((x) => '${x.name}${x.repeat > 1 ? ' x${x.repeat}' : ''}'), ['Refrão x2', 'Verso', 'Refrão']);
+  });
+
+  test('grade com mudança de BPM: os compassos depois da mudança caem no tempo certo', () {
+    // 120 BPM em 4/4 = 2 s por compasso; a partir do compasso 3 (índice 2), 60 BPM = 4 s.
+    final g = ChordGrid(bpm: 120, beatsPerBar: 4, startSeconds: 1, tempoChanges: const [TempoChange(2, 60)]);
+    expect(g.beatTime(0), 1);
+    expect(g.beatTime(8), 5); // início do compasso 3
+    expect(g.beatTime(12), 9); // início do compasso 4, já a 60 BPM
+    expect(g.beatLength(10), 1);
+    expect(g.barsUntil(1 + 2 * 2 + 4 * 3), 5);
+    // Sem as mudanças, a grade acharia 10 compassos nesse mesmo áudio e erraria o tempo deles.
+    expect(ChordGrid(bpm: 120, beatsPerBar: 4, startSeconds: 1).barsUntil(1 + 2 * 2 + 4 * 3), 8);
   });
 }
