@@ -426,4 +426,29 @@ void main() {
     expect(player.playing, isTrue, reason: 'terceiro toque');
     expect(r.c.entries.where((e) => r.c.data.songs[e.songId]!.title == 'Pad e Click').length, 1);
   });
+
+  test('trocar de tom tocando, várias vezes seguidas: sai com fade, entra o novo e só um loop fica na setlist', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final c0 = cfg(bars: 2);
+    final player = r.c.padClick;
+    for (var g = 1; g <= 4; g++) {
+      final folder = player.folderFor(g);
+      r.engine.folders[folder] = [
+        for (final n in ['click.wav', 'pad.wav'])
+          {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+      ];
+      r.engine.songs[p.join(folder, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click');
+    }
+    await player.start(c0);
+    for (var i = 0; i < 3; i++) {
+      await player.start(cfg(bars: 2, minor: i.isOdd));
+      expect(player.error, isNull);
+      expect(player.playing, isTrue, reason: 'troca ${i + 1}');
+    }
+    expect(r.c.entries.where((e) => r.c.data.songs[e.songId]!.title == 'Pad e Click').length, 1);
+    await player.stop();
+    expect(r.c.entries.where((e) => r.c.data.songs[e.songId]!.title == 'Pad e Click').length, 0);
+  });
 }

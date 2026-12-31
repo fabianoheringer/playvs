@@ -303,9 +303,9 @@ class _PadClickScreenState extends State<PadClickScreen> {
         _Section(
           'Pad  ·  tom ${kKeys[key]} ${minor ? 'menor' : 'maior'}',
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _KeyRow('Maior', false, key, minor, locked ? null : _pick),
+            _KeyRow('Maior', false, key, minor, _pick),
             const SizedBox(height: 8),
-            _KeyRow('Menor', true, key, minor, locked ? null : _pick),
+            _KeyRow('Menor', true, key, minor, _pick),
             const SizedBox(height: 16),
             const Text('Camadas (um canal para cada pad escolhido)', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
             const SizedBox(height: 6),
