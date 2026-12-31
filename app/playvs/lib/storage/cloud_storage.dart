@@ -517,6 +517,34 @@ class CloudStorage implements LibraryStorage {
     }
   }
 
+  /// Ao abrir o app, com internet: iguala BPM, compasso e mudanças de BPM com a conta. Vale o que
+  /// foi salvo por último: se a nuvem é mais nova, os dados daqui recebem os dela (devolve true);
+  /// se os daqui são mais novos (editados sem rede ou numa versão que não enviava), sobem.
+  Future<bool> refreshTiming(String folder) async {
+    final local = readSongInfo(folder);
+    if (local == null) return false;
+    final SongInfo remote;
+    try {
+      remote = SongInfo.fromJson(await session.getJson('/api/songs/${Uri.encodeComponent(local.id)}/song-json'));
+    } on SiteException catch (e) {
+      if (e.status == 404) return false;
+      rethrow;
+    }
+    String key(SongInfo i) => '${i.bpm}|${i.timeSignature.trim()}|${[for (final c in i.tempoChanges) '${c.bar}:${c.bpm}']}';
+    if (key(local) == key(remote)) return false;
+    final l = local.updatedAt, r = remote.updatedAt;
+    if (r != null && (l == null || r.isAfter(l))) {
+      local
+        ..bpm = remote.bpm ?? local.bpm
+        ..tempoChanges = remote.tempoChanges;
+      if (remote.timeSignature.trim().isNotEmpty) local.timeSignature = remote.timeSignature;
+      writeSongInfo(folder, local, now: r);
+      return true;
+    }
+    await pushTiming(folder);
+    return false;
+  }
+
   /// Depois dos stems, a cifra (seções, acordes e letras) também sobe, se a pasta tiver uma.
   Future<ChartSync> uploadWithChart(String folder, {Progress? onProgress, CancelToken? cancel}) async {
     await upload(folder, onProgress: onProgress, cancel: cancel);
