@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.13 – 31/12/2026
+- Pad e Click: depois de tocar um pad, a música escolhida volta a ser carregada no motor e a setlist não fica com o loop do pad. Corrige a música que não tocava e o aviso "Ganho de PIANO não aplicado: PV_ERR_INVALID_ARG".
+
 ## 0.23.11 – 31/12/2026
 - Palco: no Solo Click, escolher uma seção que se repete (ex.: o 3º refrão) agora vai para a repetição que você tocou, não mais para a primeira.
 - Palco: duplo toque no cartão de outra música troca de música: a atual faz fade até o fim do compasso e a escolhida entra com fade. Segurar e arrastar o cartão muda a ordem (com a música parada).
