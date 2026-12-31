@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.17 – 31/12/2026
+- Pad e Click: "Criar Track" não envia mais a track para a biblioteca da nuvem. Ela fica só neste aparelho, na setlist local (os pads continuam indo para a coleção de pads). Músicas de pad que já subiram antes ficam na nuvem até você apagá-las pelo site (lixeira).
+
 ## 0.23.16 – 31/12/2026
 - Pads na nuvem: os pads que você carrega na aba Pad e Click sobem para a sua conta (numa coleção própria, separada das músicas) e aparecem em outros aparelhos ao abrir o app com internet. Apagar um pad apaga na nuvem e nos aparelhos. Só a sua conta vê os seus pads. Sem internet, o app toca com os pads que já estão no aparelho.
 - Enviar pads: além de WAV, agora aceita MP3 e FLAC (arquivo ou pasta com um arquivo por tom). No MP3 o silêncio que o codificador acrescenta no começo e no fim é aparado, para o loop não ter buraco.

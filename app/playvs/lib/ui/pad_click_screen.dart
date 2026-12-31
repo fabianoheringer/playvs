@@ -9,7 +9,6 @@ import '../storage/pad_cloud.dart';
 import '../controller/show_controller.dart';
 import '../model/pad_click.dart';
 import '../model/song_info.dart';
-import '../storage/cloud_storage.dart';
 import '../storage/uuid.dart';
 import 'site_dialog.dart' show SiteDeps;
 import 'theme.dart';
@@ -144,20 +143,6 @@ class _PadClickScreenState extends State<PadClickScreen> {
 
   // ------------------------------------------------------------ levar para o app
 
-  Future<void> _toCloud(String folder) async {
-    final session = SiteDeps.instance.session;
-    if (!session.signedIn) {
-      setState(() => note = '${note ?? ''} Fica só neste aparelho (entre na conta para enviar à nuvem).'.trim());
-      return;
-    }
-    try {
-      await CloudStorage(session, engine: c.engine).uploadWithChart(folder);
-      setState(() => note = '${note ?? ''} Enviado para a nuvem.'.trim());
-    } catch (e) {
-      setState(() => note = '${note ?? ''} Não consegui enviar à nuvem: $e'.trim());
-    }
-  }
-
   Future<void> _createTrack() async {
     final cfg = _config();
     if (cfg == null) return;
@@ -173,8 +158,8 @@ class _PadClickScreenState extends State<PadClickScreen> {
     );
     final song = await player.createTrack(cfg, title: title, info: info);
     if (song == null) return;
-    setState(() => note = 'Track "$title" criada e posta na setlist.');
-    await _toCloud(song.folder);
+    // Fica só neste aparelho e na setlist local: track de pad não vai para a biblioteca da nuvem.
+    setState(() => note = 'Track "$title" criada e posta na setlist (só neste aparelho).');
   }
 
   // ------------------------------------------------------------ pads na nuvem
