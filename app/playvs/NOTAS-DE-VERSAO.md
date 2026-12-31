@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.8 – 31/12/2026
+- Saídas: linha "Grade da cifra" (BPM, compassos e duração da cifra comparados com a duração da música), para achar por que a grade da timeline anda mais lenta que o áudio no iPad.
+
 ## 0.23.7 – 31/12/2026
 - Saídas: linha "Cursor atrás do motor" (quanto o cursor da timeline fica atrás da posição real do áudio, em milissegundos, medido enquanto toca no Palco), para achar por que a timeline anda atrasada no iPad.
 
