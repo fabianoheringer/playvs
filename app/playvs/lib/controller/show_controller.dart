@@ -15,6 +15,7 @@ import '../model/audio_analysis.dart';
 import '../model/chord_chart.dart';
 import '../model/importer.dart';
 import '../model/mix.dart';
+import '../model/pitch_shift.dart';
 import '../model/song_info.dart';
 import '../model/store.dart';
 import '../model/tempo_map.dart';
@@ -482,6 +483,7 @@ class ShowController extends ChangeNotifier {
     }
     final seg = segmentFrom(i);
     final paths = <String>[];
+    final loadedIds = <String>{};
     for (final k in seg) {
       final song = songAt(k);
       if (song == null) {
@@ -489,8 +491,17 @@ class ShowController extends ChangeNotifier {
         notifyListeners();
         return false;
       }
+      final tone = entries[k].transpose;
+      if (!toneReady(song, tone)) {
+        alert = StatusAlert(AlertLevel.error,
+            'Tom ${tone > 0 ? '+' : ''}$tone de "${song.title}" não está preparado. Na Setlist, toque em Preparar tom antes do show');
+        notifyListeners();
+        return false;
+      }
+      final over = toneFileOverrides(song, tone);
       try {
         writeManifest(song);
+        if (over.isNotEmpty) writeManifest(song, path: toneManifestPath(song, tone), fileOverrides: over);
       } catch (e) {
         // Sem o manifesto o motor só devolveria "manifesto ausente": diz já o que houve de verdade.
         final gone = !Directory(song.folder).existsSync();
@@ -502,7 +513,8 @@ class ShowController extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-      paths.add(song.manifestPath);
+      paths.add(over.isEmpty ? song.manifestPath : toneManifestPath(song, tone));
+      loadedIds.add(song.id);
     }
     final r = await engine.setPlaylist(paths, startFrame: startFrame);
     if (!r.ok) {
@@ -519,6 +531,7 @@ class ShowController extends ChangeNotifier {
     segmentLength = seg.length;
     _segmentEnded = false;
     _loadedPaths = paths;
+    _loadedSongIds = loadedIds;
     _sentGains.clear(); // o motor recomeça com a mix do manifesto: nada do que foi mandado antes vale
     loaded = true;
     poll();
@@ -895,11 +908,12 @@ class ShowController extends ChangeNotifier {
 
   /// Manifestos que estão na playlist do motor agora (a última carga que deu certo).
   List<String> _loadedPaths = const [];
+  Set<String> _loadedSongIds = const {};
 
   void _sendMix(Song song) {
     // O motor só aceita ganho de canal da música que ele tem carregada: de outra música dá
     // PV_ERR_INVALID_ARG. Se ela não está na playlist dele, não manda nada (a mix vai na próxima carga).
-    if (!_loadedPaths.contains(song.manifestPath)) return;
+    if (!_loadedSongIds.contains(song.id)) return;
     final gains = effectiveGains(song, duckDb: duckDb, allDb: allDb);
     for (final e in gains.entries) {
       final key = '${song.id}/${e.key}';
@@ -1080,6 +1094,9 @@ class ShowController extends ChangeNotifier {
   void removeEntry(int i, {bool reload = true}) {
     if (isPlaying || i < 0 || i >= entries.length) return;
     entries.removeAt(i);
+    try {
+      pruneUnusedTones();
+    } catch (_) {}
     if (selected >= entries.length) selected = entries.isEmpty ? 0 : entries.length - 1;
     loaded = false;
     save();
@@ -1108,9 +1125,96 @@ class ShowController extends ChangeNotifier {
   }
 
   void setTranspose(int i, int semitones) {
-    entries[i].transpose = semitones.clamp(-11, 11);
+    entries[i].transpose = semitones.clamp(-kMaxToneShift, kMaxToneShift);
+    final song = songAt(i);
+    if (!isPlaying && song != null && songNeedsTone(song)) loaded = false; // o motor precisa do manifesto do tom novo
     save();
+    _scheduleTone(i);
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------ tom do áudio (spec 0019)
+
+  /// Progresso (0 a 1) do preparo do tom, por "música/semitons"; ausente = não está preparando.
+  final Map<String, double> toneProgress = {};
+  final Map<String, String> toneErrors = {};
+  final Map<String, Completer<void>> _toneCancel = {};
+  Timer? _toneTimer;
+
+  String toneKey(Song song, int semitones) => '${song.id}/$semitones';
+
+  /// O item da setlist [i] está pronto para tocar no tom escolhido?
+  bool toneReadyAt(int i) {
+    final song = songAt(i);
+    return song == null || toneReady(song, entries[i].transpose);
+  }
+
+  bool tonePreparingAt(int i) {
+    final song = songAt(i);
+    return song != null && toneProgress.containsKey(toneKey(song, entries[i].transpose));
+  }
+
+  /// Prepara o tom do item [i] logo depois que o usuário parar de mexer (1,5 s).
+  void _scheduleTone(int i) {
+    _toneTimer?.cancel();
+    final song = songAt(i);
+    if (song == null) return;
+    final n = entries[i].transpose;
+    // Só o que está sendo preparado e não vale mais é cancelado: o tom antigo desse item.
+    for (final k in _toneCancel.keys.toList()) {
+      if (k.startsWith('${song.id}/') && k != toneKey(song, n)) _toneCancel[k]?.complete();
+    }
+    if (n == 0 || !songNeedsTone(song) || toneReady(song, n)) return;
+    _toneTimer = Timer(const Duration(milliseconds: 1500), () => prepareToneAt(i));
+  }
+
+  /// Converte o áudio do item [i] para o tom escolhido (fora do show; não roda tocando).
+  Future<void> prepareToneAt(int i) async {
+    final song = songAt(i);
+    if (song == null || i >= entries.length || isPlaying) return;
+    final n = entries[i].transpose;
+    final key = toneKey(song, n);
+    if (n == 0 || toneProgress.containsKey(key) || toneReady(song, n)) return;
+    final cancel = Completer<void>();
+    _toneCancel[key] = cancel;
+    toneProgress[key] = 0;
+    toneErrors.remove(key);
+    notifyListeners();
+    try {
+      await prepareTone(song, n, cancel: cancel.future, onProgress: (v) {
+        toneProgress[key] = v;
+        notifyListeners();
+      });
+    } on ToneCancelled {
+      // o usuário mudou o tom ou cancelou
+    } catch (e) {
+      toneErrors[key] = '$e';
+    } finally {
+      toneProgress.remove(key);
+      _toneCancel.remove(key);
+      if (!isPlaying) loaded = false;
+      try {
+        pruneUnusedTones();
+      } catch (_) {}
+      notifyListeners();
+    }
+  }
+
+  void cancelTone(int i) {
+    final song = songAt(i);
+    if (song != null) _toneCancel[toneKey(song, entries[i].transpose)]?.complete();
+  }
+
+  /// Apaga as versões de tom que nenhum item da setlist usa mais.
+  void pruneUnusedTones() {
+    for (final song in data.songs.values) {
+      final keep = <int>{
+        for (final sl in data.setlists)
+          for (final e in sl.entries)
+            if (e.songId == song.id) e.transpose,
+      };
+      pruneTones(song, keep);
+    }
   }
 
   void setTransition(int i, String transition) {
