@@ -6,6 +6,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 ## 0.23.15 – 31/12/2026
 - Palco: novo botão **Pad**, ao lado de Continuar. Abre a lista de pads disponíveis; ligue até 4 ao mesmo tempo, cada um com seu volume. Eles tocam no tom da música (acompanham a transposição) em loop contínuo, sem parar nem mexer na música. A escolha fica salva em cada música.
 - Pad e Click: saiu o "Adicionar na Música" (agora é o botão Pad do Palco).
+- Pad e Click: o primeiro pad da lista já vem marcado. "Tocar" funciona no primeiro toque, o botão não vira mais "Aplicar", "Parar" fica ativo enquanto houver loop e tocar de novo substitui o loop anterior (não empilha tracks).
 - Motor: camadas de pad em memória (até 60 s cada), mixadas por cima da música.
 
 ## 0.23.14 – 31/12/2026

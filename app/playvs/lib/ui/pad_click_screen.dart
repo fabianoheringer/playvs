@@ -37,6 +37,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
 
   /// Camadas escolhidas: 'app', 'set:Nome' ou caminho de um pad enviado. Cada uma vira um canal.
   final List<String> layers = [];
+  bool _defaulted = false; // o primeiro pad da lista já foi marcado (uma vez só)
   String? note;
   bool _again = false; // um botão foi tocado enquanto gerava: gera de novo ao terminar
 
@@ -271,6 +272,10 @@ class _PadClickScreenState extends State<PadClickScreen> {
       for (final x in pads) (x.path, x.name),
     ];
     layers.removeWhere((l) => !choices.any((ch) => ch.$1 == l));
+    if (!_defaulted && choices.isNotEmpty) {
+      _defaulted = true;
+      if (layers.isEmpty) layers.add(choices.first.$1);
+    }
     final playing = player.playing;
     final err = player.error ?? note;
     return ListView(
@@ -365,13 +370,13 @@ class _PadClickScreenState extends State<PadClickScreen> {
               key: const Key('pc-play'),
               style: _btn,
               onPressed: player.busy ? null : _play,
-              icon: Icon(playing ? Icons.refresh : Icons.play_arrow),
-              label: Text(player.busy ? 'Gerando...' : (playing ? 'Aplicar' : 'Tocar')),
+              icon: const Icon(Icons.play_arrow),
+              label: Text(player.busy ? 'Gerando...' : 'Tocar'),
             ),
             OutlinedButton.icon(
               key: const Key('pc-stop'),
               style: _btn,
-              onPressed: playing ? player.stop : null,
+              onPressed: playing || player.songId != null ? player.stop : null,
               icon: const Icon(Icons.stop),
               label: const Text('Parar'),
             ),

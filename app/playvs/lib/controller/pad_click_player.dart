@@ -155,10 +155,15 @@ class PadClickPlayer {
       if (idx.isEmpty) throw PadClickError(problems.isEmpty ? 'Não consegui carregar o loop.' : problems.first);
       final song = c.songAt(idx.first)!;
       songId = song.id;
+      _dropOtherLoops(song.id);
       _cleanOld();
       if (!await c.selectSong(idx.first)) throw PadClickError('Não consegui carregar o loop.');
       c.setAllDuck(kSilenceDb);
       await c.play();
+      for (var i = 0; i < 40 && !c.isPlaying; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        c.poll();
+      }
       final r = await c.engine.setJump(loopFrames, 0, repeat: true);
       if (!r.ok) throw PadClickError('O loop não foi aceito: ${r.error}');
       _fadeIn();
@@ -173,6 +178,18 @@ class PadClickPlayer {
     } finally {
       busy = false;
       onChanged?.call();
+    }
+  }
+
+  /// Tira da setlist toda música de loop temporário que não seja [keep] (sobras de toques anteriores).
+  void _dropOtherLoops(String keep) {
+    for (var i = c.entries.length - 1; i >= 0; i--) {
+      final sg = c.songAt(i);
+      if (sg == null || sg.id == keep) continue;
+      if (p.isWithin(root, sg.folder) && p.basename(p.dirname(sg.folder)).startsWith('loop-')) {
+        c.removeEntry(i, reload: false);
+        c.data.songs.remove(sg.id);
+      }
     }
   }
 
@@ -200,7 +217,7 @@ class PadClickPlayer {
   }
 
   Future<void> stop() async {
-    if (!playing) return;
+    if (songId == null) return;
     _ramp?.cancel();
     await c.stop();
     await c.engine.clearJump();
