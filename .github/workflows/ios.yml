@@ -13,6 +13,10 @@ on:
         description: 'Assinar e enviar ao TestFlight (desmarcado: só compila, sem assinar)'
         type: boolean
         default: true
+      github:
+        description: 'Compilar no macOS do GitHub em vez do Mac mini (use quando o Mac estiver desligado)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,7 +31,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && !inputs.testflight
     # Variável do repositório IOS_RUNNER = ["self-hosted","playvs-ios"] usa o Mac mini; sem ela, macos-15 do GitHub.
     # Seguro em repo público: o iOS só roda por disparo manual (quem tem escrita), nunca por PR.
-    runs-on: ${{ vars.IOS_RUNNER && fromJSON(vars.IOS_RUNNER) || 'macos-15' }}
+    runs-on: ${{ !inputs.github && vars.IOS_RUNNER && fromJSON(vars.IOS_RUNNER) || 'macos-15' }}
     timeout-minutes: 40
     defaults:
       run:
@@ -49,7 +53,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
     # Variável do repositório IOS_RUNNER = ["self-hosted","playvs-ios"] usa o Mac mini; sem ela, macos-15 do GitHub.
     # Seguro em repo público: o iOS só roda por disparo manual (quem tem escrita), nunca por PR.
-    runs-on: ${{ vars.IOS_RUNNER && fromJSON(vars.IOS_RUNNER) || 'macos-15' }}
+    runs-on: ${{ !inputs.github && vars.IOS_RUNNER && fromJSON(vars.IOS_RUNNER) || 'macos-15' }}
     timeout-minutes: 60
     env:
       TEAM_ID: ${{ vars.APPLE_TEAM_ID || '3MTY74C8PD' }}
