@@ -15,6 +15,9 @@ import 'show_controller.dart';
 
 const String kPadClickTitle = 'Pad e Click';
 
+/// Duração da track criada pela aba (o loop se repete até aqui).
+const int kTrackSeconds = 600;
+
 class PadClickPlayer {
   PadClickPlayer(this.c, {this.onChanged});
   final ShowController c;
@@ -194,7 +197,8 @@ class PadClickPlayer {
       for (var k = 2; Directory(dir).existsSync(); k++) {
         dir = p.join(c.store.dir, 'pad-e-click', '$safe ($k)');
       }
-      await writePadClickFolder(dir, cfg);
+      // Uma track tem de tocar até o músico parar: grava 10 minutos do loop, não só o trecho de 8 compassos.
+      await writePadClickFolder(dir, cfg.withTrackSeconds(kTrackSeconds));
       if (info != null) writeSongInfo(dir, info);
       final problems = await c.addFolders([dir]);
       final song = c.songInFolder(dir);

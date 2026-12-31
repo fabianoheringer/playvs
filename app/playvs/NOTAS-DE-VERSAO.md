@@ -6,6 +6,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 ## 0.23.11 – 31/12/2026
 - Palco: no Solo Click, escolher uma seção que se repete (ex.: o 3º refrão) agora vai para a repetição que você tocou, não mais para a primeira.
 - Palco: duplo toque no cartão de outra música troca de música: a atual faz fade até o fim do compasso e a escolhida entra com fade. Segurar e arrastar o cartão muda a ordem (com a música parada).
+- Pad e Click: "Criar Track" agora grava 10 minutos do loop (antes parava no fim de 8 compassos).
 - Pad e Click: sem pad automático; é preciso carregar um pad. As camadas agora são uma lista suspensa.
 
 ## 0.23.10 – 31/12/2026
