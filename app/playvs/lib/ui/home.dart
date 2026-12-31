@@ -256,10 +256,16 @@ class _TopBar extends StatelessWidget {
                   minimumSize: const Size(56, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   backgroundColor: i == tab ? PvColors.surfaceHigh : null,
-                  foregroundColor: i == tab ? PvColors.text : PvColors.textDim,
+                  foregroundColor: i == 5 && c.padClick.songId != null
+                      ? PvColors.accent
+                      : (i == tab ? PvColors.text : PvColors.textDim),
                 ),
                 onPressed: () => onTab(i),
-                child: Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (i == 5 && c.padClick.songId != null)
+                    const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.graphic_eq, size: 18, key: Key('tab-pad-tocando'))),
+                  Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                ]),
               ),
             ),
           Expanded(

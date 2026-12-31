@@ -3,6 +3,13 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.15 – 31/12/2026
+- Palco: novo botão **Pad**, ao lado de Continuar. Abre a lista de pads disponíveis; ligue até 4 ao mesmo tempo, cada um com seu volume. Eles tocam no tom da música (acompanham a transposição) em loop contínuo, sem parar nem mexer na música. A escolha fica salva em cada música.
+- Pad e Click: saiu o "Adicionar na Música" (agora é o botão Pad do Palco).
+- Pad e Click: o primeiro pad da lista já vem marcado. "Tocar" funciona no primeiro toque, o botão não vira mais "Aplicar", "Parar" fica ativo enquanto houver loop e tocar de novo substitui o loop anterior (não empilha tracks).
+- Pad e Click: o pad toca bem mais alto (mais 6 dB que a versão anterior, com limite de pico em −0,5 dBFS para não estourar). Tocar de novo logo depois de Parar funciona no primeiro toque (espera o motor terminar de recarregar). Trocar de aba com o pad tocando não zera mais nada: Tocar fica travado e Parar ativo, e a aba ganha destaque (ícone e cor) enquanto o pad e click toca. Tom, BPM e pads escolhidos também ficam ao voltar. Seção "Criar track" removida: o botão Criar Track fica ao lado de Parar. Enquanto toca, ficam travados Tocar, Criar Track, BPM, compasso, click e envio/apagar de pads; só Parar fica livre. Clicar em outro tom enquanto toca troca na hora: o atual sai com fade e o novo entra com fade. Para mudar o resto: Parar, mudar e Tocar.
+- Motor: camadas de pad em memória (até 60 s cada), mixadas por cima da música.
+
 ## 0.23.14 – 31/12/2026
 - Pad e Click: o app não manda mais ganho de canal de uma música que não está carregada no motor (era o aviso "Ganho de PIANO não aplicado: PV_ERR_INVALID_ARG"). Se o aviso voltar, ele agora diz de qual música veio e o que o motor tem carregado.
 

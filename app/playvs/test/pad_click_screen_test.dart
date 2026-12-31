@@ -24,7 +24,7 @@ void main() {
     }
     // botões grandes para o palco
     expect(tester.getSize(find.byKey(const Key('pc-key-D'))).height, greaterThanOrEqualTo(56));
-    for (final k in ['pc-bpm', 'pc-beats', 'pc-upload', 'pc-play', 'pc-stop', 'pc-new-track', 'pc-add-pad', 'pc-layers']) {
+    for (final k in ['pc-bpm', 'pc-beats', 'pc-upload', 'pc-play', 'pc-stop', 'pc-new-track', 'pc-layers']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
     // um botão só; a pessoa escolhe arquivos ou pasta
@@ -44,7 +44,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: PadClickScreen(c: r.c))));
-    expect(find.byType(DropdownButton<int>), findsOneWidget); // só o seletor de música
+    expect(find.byKey(const Key('pc-add-pad')), findsNothing); // saiu: o Palco tem o botão Pad
     await tester.enterText(find.byKey(const Key('pc-beats')), '7');
     await tester.tap(find.byKey(const Key('pc-play')));
     await tester.pump();

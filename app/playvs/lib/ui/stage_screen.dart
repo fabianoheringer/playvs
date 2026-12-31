@@ -11,6 +11,7 @@ import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/song_info.dart';
 import '../model/tempo_map.dart';
+import 'pad_dialog.dart';
 import 'theme.dart';
 import 'widgets/chord_strip.dart';
 import 'widgets/hold_button.dart';
@@ -245,6 +246,15 @@ class _TopControls extends StatelessWidget {
               highlight: continuing,
               enabled: (can && !q.fading) || continuing,
               onTap: q.continuePress,
+            ),
+            const SizedBox(width: 6),
+            _CueButton(
+              key: const Key('cue-pad'),
+              icon: Icons.graphic_eq,
+              label: 'Pad',
+              tip: 'Pads por cima da música, no tom dela: escolha as camadas',
+              highlight: c.padLayers.anyOn,
+              onTap: () => showPadDialog(context, c),
             ),
             const SizedBox(width: 14),
             Expanded(

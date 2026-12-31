@@ -299,6 +299,39 @@ class FakeEngine implements Engine {
     return EngineResult.ok();
   }
 
+  /// Camadas de pad: o que foi carregado e se está ligada (motor falso).
+  final List<String?> padFiles = List.filled(kPadLayers, null);
+  final List<bool> padOn = List.filled(kPadLayers, false);
+  final List<double> padGainDb = List.filled(kPadLayers, 0);
+  final List<String> padCalls = [];
+
+  @override
+  Future<EngineResult> padLoad(int layer, String wavPath, {int fadeMs = 0}) async {
+    padCalls.add('load:$layer:$wavPath:$fadeMs');
+    if (!_open) return EngineResult.error('PV_ERR_STATE', 'aparelho fechado');
+    if (layer < 0 || layer >= kPadLayers) return EngineResult.error('PV_ERR_INVALID_ARG', 'camada inválida');
+    if (!File(wavPath).existsSync()) return EngineResult.error('PV_ERR_IO', 'arquivo ausente: $wavPath');
+    padFiles[layer] = wavPath;
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> padSet(int layer, bool on, {int fadeMs = 0}) async {
+    padCalls.add('set:$layer:${on ? 1 : 0}:$fadeMs');
+    if (layer < 0 || layer >= kPadLayers) return EngineResult.error('PV_ERR_INVALID_ARG', 'camada inválida');
+    if (padFiles[layer] == null) return EngineResult.error('PV_ERR_STATE', 'camada sem loop');
+    padOn[layer] = on;
+    return EngineResult.ok();
+  }
+
+  @override
+  Future<EngineResult> padSetGain(int layer, double gainDb) async {
+    padCalls.add('gain:$layer:${gainDb.toStringAsFixed(1)}');
+    if (layer < 0 || layer >= kPadLayers) return EngineResult.error('PV_ERR_INVALID_ARG', 'camada inválida');
+    padGainDb[layer] = gainDb;
+    return EngineResult.ok();
+  }
+
   @override
   Future<EngineResult> clearJump() async {
     jumpCalls.add('clear');
