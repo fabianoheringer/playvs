@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.18 – 31/12/2026
+- Setlist: mudar o tom de uma música agora muda também o áudio. Depois de escolher o tom (de −6 a +6), o app prepara a versão no aparelho (mostra "preparando", com Cancelar) e no show toca o arquivo pronto. Voz e instrumentos mudam de tom; bateria, click, guia e pad ficam como estão. Se o tom não estiver preparado, o Palco avisa e não carrega a música: toque em "Preparar tom" na Setlist antes do show. Músicas que já estavam com tom mudado precisam ser preparadas uma vez.
+
 ## 0.23.17 – 31/12/2026
 - Pad e Click: "Criar Track" não envia mais a track para a biblioteca da nuvem. Ela fica só neste aparelho, na setlist local (os pads continuam indo para a coleção de pads). Músicas de pad que já subiram antes ficam na nuvem até você apagá-las pelo site (lixeira).
 - Pads da nuvem: aparece uma janela de progresso ("Baixando pads da nuvem: 3 de 12") que pode ser fechada, e o download segue ao fundo. Um pad que ainda está baixando aparece como "baixando" na aba e na lista do botão Pad, e liga sozinho quando chega, em vez de dizer que não existe. Se a internet cair, a janela diz quantos faltam e tem "Tentar de novo".

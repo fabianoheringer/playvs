@@ -59,7 +59,9 @@ Map<String, String> _rolesFromPocManifest(String folder) {
 }
 
 /// Grava o manifesto da música com a mix atual em gainDb (spec 0004, Mix).
-void writeManifest(Song song) {
+/// Com [path] e [fileOverrides] (stem → arquivo) grava a versão em outro tom (spec 0019) sem tocar no manifesto da música.
+void writeManifest(Song song, {String? path, Map<String, String> fileOverrides = const {}}) {
+  final target = path ?? song.manifestPath;
   final gains = effectiveGains(song);
   final j = {
     'format': 0,
@@ -68,11 +70,11 @@ void writeManifest(Song song) {
     // Fim marcado na Montagem (spec 0004, R37); o motor toca até ele.
     if (song.endFrame != null) 'endSample': song.endFrame,
     'stems': [
-      for (final s in song.stems) {'id': s.id, 'file': s.file, 'role': s.role, 'gainDb': gains[s.id] ?? 0},
+      for (final s in song.stems) {'id': s.id, 'file': fileOverrides[s.id] ?? s.file, 'role': s.role, 'gainDb': gains[s.id] ?? 0},
     ],
   };
-  final f = File(song.manifestPath);
-  final tmp = File('${song.manifestPath}.tmp');
+  final f = File(target);
+  final tmp = File('$target.tmp');
   tmp.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(j), flush: true);
   // rename troca o arquivo de uma vez (no Windows, MoveFileEx com substituição).
   tmp.renameSync(f.path);
