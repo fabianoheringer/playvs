@@ -346,4 +346,27 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(r.c.alert?.level == AlertLevel.warning && (r.c.alert?.text ?? '').contains('Ganho'), isFalse);
   });
+
+  test('pad sozinho com uma música na lista: nenhum ganho vai para canal que o motor não tem', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final player = PadClickPlayer(r.c);
+    final c0 = cfg(bars: 2);
+    final dir = player.folderFor(1);
+    r.engine.folders[dir] = [
+      for (final n in ['click.wav', 'pad.wav'])
+        {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+    ];
+    r.engine.songs[p.join(dir, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click', stems: [
+      {'id': 'click', 'role': 'click', 'bus': 0},
+      {'id': 'pad', 'role': 'pad', 'bus': 0},
+    ]);
+    await player.start(c0);
+    await Future<void>.delayed(const Duration(milliseconds: 1300));
+    expect(player.error, isNull);
+    expect(player.playing, isTrue);
+    expect(r.c.alert?.text ?? '', isNot(contains('Ganho')));
+    expect(r.engine.gainCalls.where((g) => g.startsWith('PIANO')), isEmpty);
+  });
 }

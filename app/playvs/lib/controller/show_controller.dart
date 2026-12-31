@@ -509,6 +509,7 @@ class ShowController extends ChangeNotifier {
     segmentStart = i;
     segmentLength = seg.length;
     _segmentEnded = false;
+    _loadedPaths = paths;
     _sentGains.clear(); // o motor recomeça com a mix do manifesto: nada do que foi mandado antes vale
     loaded = true;
     poll();
@@ -883,7 +884,13 @@ class ShowController extends ChangeNotifier {
     }
   }
 
+  /// Manifestos que estão na playlist do motor agora (a última carga que deu certo).
+  List<String> _loadedPaths = const [];
+
   void _sendMix(Song song) {
+    // O motor só aceita ganho de canal da música que ele tem carregada: de outra música dá
+    // PV_ERR_INVALID_ARG. Se ela não está na playlist dele, não manda nada (a mix vai na próxima carga).
+    if (!_loadedPaths.contains(song.manifestPath)) return;
     final gains = effectiveGains(song, duckDb: duckDb, allDb: allDb);
     for (final e in gains.entries) {
       final key = '${song.id}/${e.key}';
@@ -894,7 +901,8 @@ class ShowController extends ChangeNotifier {
           _sentGains[key] = e.value;
         } else {
           _sentGains.remove(key);
-          alert = StatusAlert(AlertLevel.warning, 'Ganho de ${e.key} não aplicado: ${r.error}');
+          alert = StatusAlert(AlertLevel.warning,
+              'Ganho de ${e.key} não aplicado em "${song.title}": ${r.error} (motor com ${_loadedPaths.length} música(s) carregada(s), tocando a ${status.songIndex + 1}ª)');
           notifyListeners();
         }
       });
