@@ -441,6 +441,14 @@ void main() {
       expect(await cloud.refreshTiming(dir.path), isFalse);
       expect(site.patched!['bpm'], 100);
       expect(readSongInfo(dir.path)!.bpm, 100);
+      expect((site.patched!['extra'] as Map)['timingAt'], '2026-12-31T00:00:00.000Z');
+      // Outro aparelho enviou DEPOIS (servidor com data nova) algo salvo ANTES do daqui: o daqui vence.
+      site.patched = null;
+      site.songJson = {'id': 'm1', 'title': 'T', 'bpm': 64, 'timeSignature': '4/4',
+        'timingAt': '2026-12-20T00:00:00.000Z', 'updatedAt': '2027-01-05T00:00:00.000Z'};
+      expect(await cloud.refreshTiming(dir.path), isFalse);
+      expect(readSongInfo(dir.path)!.bpm, 100);
+      expect(site.patched!['bpm'], 100);
     });
 
     test('abrir o app puxa a cifra salva depois em outro aparelho, sem perder salvamento local não enviado', () async {
