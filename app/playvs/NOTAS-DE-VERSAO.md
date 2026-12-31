@@ -6,6 +6,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 ## 0.23.9 – 31/12/2026
 - Palco: o compasso onde o BPM muda aparece marcado na linha do tempo, em amarelo, com o BPM novo (ex.: "17 · 72 BPM").
 - Palco: música sem cifra também segue as mudanças de BPM na grade de compassos.
+- Montagem: mudar o BPM, o compasso ou as mudanças de BPM agora envia isso para a nuvem na hora (antes só ficava no aparelho e os outros não recebiam).
 - Saídas: a linha "Grade da cifra" lista as mudanças de BPM (compasso e BPM) e o compasso que está tocando.
 
 ## 0.23.8 – 31/12/2026
