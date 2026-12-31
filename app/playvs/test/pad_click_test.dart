@@ -3,7 +3,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:material_ui/material_ui.dart' show MaterialApp, Scaffold, Key, FilledButton, OutlinedButton, SizedBox, Size;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:playvs/ui/pad_click_screen.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/controller/pad_click_player.dart';
 import 'package:playvs/controller/show_controller.dart' show AlertLevel;
@@ -33,7 +35,7 @@ void main() {
     }
     final seam = (a.pad[n] - a.pad[n - 1]).abs();
     expect(seam, lessThanOrEqualTo(maxStep * 1.5 + 1e-6));
-    expect(a.pad.reduce(math.max), lessThan(0.5)); // nível de pad, sem estourar
+    expect(a.pad.reduce(math.max), lessThanOrEqualTo(0.8913)); // pico no máximo -1 dBFS: sem estourar
   });
 
   test('o click cai nos tempos e a volta repete o padrão', () {
@@ -368,5 +370,33 @@ void main() {
     expect(player.playing, isTrue);
     expect(r.c.alert?.text ?? '', isNot(contains('Ganho')));
     expect(r.engine.gainCalls.where((g) => g.startsWith('PIANO')), isEmpty);
+  });
+
+  testWidgets('sair da aba com o pad tocando e voltar: Tocar continua travado e Parar ativo', (tester) async {
+    await tester.runAsync(() async {
+      final r = makeRig(songs: 1, seconds: 30);
+      addTearDown(r.dispose);
+      await r.c.openDevice();
+      final c0 = cfg(bars: 2);
+      final folder = r.c.padClick.folderFor(1);
+      r.engine.folders[folder] = [
+        for (final n in ['click.wav', 'pad.wav'])
+          {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+      ];
+      r.engine.songs[p.join(folder, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click');
+      await r.c.padClick.start(c0);
+      expect(r.c.padClick.songId, isNotNull);
+      tester.view.physicalSize = const Size(1366, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (var round = 0; round < 2; round++) {
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: PadClickScreen(c: r.c))));
+        expect(tester.widget<FilledButton>(find.byKey(const Key('pc-play'))).onPressed, isNull);
+        expect(tester.widget<OutlinedButton>(find.byKey(const Key('pc-stop'))).onPressed, isNotNull);
+        await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox()))); // outra aba
+      }
+      await r.c.padClick.stop();
+      expect(r.c.padClick.songId, isNull);
+    });
   });
 }

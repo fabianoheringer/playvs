@@ -19,9 +19,27 @@ const String kPadClickTitle = 'Pad e Click';
 const int kTrackSeconds = 600;
 
 class PadClickPlayer {
-  PadClickPlayer(this.c, {this.onChanged});
+  PadClickPlayer(this.c, {this.onChanged}) {
+    c.addListener(_onController);
+  }
+
+  /// Parou por outro lado (Palco, espaço): a música temporária do loop sai da setlist.
+  void _onController() {
+    if (songId != null && !busy && !c.isPlaying) discard();
+  }
+
+  void dispose() => c.removeListener(_onController);
   final ShowController c;
-  final void Function()? onChanged;
+  void Function()? onChanged;
+
+  /// Escolhas da aba (ficam aqui para sobreviver a trocar de aba com o loop tocando).
+  int key = 2; // D
+  bool minor = false;
+  bool withClick = true;
+  String bpmText = '72';
+  String timeSigText = '4/4';
+  final List<String> layers = [];
+  bool defaulted = false;
 
   String? songId;
 

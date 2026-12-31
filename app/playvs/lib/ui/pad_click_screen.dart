@@ -26,18 +26,17 @@ class PadClickScreen extends StatefulWidget {
 }
 
 class _PadClickScreenState extends State<PadClickScreen> {
-  late final PadClickPlayer player = PadClickPlayer(widget.c, onChanged: () {
-    if (mounted) setState(() {});
-  });
-  int key = 2; // D
-  bool minor = false;
-  final timeSig = TextEditingController(text: '4/4');
-  bool withClick = true;
-  final bpm = TextEditingController(text: '72');
-
-  /// Camadas escolhidas: 'app', 'set:Nome' ou caminho de um pad enviado. Cada uma vira um canal.
-  final List<String> layers = [];
-  bool _defaulted = false; // o primeiro pad da lista já foi marcado (uma vez só)
+  /// O player e as escolhas vivem no controlador: trocar de aba não zera nem desliga nada.
+  PadClickPlayer get player => widget.c.padClick;
+  int get key => player.key;
+  set key(int v) => player.key = v;
+  bool get minor => player.minor;
+  set minor(bool v) => player.minor = v;
+  bool get withClick => player.withClick;
+  set withClick(bool v) => player.withClick = v;
+  List<String> get layers => player.layers;
+  late final timeSig = TextEditingController(text: player.timeSigText);
+  late final bpm = TextEditingController(text: player.bpmText);
   String? note;
   bool _again = false; // um botão foi tocado enquanto gerava: gera de novo ao terminar
 
@@ -53,8 +52,6 @@ class _PadClickScreenState extends State<PadClickScreen> {
   }
 
   void _tick() {
-    // Parou por outro lado (Palco, espaço): a música temporária do loop sai da setlist.
-    if (player.songId != null && !player.busy && !c.isPlaying) player.discard();
     if (mounted) setState(() {});
   }
 
@@ -70,6 +67,8 @@ class _PadClickScreenState extends State<PadClickScreen> {
   @override
   void dispose() {
     c.removeListener(_tick);
+    player.bpmText = bpm.text;
+    player.timeSigText = timeSig.text;
     bpm.dispose();
     timeSig.dispose();
     super.dispose();
@@ -272,8 +271,8 @@ class _PadClickScreenState extends State<PadClickScreen> {
       for (final x in pads) (x.path, x.name),
     ];
     layers.removeWhere((l) => !choices.any((ch) => ch.$1 == l));
-    if (!_defaulted && choices.isNotEmpty) {
-      _defaulted = true;
+    if (!player.defaulted && choices.isNotEmpty) {
+      player.defaulted = true;
       if (layers.isEmpty) layers.add(choices.first.$1);
     }
     final playing = player.playing;
