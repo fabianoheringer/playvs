@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/pad_click_player.dart';
+import '../storage/pad_cloud.dart';
 import '../controller/show_controller.dart';
 import '../model/pad_click.dart';
 import '../model/song_info.dart';
@@ -49,6 +50,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
   void initState() {
     super.initState();
     c.addListener(_tick);
+    _cloudSync();
   }
 
   void _tick() {
@@ -175,6 +177,28 @@ class _PadClickScreenState extends State<PadClickScreen> {
     await _toCloud(song.folder);
   }
 
+  // ------------------------------------------------------------ pads na nuvem
+
+  /// Sincroniza `dados/pads` com a nuvem (spec 0018): envia o que é novo, baixa o que veio de outro
+  /// aparelho. Sem conta ou sem rede não atrapalha: o pad local segue valendo.
+  Future<void> _cloudSync() async {
+    final session = SiteDeps.instance.session;
+    if (!session.signedIn) return;
+    try {
+      final r = await PadCloud(session, c.engine, dataDir).sync();
+      if (!mounted) return;
+      final parts = [
+        if (r.uploaded > 0) '${r.uploaded} enviado(s) à nuvem',
+        if (r.downloaded > 0) '${r.downloaded} baixado(s) da nuvem',
+        if (r.removed > 0) '${r.removed} apagado(s) (apagados em outro aparelho)',
+        ...r.problems,
+      ];
+      if (parts.isNotEmpty) setState(() => note = 'Pads: ${parts.join('; ')}.');
+    } catch (e) {
+      if (mounted) setState(() => note = 'Pads: não consegui sincronizar com a nuvem ($e).');
+    }
+  }
+
   // ------------------------------------------------------------ envio de pads
 
   Future<void> _uploadFiles() async {
@@ -182,16 +206,17 @@ class _PadClickScreenState extends State<PadClickScreen> {
       final paths = widget.pickPads != null
           ? await widget.pickPads!()
           : [
-              for (final f in await openFiles(acceptedTypeGroups: const [XTypeGroup(label: 'Pad (WAV)', extensions: ['wav'])])) f.path
+              for (final f in await openFiles(acceptedTypeGroups: const [XTypeGroup(label: 'Pad (WAV, MP3 ou FLAC)', extensions: ['wav', 'mp3', 'flac'])])) f.path
             ];
       if (paths.isEmpty) return;
       final names = <String>[];
       for (final path in paths) {
-        final pad = importUserPad(dataDir, path);
+        final pad = await importUserPadAny(c.engine, dataDir, path);
         layers.add(pad.path);
         names.add(pad.name);
       }
       setState(() => note = names.length == 1 ? 'Pad "${names.first}" enviado.' : '${names.length} pads enviados.');
+      _cloudSync();
     } on PadClickError catch (e) {
       setState(() => note = e.message);
     } catch (e) {
@@ -203,11 +228,13 @@ class _PadClickScreenState extends State<PadClickScreen> {
     try {
       final dir = widget.pickDir != null ? await widget.pickDir!() : await getDirectoryPath();
       if (dir == null) return;
-      final r = importPadFolder(dataDir, dir);
+      setState(() => note = 'Convertendo os arquivos da pasta...');
+      final r = await importPadFolderAny(c.engine, dataDir, dir);
       setState(() {
         layers.add('set:${r.set}');
         note = 'Conjunto "${r.set}": ${r.keys.length} tons importados.${r.problems.isEmpty ? '' : ' ${r.problems.join('; ')}'}';
       });
+      _cloudSync();
     } on PadClickError catch (e) {
       setState(() => note = e.message);
     } catch (e) {
@@ -225,12 +252,12 @@ class _PadClickScreenState extends State<PadClickScreen> {
           SimpleDialogOption(
             key: const Key('pc-upload-files'),
             onPressed: () => Navigator.of(ctx).pop('files'),
-            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher arquivos WAV')),
+            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher arquivos (WAV, MP3 ou FLAC)')),
           ),
           SimpleDialogOption(
             key: const Key('pc-upload-folder'),
             onPressed: () => Navigator.of(ctx).pop('folder'),
-            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher uma pasta (um WAV por tom)')),
+            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher uma pasta (um arquivo por tom)')),
           ),
         ],
       ),
@@ -250,8 +277,12 @@ class _PadClickScreenState extends State<PadClickScreen> {
       dirty.addAll(x);
       name = x.isEmpty ? '' : x.first.name;
     }
+    final session = SiteDeps.instance.session;
     for (final x in dirty) {
       deleteUserPad(x);
+      if (session.signedIn) {
+        PadCloud(session, c.engine, dataDir).remove(x.name).catchError((_) {}); // sem rede: o próximo sync resolve
+      }
     }
     setState(() {
       layers.remove(choice);

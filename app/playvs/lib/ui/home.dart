@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
 import '../storage/cloud_storage.dart';
+import '../storage/pad_cloud.dart';
 import '../storage/site_session.dart';
 import 'site_dialog.dart' show SiteDeps;
 import '../update/update_controller.dart';
@@ -68,6 +69,15 @@ class HomeShellState extends State<HomeShell> {
     if (SiteDeps.instance.session.signedIn) {
       Future<void>.delayed(const Duration(seconds: 3), () {
         if (mounted) refreshChartsFromCloud();
+      });
+      // Pads da nuvem (spec 0018): ao abrir com internet, baixa os de outros aparelhos e envia os novos.
+      Future<void>.delayed(const Duration(seconds: 8), () async {
+        if (!mounted || c.isPlaying) return;
+        try {
+          await PadCloud(SiteDeps.instance.session, c.engine, c.store.dir).sync();
+        } catch (_) {
+          // sem rede: segue com os pads do disco
+        }
       });
     }
     // "O que mudou" na primeira abertura depois de mudar de versão (spec 0005, R10).
