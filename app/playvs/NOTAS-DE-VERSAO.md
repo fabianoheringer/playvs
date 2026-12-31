@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.16 – 31/12/2026
+- Pads na nuvem: os pads que você carrega na aba Pad e Click sobem para a sua conta (numa coleção própria, separada das músicas) e aparecem em outros aparelhos ao abrir o app com internet. Apagar um pad apaga na nuvem e nos aparelhos. Só a sua conta vê os seus pads. Sem internet, o app toca com os pads que já estão no aparelho.
+
 ## 0.23.15 – 31/12/2026
 - Palco: novo botão **Pad**, ao lado de Continuar. Abre a lista de pads disponíveis; ligue até 4 ao mesmo tempo, cada um com seu volume. Eles tocam no tom da música (acompanham a transposição) em loop contínuo, sem parar nem mexer na música. A escolha fica salva em cada música.
 - Pad e Click: saiu o "Adicionar na Música" (agora é o botão Pad do Palco).

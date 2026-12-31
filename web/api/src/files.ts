@@ -27,7 +27,9 @@ export async function usoDe(db: D1Database, dono: string): Promise<number> {
   const r = await db
     .prepare('SELECT COALESCE(SUM(a.tamanho), 0) AS n FROM arquivos a JOIN musicas m ON m.id = a.musica_id WHERE m.dono_id = ?')
     .bind(dono).first<{ n: number }>();
-  return r?.n ?? 0;
+  // Os pads da nuvem (spec 0018) contam na mesma cota.
+  const pads = await db.prepare('SELECT COALESCE(SUM(tamanho), 0) AS n FROM pads WHERE dono_id = ?').bind(dono).first<{ n: number }>();
+  return (r?.n ?? 0) + (pads?.n ?? 0);
 }
 
 /** Apaga do Dropbox (sem falhar o resto) todos os arquivos das músicas dadas. */

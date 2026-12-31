@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/pad_click_player.dart';
+import '../storage/pad_cloud.dart';
 import '../controller/show_controller.dart';
 import '../model/pad_click.dart';
 import '../model/song_info.dart';
@@ -49,6 +50,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
   void initState() {
     super.initState();
     c.addListener(_tick);
+    _cloudSync();
   }
 
   void _tick() {
@@ -175,6 +177,28 @@ class _PadClickScreenState extends State<PadClickScreen> {
     await _toCloud(song.folder);
   }
 
+  // ------------------------------------------------------------ pads na nuvem
+
+  /// Sincroniza `dados/pads` com a nuvem (spec 0018): envia o que é novo, baixa o que veio de outro
+  /// aparelho. Sem conta ou sem rede não atrapalha: o pad local segue valendo.
+  Future<void> _cloudSync() async {
+    final session = SiteDeps.instance.session;
+    if (!session.signedIn) return;
+    try {
+      final r = await PadCloud(session, c.engine, dataDir).sync();
+      if (!mounted) return;
+      final parts = [
+        if (r.uploaded > 0) '${r.uploaded} enviado(s) à nuvem',
+        if (r.downloaded > 0) '${r.downloaded} baixado(s) da nuvem',
+        if (r.removed > 0) '${r.removed} apagado(s) (apagados em outro aparelho)',
+        ...r.problems,
+      ];
+      if (parts.isNotEmpty) setState(() => note = 'Pads: ${parts.join('; ')}.');
+    } catch (e) {
+      if (mounted) setState(() => note = 'Pads: não consegui sincronizar com a nuvem ($e).');
+    }
+  }
+
   // ------------------------------------------------------------ envio de pads
 
   Future<void> _uploadFiles() async {
@@ -192,6 +216,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
         names.add(pad.name);
       }
       setState(() => note = names.length == 1 ? 'Pad "${names.first}" enviado.' : '${names.length} pads enviados.');
+      _cloudSync();
     } on PadClickError catch (e) {
       setState(() => note = e.message);
     } catch (e) {
@@ -208,6 +233,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
         layers.add('set:${r.set}');
         note = 'Conjunto "${r.set}": ${r.keys.length} tons importados.${r.problems.isEmpty ? '' : ' ${r.problems.join('; ')}'}';
       });
+      _cloudSync();
     } on PadClickError catch (e) {
       setState(() => note = e.message);
     } catch (e) {
@@ -250,8 +276,12 @@ class _PadClickScreenState extends State<PadClickScreen> {
       dirty.addAll(x);
       name = x.isEmpty ? '' : x.first.name;
     }
+    final session = SiteDeps.instance.session;
     for (final x in dirty) {
       deleteUserPad(x);
+      if (session.signedIn) {
+        PadCloud(session, c.engine, dataDir).remove(x.name).catchError((_) {}); // sem rede: o próximo sync resolve
+      }
     }
     setState(() {
       layers.remove(choice);
