@@ -64,8 +64,9 @@ class StageScreen extends StatelessWidget {
               chordLabel: (ch) => chordLabel(ch, transpose, key),
               waveform: song == null ? null : c.waveformOf(song),
               pendingSection: q.pendingTarget ?? q.soloTarget,
+              pendingStartBeat: q.targetBeat,
               doubleTapToSelect: q.solo,
-              onSection: q.available && !q.fading ? q.jumpTo : null,
+              onSection: q.available && !q.fading ? (n, b) => q.jumpTo(n, startBeat: b) : null,
             ),
           ),
           const SizedBox(height: 8),
@@ -425,21 +426,26 @@ class _SetlistStripState extends State<_SetlistStrip> {
         ),
       );
     }
-    return ListView.separated(
+    return ReorderableListView.builder(
       key: const Key('stage-setlist'),
-      controller: _scroll,
+      scrollController: _scroll,
       scrollDirection: Axis.horizontal,
+      buildDefaultDragHandles: false,
       itemCount: entries.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 8),
+      onReorder: (from, to) {
+        if (c.isPlaying) return;
+        c.moveEntry(from, to > from ? to - 1 : to);
+      },
       itemBuilder: (context, i) {
         final song = c.songAt(i);
         final isCurrent = i == current;
         final isNext = i == current + 1;
         final key = c.dayKey(i);
         final bpm = song == null ? null : c.bpmOf(song);
-        return InkWell(
+        final card = InkWell(
           key: Key('stage-song-$i'),
           onTap: c.isPlaying ? null : () => c.selectSong(i),
+          onDoubleTap: () => c.switchTo(i),
           borderRadius: BorderRadius.circular(12),
           child: Container(
             width: cardWidth,
@@ -518,6 +524,9 @@ class _SetlistStripState extends State<_SetlistStrip> {
             ),
           ),
         );
+        final padded = Padding(padding: const EdgeInsets.only(right: 8), child: card);
+        if (c.isPlaying) return KeyedSubtree(key: ValueKey('card-${entries[i].songId}-$i'), child: padded);
+        return ReorderableDelayedDragStartListener(key: ValueKey('card-${entries[i].songId}-$i'), index: i, child: padded);
       },
     );
   }

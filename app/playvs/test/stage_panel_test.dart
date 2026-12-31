@@ -160,7 +160,7 @@ void main() {
                 positionSeconds: () => 11.0,
                 playing: false,
                 doubleTapToSelect: true,
-                onSection: picked.add),
+                onSection: (n, b) => picked.add(n)),
           ),
         ),
       ));
