@@ -213,6 +213,26 @@ class ShowController extends ChangeNotifier {
   double? posRatioScreen;
   double posSeconds = 0;
 
+  // Diagnóstico do cursor da timeline: o quanto ele fica atrás da posição que o motor tem agora
+  // (lida na hora), em segundos. Amostrado a cada ~200 ms pelo desenho da timeline, só tocando.
+  DateTime _lagAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double lagLast = 0;
+  double lagMax = 0;
+  double lagAvg = 0;
+  int lagN = 0;
+
+  void sampleCursorLag() {
+    final now = DateTime.now();
+    if (!isPlaying || !loaded || now.difference(_lagAt).inMilliseconds < 200) return;
+    _lagAt = now;
+    final cursor = positionSeconds(now);
+    final fresh = engine.readStatus().songPositionSample / rate;
+    lagLast = fresh - cursor;
+    lagN++;
+    lagAvg += (lagLast - lagAvg) / (lagN < 50 ? lagN : 50);
+    if (lagLast.abs() > lagMax.abs()) lagMax = lagLast;
+  }
+
   void _trackPos() {
     if (!status.open || status.transport != Transport.playing || !loaded) {
       _posWall0 = null;
