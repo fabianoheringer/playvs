@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:path/path.dart' as p;
 
 import '../engine/engine.dart';
@@ -16,6 +17,94 @@ import 'site_session.dart';
 class PadCloudResult {
   int uploaded = 0, downloaded = 0, removed = 0;
   final List<String> problems = [];
+}
+
+/// Andamento do download dos pads da nuvem, para a janela de progresso e para o app dizer "baixando" em
+/// vez de "não existe" quando o pad ainda não chegou. Um só trabalho por vez ([run]).
+class PadSyncState extends ChangeNotifier {
+  bool running = false;
+  int total = 0, done = 0;
+  String? current;
+
+  /// Nomes ainda por baixar (`Conjunto [D]`).
+  final Set<String> pending = {};
+
+  /// Nomes que não baixaram nesta rodada (sem rede, arquivo ruim...).
+  final List<String> failed = [];
+  String? error;
+
+  /// A pessoa fechou a janela: o download segue ao fundo.
+  bool hidden = false;
+
+  static final RegExp _setRe = RegExp(r'^(.*) \[([A-G][#b]?)\]$');
+
+  bool get active => running && total > 0;
+
+  /// A janela aparece enquanto baixa, ou com falhas, até ser fechada.
+  bool get visible => !hidden && (active || failed.isNotEmpty);
+
+  bool isPending(String name) => pending.contains(name);
+
+  /// Conjuntos com algum tom ainda por baixar.
+  Set<String> get pendingSets => {for (final n in pending) if (_setRe.firstMatch(n) != null) _setRe.firstMatch(n)!.group(1)!};
+
+  /// Tons do conjunto [set] ainda por baixar.
+  Set<String> pendingKeysOf(String set) => {
+        for (final n in pending)
+          if (_setRe.firstMatch(n)?.group(1) == set) _setRe.firstMatch(n)!.group(2)!,
+      };
+
+  Future<PadCloudResult>? _job;
+
+  /// Roda [cloud] (sincronização); se já há uma rodando, devolve a mesma.
+  Future<PadCloudResult> run(PadCloud cloud) {
+    final j = _job ??= cloud.sync(state: this).whenComplete(() {
+      _job = null;
+      running = false;
+      current = null;
+      notifyListeners();
+    });
+    return j;
+  }
+
+  void _begin(List<String> names) {
+    running = true;
+    total = names.length;
+    done = 0;
+    current = null;
+    pending
+      ..clear()
+      ..addAll(names);
+    failed.clear();
+    error = null;
+    hidden = false;
+    notifyListeners();
+  }
+
+  void _start(String name) {
+    current = name;
+    notifyListeners();
+  }
+
+  void _finish(String name, {required bool ok}) {
+    pending.remove(name);
+    if (ok) {
+      done++;
+    } else {
+      failed.add(name);
+    }
+    notifyListeners();
+  }
+
+  void _fail(String message) {
+    error = message;
+    notifyListeners();
+  }
+
+  void hide() {
+    hidden = true;
+    notifyListeners();
+  }
 }
 
 class PadCloud {
@@ -46,7 +135,7 @@ class PadCloud {
   static final RegExp _setRe = RegExp(r'^(.*) \[([A-G][#b]?)\]$');
 
   /// Deixa o aparelho e a nuvem iguais. Erros de rede não estouram: voltam em `problems`.
-  Future<PadCloudResult> sync() async {
+  Future<PadCloudResult> sync({PadSyncState? state}) async {
     final res = PadCloudResult();
     if (!session.signedIn) {
       res.problems.add('Sem conta do site: os pads ficam só neste aparelho.');
@@ -65,18 +154,22 @@ class PadCloud {
         known.remove(name);
         res.removed++;
       }
-      // 2) Da nuvem e ainda não aqui: baixa.
+      // 2) Da nuvem e ainda não aqui: baixa (com o andamento visível).
+      state?._begin([for (final n in remote.keys) if (!local.containsKey(n)) n]);
       for (final e in remote.entries) {
         if (local.containsKey(e.key)) {
           known[e.key] = e.value['id'] as String;
           continue;
         }
+        state?._start(e.key);
         try {
           await _download(e.value);
           known[e.key] = e.value['id'] as String;
           res.downloaded++;
+          state?._finish(e.key, ok: true);
         } catch (err) {
-          res.problems.add('${e.key}: $err');
+          res.problems.add('${e.key}: ${_friendly(err)}');
+          state?._finish(e.key, ok: false);
         }
       }
       // 3) Daqui e ainda não na nuvem: envia.
@@ -92,6 +185,10 @@ class PadCloud {
       _saveKnown(known);
     } on SiteException catch (e) {
       res.problems.add(e.message);
+      state?._fail(e.message);
+    } on SocketException {
+      res.problems.add('Sem conexão com o site.');
+      state?._fail('Sem conexão com o site.');
     } finally {
       _cleanTmp();
     }
@@ -127,6 +224,12 @@ class PadCloud {
     await session.postFile(r['uploadUrl'] as String, flac);
     await session.sendJson('POST', '/api/pads/$id/confirm');
     return id;
+  }
+
+  /// Texto curto para a pessoa: queda de rede vira "sem conexão".
+  static String _friendly(Object err) {
+    if (err is SocketException || err is HttpException || err is HandshakeException) return 'sem conexão (a internet caiu?)';
+    return err is SiteException ? err.message : '$err';
   }
 
   Future<void> _download(Map<String, dynamic> pad) async {

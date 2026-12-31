@@ -84,7 +84,10 @@ class _PadClickScreenState extends State<PadClickScreen> {
       if (l.startsWith('set:')) {
         final f = padFileForSet(dataDir, l.substring(4), k);
         if (f == null) {
-          setState(() => note = 'O conjunto "${l.substring(4)}" não tem o tom ${kKeys[k]}.');
+          final baixando = c.padSync.pendingKeysOf(l.substring(4)).contains(kKeys[k]);
+          setState(() => note = baixando
+              ? 'O pad "${l.substring(4)}" ainda está baixando da nuvem. Espere terminar e toque de novo.'
+              : 'O conjunto "${l.substring(4)}" não tem o tom ${kKeys[k]}.');
           return null;
         }
         out.add(f);
@@ -170,7 +173,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
     final session = SiteDeps.instance.session;
     if (!session.signedIn) return;
     try {
-      final r = await PadCloud(session, c.engine, dataDir).sync();
+      final r = await c.padSync.run(PadCloud(session, c.engine, dataDir));
       if (!mounted) return;
       final parts = [
         if (r.uploaded > 0) '${r.uploaded} enviado(s) à nuvem',
@@ -283,7 +286,10 @@ class _PadClickScreenState extends State<PadClickScreen> {
     final setRe = RegExp(r' \[[A-G][#b]?\]$');
     final pads = [for (final x in listUserPads(dataDir)) if (!setRe.hasMatch(x.name)) x];
     final choices = <(String, String)>[
-      for (final n in sets.keys) ('set:$n', '$n (por tom)'),
+      for (final n in sets.keys) ('set:$n', '$n (por tom${c.padSync.pendingSets.contains(n) ? ', baixando...' : ''})'),
+      // Conjunto que ainda não tem nenhum tom aqui, mas está baixando da nuvem.
+      for (final n in c.padSync.pendingSets)
+        if (!sets.containsKey(n)) ('set:$n', '$n (baixando da nuvem...)'),
       for (final x in pads) (x.path, x.name),
     ];
     layers.removeWhere((l) => !choices.any((ch) => ch.$1 == l));

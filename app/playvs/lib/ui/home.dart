@@ -16,6 +16,7 @@ import 'login_gate.dart';
 import 'mixer_screen.dart';
 import 'outputs_screen.dart';
 import 'pad_click_screen.dart';
+import 'pad_download_banner.dart';
 import 'setlist_screen.dart';
 import 'stage_screen.dart';
 import 'theme.dart';
@@ -74,7 +75,7 @@ class HomeShellState extends State<HomeShell> {
       Future<void>.delayed(const Duration(seconds: 8), () async {
         if (!mounted || c.isPlaying) return;
         try {
-          await PadCloud(SiteDeps.instance.session, c.engine, c.store.dir).sync();
+          await _syncPads();
         } catch (_) {
           // sem rede: segue com os pads do disco
         }
@@ -88,6 +89,13 @@ class HomeShellState extends State<HomeShell> {
         if (notes.isNotEmpty && mounted) showUpdateDialog(context, u, whatsNew: notes);
       });
     }
+  }
+
+  /// Baixa e envia os pads da nuvem (a janela de progresso mostra o andamento).
+  Future<void> _syncPads() async {
+    final session = SiteDeps.instance.session;
+    if (!session.signedIn) return;
+    await c.padSync.run(PadCloud(session, c.engine, c.store.dir));
   }
 
   bool _asking = false;
@@ -217,7 +225,8 @@ class HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     // No iPad a barra de estado (hora, bateria) não pode cobrir a barra de abas.
     return Scaffold(
-      body: SafeArea(
+      body: Stack(children: [
+        SafeArea(
         bottom: false,
         child: ListenableBuilder(
         listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
@@ -237,7 +246,9 @@ class HomeShellState extends State<HomeShell> {
           ),
         ]),
         ),
-      ),
+        ),
+        Positioned(left: 16, bottom: 16, child: PadDownloadBanner(sync: c.padSync, onRetry: _syncPads)),
+      ]),
     );
   }
 }

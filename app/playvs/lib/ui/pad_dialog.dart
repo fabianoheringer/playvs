@@ -86,7 +86,8 @@ class PadPanel extends StatelessWidget {
               _Row(
                 lib: l,
                 on: pads.isOn(l.id),
-                missingKey: l.keys != null && key != null && !l.keys!.contains(kKeys[key.$1]),
+                missingKey: !l.downloading && l.keys != null && key != null && !l.keys!.contains(kKeys[key.$1]) && !l.pendingKeys.contains(kKeys[key.$1]),
+                downloading: l.downloading || (key != null && l.pendingKeys.contains(kKeys[key.$1])),
                 gain: pads.gainOf(l.id),
                 onToggle: () => pads.toggle(l.id),
                 onGain: (v) => pads.setGain(l.id, v),
@@ -105,12 +106,13 @@ class _Row extends StatelessWidget {
     required this.lib,
     required this.on,
     required this.missingKey,
+    required this.downloading,
     required this.gain,
     required this.onToggle,
     required this.onGain,
   });
   final PadLibrary lib;
-  final bool on, missingKey;
+  final bool on, missingKey, downloading;
   final double gain;
   final VoidCallback onToggle;
   final void Function(double) onGain;
@@ -125,6 +127,7 @@ class _Row extends StatelessWidget {
             flex: 3,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(lib.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+              if (downloading) const Text('baixando da nuvem...', key: Key('pad-downloading'), style: TextStyle(color: PvColors.accent, fontSize: 12)),
               if (missingKey) const Text('não tem o tom desta música', style: TextStyle(color: PvColors.error, fontSize: 12)),
             ]),
           ),

@@ -1,9 +1,11 @@
 // Spec 0018 (pads na nuvem): enviar, baixar e apagar pads contra um servidor falso do site.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'helpers.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/engine/fake_engine.dart';
 import 'package:playvs/model/pad_click.dart';
@@ -20,6 +22,8 @@ class FakePads {
   final log = <String>[];
   String get base => 'http://localhost:${server.port}';
   int _n = 0;
+  Future<void>? gate; // segura os downloads até completar
+  bool drop = false; // derruba a conexão no meio do download
 
   Future<void> start() async {
     server = await HttpServer.bind('localhost', 0);
@@ -36,6 +40,15 @@ class FakePads {
 
       if (path == '/api/login') return json({'token': 'tok1', 'usuario': {'email': 'a@ex.com', 'nome': 'A'}});
       if (path.startsWith('/files/')) {
+        if (gate != null) await gate;
+        if (drop) {
+          // Manda o começo da resposta e derruba a conexão: a internet caiu no meio.
+          final sock = await r.response.detachSocket(writeHeaders: false);
+          sock.add(utf8.encode('HTTP/1.1 200 OK\r\ncontent-length: 100000\r\n\r\nabc'));
+          await sock.flush();
+          sock.destroy();
+          return;
+        }
         r.response.add(bytes[path.substring(7)]!);
         return r.response.close();
       }
@@ -166,5 +179,78 @@ void main() {
     expect(r.downloaded, 0);
     expect(r.problems.single, contains('C [A]'));
     expect(listUserPads(data), isEmpty);
+  });
+
+  test('janela de progresso: conta os pads que chegam e termina zerado', () async {
+    await local('A [C]', 0.1);
+    await local('B [C]', 0.2);
+    await cloud().sync();
+    for (final f in listUserPads(data)) {
+      deleteUserPad(f);
+    }
+    File(p.join(padsDir(data), 'nuvem.json')).deleteSync();
+    final state = PadSyncState();
+    final seen = <String>[];
+    state.addListener(() => seen.add('${state.done}/${state.total}:${state.pending.length}'));
+    await state.run(cloud());
+    expect(seen.first, '0/2:2'); // começou sabendo quantos faltam
+    expect(seen, contains('1/2:1'));
+    expect(state.done, 2);
+    expect(state.pending, isEmpty);
+    expect(state.running, isFalse);
+    expect(state.failed, isEmpty);
+    expect(state.visible, isFalse);
+  });
+
+  test('a internet cai no meio do download: avisa quantos faltam, os que chegaram ficam e dá para tentar de novo', () async {
+    await local('A [C]', 0.1);
+    await cloud().sync();
+    File(p.join(padsDir(data), 'A [C].wav')).deleteSync();
+    File(p.join(padsDir(data), 'nuvem.json')).deleteSync();
+    site.drop = true;
+    final state = PadSyncState();
+    final r = await state.run(cloud());
+    expect(r.downloaded, 0);
+    expect(state.failed, ['A [C]']);
+    expect(state.visible, isTrue); // a janela fica com o aviso até fechar
+    expect(r.problems.single, contains('sem conexão'));
+    expect(listUserPads(data), isEmpty); // nada pela metade
+    state.hide();
+    expect(state.visible, isFalse);
+    site.drop = false;
+    await state.run(cloud());
+    expect(listUserPads(data).map((x) => x.name), ['A [C]']);
+    expect(state.failed, isEmpty);
+  });
+
+  test('pad ainda baixando aparece como "baixando" e liga sozinho quando chega, em vez de "não existe"', () async {
+    final rig = makeRig(songs: 1, seconds: 60);
+    addTearDown(rig.dispose);
+    await rig.c.openDevice();
+    rig.c.loadChartText(rig.c.songAt(0)!, 'tom: D\nbpm: 60\ncompasso: 4/4\ninicio: 0\n[Verso]\n| D | G |\n');
+    // a nuvem tem o conjunto Solara no tom D; este aparelho (a pasta de dados do rig) ainda não
+    final dir = rig.c.store.dir;
+    final src = Directory(p.join(dir, 'pads'))..createSync(recursive: true);
+    File(p.join(src.path, 'Solara [D].wav')).writeAsBytesSync(_wav(0.1));
+    final up = SiteSession(SiteTokenStore(p.join(tmp.path, 'up'), box: PlainSecretBox()), api: site.base);
+    await up.signIn('a@ex.com', 'x');
+    await PadCloud(up, engine, dir).sync();
+    File(p.join(src.path, 'Solara [D].wav')).deleteSync();
+    File(p.join(src.path, 'nuvem.json')).deleteSync();
+
+    final gate = Completer<void>();
+    site.gate = gate.future;
+    final run = rig.c.padSync.run(PadCloud(up, engine, dir));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final lib = rig.c.padLayers.libraries().singleWhere((l) => l.id == 'set:Solara');
+    expect(lib.downloading, isTrue);
+    await rig.c.padLayers.toggle('set:Solara');
+    expect(rig.c.padLayers.note, contains('ainda está baixando'));
+    expect(rig.engine.padOn[0], isFalse);
+    gate.complete();
+    await run;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(rig.engine.padOn[0], isTrue); // chegou: ligou sozinho
+    expect(rig.c.padLayers.note, isNull);
   });
 }

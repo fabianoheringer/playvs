@@ -5,6 +5,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 
 ## 0.23.17 – 31/12/2026
 - Pad e Click: "Criar Track" não envia mais a track para a biblioteca da nuvem. Ela fica só neste aparelho, na setlist local (os pads continuam indo para a coleção de pads). Músicas de pad que já subiram antes ficam na nuvem até você apagá-las pelo site (lixeira).
+- Pads da nuvem: aparece uma janela de progresso ("Baixando pads da nuvem: 3 de 12") que pode ser fechada, e o download segue ao fundo. Um pad que ainda está baixando aparece como "baixando" na aba e na lista do botão Pad, e liga sozinho quando chega, em vez de dizer que não existe. Se a internet cair, a janela diz quantos faltam e tem "Tentar de novo".
 - Palco: dois toques seguidos no botão Pad desligam, com fade, todos os pads ligados (um toque só continua abrindo a lista, que agora abre logo abaixo do botão).
 
 ## 0.23.16 – 31/12/2026
