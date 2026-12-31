@@ -53,7 +53,7 @@ Rig makeRig({
       stems: standardStems(),
     );
     data.songs[song.id] = song;
-    e.songs[song.manifestPath] = FakeSong(song.frames, title: song.title);
+    e.songs[song.manifestPath] = FakeSong(song.frames, title: song.title, stems: [for (final x in song.stems) {'id': x.id, 'role': x.role, 'bus': x.bus}]);
     setlist.entries.add(SetlistEntry(songId: song.id, transition: transitions[k - 1] ?? Transition.stop));
   }
   data.setlists.add(setlist);

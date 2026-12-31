@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.14 – 31/12/2026
+- Pad e Click: o app não manda mais ganho de canal de uma música que não está carregada no motor (era o aviso "Ganho de PIANO não aplicado: PV_ERR_INVALID_ARG"). Se o aviso voltar, ele agora diz de qual música veio e o que o motor tem carregado.
+
 ## 0.23.13 – 31/12/2026
 - Pad e Click: depois de tocar um pad, a música escolhida volta a ser carregada no motor e a setlist não fica com o loop do pad. Corrige a música que não tocava e o aviso "Ganho de PIANO não aplicado: PV_ERR_INVALID_ARG".
 
