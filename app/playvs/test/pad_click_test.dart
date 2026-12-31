@@ -35,7 +35,7 @@ void main() {
     }
     final seam = (a.pad[n] - a.pad[n - 1]).abs();
     expect(seam, lessThanOrEqualTo(maxStep * 1.5 + 1e-6));
-    expect(a.pad.reduce(math.max), lessThanOrEqualTo(0.8913)); // pico no máximo -1 dBFS: sem estourar
+    expect(a.pad.reduce(math.max), lessThanOrEqualTo(0.9441)); // pico no máximo -0,5 dBFS: sem estourar
   });
 
   test('o click cai nos tempos e a volta repete o padrão', () {
@@ -398,5 +398,32 @@ void main() {
       await r.c.padClick.stop();
       expect(r.c.padClick.songId, isNull);
     });
+  });
+
+  test('tocar, parar e tocar de novo logo em seguida: o segundo Tocar funciona de primeira', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final c0 = cfg(bars: 2);
+    final player = r.c.padClick;
+    for (var g = 1; g <= 3; g++) {
+      final folder = player.folderFor(g);
+      r.engine.folders[folder] = [
+        for (final n in ['click.wav', 'pad.wav'])
+          {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+      ];
+      r.engine.songs[p.join(folder, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click');
+    }
+    await player.start(c0);
+    expect(player.playing, isTrue, reason: 'primeiro toque');
+    await player.stop(); // sem esperar nada depois: a música escolhida ainda recarrega
+    await player.start(c0);
+    expect(player.error, isNull);
+    expect(player.playing, isTrue, reason: 'segundo toque, logo depois de parar');
+    await player.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await player.start(c0);
+    expect(player.playing, isTrue, reason: 'terceiro toque');
+    expect(r.c.entries.where((e) => r.c.data.songs[e.songId]!.title == 'Pad e Click').length, 1);
   });
 }

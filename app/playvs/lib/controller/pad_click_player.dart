@@ -108,8 +108,12 @@ class PadClickPlayer {
     final b = _before;
     _before = null;
     if (c.entries.isEmpty || c.isPlaying) return;
-    c.reselect(b ?? c.selected);
+    _reloading = c.reselect(b ?? c.selected);
   }
+
+  /// Recarga da música escolhida em andamento (depois de parar): o próximo Tocar espera por ela, senão
+  /// as duas cargas se atropelam e o primeiro toque falha.
+  Future<void>? _reloading;
 
   void _fadeIn() {
     _ramp?.cancel();
@@ -138,8 +142,10 @@ class PadClickPlayer {
     busy = true;
     error = null;
     onChanged?.call();
-    if (songId == null) _before = c.selected;
     try {
+      await _reloading;
+      _reloading = null;
+      if (songId == null) _before = c.selected;
       validateConfig(cfg);
       final swap = playing;
       if (!swap && c.isPlaying) {
@@ -175,7 +181,13 @@ class PadClickPlayer {
       songId = song.id;
       _dropOtherLoops(song.id);
       _cleanOld();
-      if (!await c.selectSong(idx.first)) throw PadClickError('Não consegui carregar o loop.');
+      // O motor pode levar um instante para largar o estado de parado/tocando: tenta de novo antes de desistir.
+      var loadedOk = false;
+      for (var t = 0; t < 4 && !loadedOk; t++) {
+        if (t > 0) await Future<void>.delayed(const Duration(milliseconds: 100));
+        loadedOk = await c.selectSong(idx.first);
+      }
+      if (!loadedOk) throw PadClickError('Não consegui carregar o loop.');
       c.setAllDuck(kSilenceDb);
       await c.play();
       for (var i = 0; i < 40 && !c.isPlaying; i++) {
@@ -241,7 +253,13 @@ class PadClickPlayer {
     await c.engine.clearJump();
     c.setAllDuck(0);
     c.poll();
+    try {
+      await _waitStopped();
+    } on PadClickError {
+      // segue: a limpeza abaixo roda mesmo assim
+    }
     discard();
+    await _reloading;
     onChanged?.call();
   }
 
