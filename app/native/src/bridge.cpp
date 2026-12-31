@@ -627,6 +627,34 @@ char* pvb_fade_stop(uint32_t duration_ms) {
 
 char* pvb_clear_jump(void) { return transportCommand(&pv_engine_clear_jump, true); }
 
+char* pvb_pad_load(int32_t layer, const char* wav_path, uint32_t fade_ms) {
+  const std::string path = wav_path != nullptr ? wav_path : "";
+  return dup(onClientThread([=]() -> std::string {
+    State& s = st();
+    if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
+    onClient();
+    return commandResult(pv_engine_pad_load(s.engine, layer, path.c_str(), fade_ms * 48u));
+  }));
+}
+
+char* pvb_pad_set(int32_t layer, int32_t on, uint32_t fade_ms) {
+  return dup(onClientThread([=]() -> std::string {
+    State& s = st();
+    if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
+    onClient();
+    return commandResult(pv_engine_pad_set(s.engine, layer, on, fade_ms * 48u));
+  }));
+}
+
+char* pvb_pad_set_gain(int32_t layer, float gain_db) {
+  return dup(onClientThread([=]() -> std::string {
+    State& s = st();
+    if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
+    onClient();
+    return commandResult(pv_engine_pad_set_gain(s.engine, layer, gain_db));
+  }));
+}
+
 char* pvb_keep_awake(int32_t on) {
   return dup(onClientThread([on]() -> std::string {
     setKeepAwake(on != 0);

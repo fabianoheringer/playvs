@@ -173,6 +173,26 @@ TEST(Bridge, TocaAvancaEFechaNaLinhaDoCliente) {
   EXPECT_EQ(playvs::bridge::callsOffClientThread(), 0u);
 }
 
+// Spec 0018: as camadas de pad passam pela ponte, na linha do cliente, e recusam camada ou arquivo ruim.
+TEST(Bridge, CamadasDePadPelaPonte) {
+  Bridge b;
+  TempDir dir;
+  const std::string opened = take(pvb_open(PV_DEVICE_ASIO, "", 256, -1, ""));
+  ASSERT_TRUE(ok(opened)) << opened;
+  ASSERT_TRUE(ok(take(pvb_set_playlist(twoSongs(dir).c_str()))));
+  const auto wav = dir.path() / "pad.wav";
+  playvs_test::writeWav16(wav, 1, 48000, [](int64_t, int) { return static_cast<int16_t>(4000); });
+  const std::string path = wav.string();
+  ASSERT_TRUE(ok(take(pvb_pad_load(0, path.c_str(), 0)))) << path;
+  ASSERT_TRUE(ok(take(pvb_pad_set(0, 1, 200))));
+  ASSERT_TRUE(ok(take(pvb_pad_set_gain(0, -6.0f))));
+  EXPECT_FALSE(ok(take(pvb_pad_set(1, 1, 0))));         // camada sem loop
+  EXPECT_FALSE(ok(take(pvb_pad_load(9, path.c_str(), 0))));  // quinta camada em diante
+  EXPECT_FALSE(ok(take(pvb_pad_load(1, (path + ".nao").c_str(), 0))));
+  ASSERT_TRUE(ok(take(pvb_close())));
+  EXPECT_EQ(playvs::bridge::callsOffClientThread(), 0u);
+}
+
 // A2: o estado vem do cache, com os campos de pv_stats, e os eventos na ordem.
 TEST(Bridge, EstadoEEventosEmJson) {
   Bridge b;

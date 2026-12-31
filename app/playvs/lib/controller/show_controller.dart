@@ -19,6 +19,7 @@ import '../model/song_info.dart';
 import '../model/store.dart';
 import '../model/tempo_map.dart';
 import '../model/waveform.dart';
+import 'pad_layers.dart';
 import 'stage_cues.dart';
 
 enum AlertLevel { info, warning, error }
@@ -62,6 +63,7 @@ class ShowController extends ChangeNotifier {
       );
     }
     if (autoPoll) _timer = Timer.periodic(pollPeriod, (_) => poll());
+    padLayers.start();
   }
 
   static const int rate = 48000;
@@ -111,6 +113,9 @@ class ShowController extends ChangeNotifier {
 
   /// Controles de show do Palco: loop, pular seção, segurar, pausa com fade.
   late final StageCues cues = StageCues(this, onChanged: notifyListeners);
+
+  /// Camadas de pad do Palco (spec 0018): criadas ao primeiro uso.
+  late final PadLayers padLayers = PadLayers(this);
 
   bool get isOpen => status.open;
   bool get isPlaying => status.open && status.transport != Transport.stopped;
@@ -1469,6 +1474,7 @@ class ShowController extends ChangeNotifier {
     _timer?.cancel();
     _genTimer?.cancel();
     cues.dispose();
+    padLayers.dispose();
     _cancelAnalysis();
     if (_saveTimer?.isActive ?? false) {
       _saveTimer!.cancel();

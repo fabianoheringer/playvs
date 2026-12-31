@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-#define PVB_API_VERSION 2
+#define PVB_API_VERSION 3
 
 PVB_EXPORT uint32_t pvb_api_version(void);
 
@@ -61,6 +61,11 @@ PVB_EXPORT char* pvb_clear_jump(void);
 /* Pausa com fade: a saída cai a zero em duration_ms e o transporte para, guardando a posição. */
 PVB_EXPORT char* pvb_fade_stop(uint32_t duration_ms);
 /* Mantém a tela acesa e o Windows acordado (1) ou libera (0). */
+/* Camadas de pad (spec 0018; ver pv_engine_pad_*): loops em RAM somados ao bus do click, com a
+ * música parada ou tocando. pvb_pad_load lê o WAV (48 kHz, até 120 s) na linha do cliente. */
+PVB_EXPORT char* pvb_pad_load(int32_t layer, const char* wav_path, uint32_t fade_ms);
+PVB_EXPORT char* pvb_pad_set(int32_t layer, int32_t on, uint32_t fade_ms);
+PVB_EXPORT char* pvb_pad_set_gain(int32_t layer, float gain_db);
 PVB_EXPORT char* pvb_keep_awake(int32_t on);
 
 /* Do cache, sem esperar: {"open":false} ou {"open":true,"device":"...","stats":{...}}. */

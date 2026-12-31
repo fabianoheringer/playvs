@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controller/pad_click_player.dart';
 import '../controller/show_controller.dart';
-import '../model/app_data.dart' show Song;
 import '../model/pad_click.dart';
 import '../model/song_info.dart';
 import '../storage/cloud_storage.dart';
@@ -38,7 +37,6 @@ class _PadClickScreenState extends State<PadClickScreen> {
 
   /// Camadas escolhidas: 'app', 'set:Nome' ou caminho de um pad enviado. Cada uma vira um canal.
   final List<String> layers = [];
-  int targetIndex = -1; // música que recebe o pad (-1 = a escolhida na setlist)
   String? note;
   bool _again = false; // um botão foi tocado enquanto gerava: gera de novo ao terminar
 
@@ -177,29 +175,6 @@ class _PadClickScreenState extends State<PadClickScreen> {
     await _toCloud(song.folder);
   }
 
-  /// Música que recebe o pad: a escolhida no seletor, ou a da setlist.
-  Song? get _target => c.songAt(targetIndex >= 0 ? targetIndex : c.selected);
-
-  Future<void> _addToTrack() async {
-    final song = _target;
-    if (song == null) {
-      setState(() => note = 'Escolha uma música da setlist.');
-      return;
-    }
-    // O pad segue o tom da música (o do dia, se ela tem transposição); sem tom, vale o dos botões.
-    final idx = targetIndex >= 0 ? targetIndex : c.selected;
-    final parsed = parseSongKey(c.dayKey(idx) ?? c.keyOf(song));
-    final k = parsed?.$1 ?? key;
-    final m = parsed?.$2 ?? minor;
-    final files = _files(k);
-    if (files == null) return;
-    final names = await player.addToSong(song, files, k, m);
-    if (names.isEmpty) return;
-    setState(() => note =
-        '${names.length == 1 ? 'Canal' : '${names.length} canais'} de pad em ${kKeys[k]}${m ? 'm' : ''} ${names.length == 1 ? 'acrescentado' : 'acrescentados'} a "${song.title}"${parsed == null ? ' (a música não tem tom: usei o dos botões)' : ''}.');
-    await _toCloud(song.folder);
-  }
-
   // ------------------------------------------------------------ envio de pads
 
   Future<void> _uploadFiles() async {
@@ -298,8 +273,6 @@ class _PadClickScreenState extends State<PadClickScreen> {
     layers.removeWhere((l) => !choices.any((ch) => ch.$1 == l));
     final playing = player.playing;
     final err = player.error ?? note;
-    final songs = [for (var i = 0; i < c.entries.length; i++) if (c.songAt(i) != null) i];
-    final targetValue = songs.contains(targetIndex) ? targetIndex : (songs.contains(c.selected) ? c.selected : null);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -408,7 +381,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
         ),
         const SizedBox(height: 12),
         _Section(
-          'Levar para o app',
+          'Criar track',
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             FilledButton.icon(
               key: const Key('pc-new-track'),
@@ -417,32 +390,11 @@ class _PadClickScreenState extends State<PadClickScreen> {
               icon: const Icon(Icons.library_add),
               label: const Text('Criar Track'),
             ),
-            const SizedBox(height: 12),
-            Row(children: [
-              OutlinedButton.icon(
-                key: const Key('pc-add-pad'),
-                style: _btn,
-                onPressed: player.busy || c.isPlaying || targetValue == null ? null : _addToTrack,
-                icon: const Icon(Icons.add),
-                label: const Text('Adicionar na Música'),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DropdownButton<int>(
-                  key: const Key('pc-target'),
-                  isExpanded: true,
-                  value: targetValue,
-                  hint: const Text('Setlist vazia'),
-                  items: [for (final i in songs) DropdownMenuItem(value: i, child: Text('${i + 1}. ${c.songAt(i)!.title}', overflow: TextOverflow.ellipsis))],
-                  onChanged: (v) => setState(() => targetIndex = v ?? -1),
-                ),
-              ),
-            ]),
           ]),
         ),
         if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err, key: const Key('pc-note'))),
         const SizedBox(height: 12),
-        const Text('No Palco, o botão Solo deixa só o click e os pads.', style: TextStyle(color: PvColors.textDim)),
+        const Text('No Palco, o botão Pad liga camadas de pad por cima da música, no tom dela.', style: TextStyle(color: PvColors.textDim)),
       ],
     );
   }
