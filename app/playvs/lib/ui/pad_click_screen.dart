@@ -277,6 +277,8 @@ class _PadClickScreenState extends State<PadClickScreen> {
       if (layers.isEmpty) layers.add(choices.first.$1);
     }
     final playing = player.playing;
+    // Tocando (ou gerando): trava tudo que muda o loop; só Parar e os volumes ficam livres.
+    final locked = player.busy || player.songId != null;
     final err = player.error ?? note;
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -286,14 +288,14 @@ class _PadClickScreenState extends State<PadClickScreen> {
           Wrap(spacing: 16, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.end, children: [
             _Field('BPM', SizedBox(
               width: 90,
-              child: TextField(key: const Key('pc-bpm'), controller: bpm, keyboardType: TextInputType.number),
+              child: TextField(key: const Key('pc-bpm'), enabled: !locked, controller: bpm, keyboardType: TextInputType.number),
             )),
             _Field('Compasso (X/X)', SizedBox(
               width: 90,
-              child: TextField(key: const Key('pc-beats'), controller: timeSig, keyboardType: TextInputType.datetime),
+              child: TextField(key: const Key('pc-beats'), enabled: !locked, controller: timeSig, keyboardType: TextInputType.datetime),
             )),
             Row(mainAxisSize: MainAxisSize.min, children: [
-              Switch(key: const Key('pc-click-on'), value: withClick, onChanged: (v) => setState(() => withClick = v)),
+              Switch(key: const Key('pc-click-on'), value: withClick, onChanged: locked ? null : (v) => setState(() => withClick = v)),
               const Text('Click ligado'),
             ]),
           ]),
@@ -302,15 +304,15 @@ class _PadClickScreenState extends State<PadClickScreen> {
         _Section(
           'Pad  ·  tom ${kKeys[key]} ${minor ? 'menor' : 'maior'}',
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _KeyRow('Maior', false, key, minor, _pick),
+            _KeyRow('Maior', false, key, minor, locked ? null : _pick),
             const SizedBox(height: 8),
-            _KeyRow('Menor', true, key, minor, _pick),
+            _KeyRow('Menor', true, key, minor, locked ? null : _pick),
             const SizedBox(height: 16),
             const Text('Camadas (um canal para cada pad escolhido)', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
             const SizedBox(height: 6),
             PopupMenuButton<String>(
               key: const Key('pc-layers'),
-              enabled: choices.isNotEmpty,
+              enabled: choices.isNotEmpty && !locked,
               tooltip: 'Escolher os pads',
               onSelected: (v) => setState(() => layers.contains(v) ? layers.remove(v) : layers.add(v)),
               itemBuilder: (_) => [
@@ -346,7 +348,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
               OutlinedButton.icon(
                 key: const Key('pc-upload'),
                 style: _btn,
-                onPressed: _upload,
+                onPressed: locked ? null : _upload,
                 icon: const Icon(Icons.upload_file),
                 label: const Text('Enviar pads'),
               ),
@@ -355,7 +357,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
                   TextButton.icon(
                     key: Key('pc-delete-${ch.$1}'),
                     style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-                    onPressed: () => _delete(ch.$1),
+                    onPressed: locked ? null : () => _delete(ch.$1),
                     icon: const Icon(Icons.delete_outline),
                     label: Text('Apagar ${ch.$2}'),
                   ),
@@ -369,7 +371,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
             FilledButton.icon(
               key: const Key('pc-play'),
               style: _btn,
-              onPressed: player.busy ? null : _play,
+              onPressed: locked ? null : _play,
               icon: const Icon(Icons.play_arrow),
               label: Text(player.busy ? 'Gerando...' : 'Tocar'),
             ),
@@ -380,18 +382,10 @@ class _PadClickScreenState extends State<PadClickScreen> {
               icon: const Icon(Icons.stop),
               label: const Text('Parar'),
             ),
-            const Text('Só para ouvir: não cria música. Trocar o tom ou o BPM não corta, faz fade.',
-                style: TextStyle(color: PvColors.textDim)),
-          ]),
-        ),
-        const SizedBox(height: 12),
-        _Section(
-          'Criar track',
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             FilledButton.icon(
               key: const Key('pc-new-track'),
               style: _btn,
-              onPressed: player.busy || c.isPlaying ? null : _createTrack,
+              onPressed: locked || c.isPlaying ? null : _createTrack,
               icon: const Icon(Icons.library_add),
               label: const Text('Criar Track'),
             ),
@@ -428,7 +422,7 @@ class _KeyRow extends StatelessWidget {
   final bool rowMinor;
   final int key_;
   final bool minor;
-  final void Function(int key, bool minor) onPick;
+  final void Function(int key, bool minor)? onPick;
 
   @override
   Widget build(BuildContext context) => Row(children: [
@@ -441,7 +435,7 @@ class _KeyRow extends StatelessWidget {
                 key: Key('pc-key-${kKeys[k]}${rowMinor ? 'm' : ''}'),
                 text: '${kKeys[k]}${rowMinor ? 'm' : ''}',
                 on: key_ == k && minor == rowMinor,
-                onTap: () => onPick(k, rowMinor),
+                onTap: onPick == null ? null : () => onPick!(k, rowMinor),
               ),
             ),
           ),
@@ -452,7 +446,7 @@ class _PadButton extends StatelessWidget {
   const _PadButton({super.key, required this.text, required this.on, required this.onTap});
   final String text;
   final bool on;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => SizedBox(
         height: 64,
@@ -464,7 +458,7 @@ class _PadButton extends StatelessWidget {
             onTap: onTap,
             child: Center(
               child: Text(text,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: on ? Colors.black : PvColors.text)),
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: onTap == null && !on ? PvColors.textDim : (on ? Colors.black : PvColors.text))),
             ),
           ),
         ),

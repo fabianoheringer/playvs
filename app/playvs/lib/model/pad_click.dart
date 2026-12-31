@@ -36,7 +36,7 @@ class PadClickConfig {
     required this.beatsPerBar,
     this.bars = 8,
     this.padFiles = const [null],
-    this.padLevelDb = -14,
+    this.padLevelDb = -11,
     this.clickLevelDb = -8,
     this.withClick = true,
     this.trackSeconds = 0,
@@ -327,7 +327,7 @@ PadClickAudio renderPadClick(PadClickConfig c, {int extra = kRate}) {
 
 /// Pad para uma música inteira: [frames] amostras no tom [keyIndex], com entrada de 2 s e saída de 4 s
 /// (a música é longa; o pad sintetizado ou enviado é um loop de ~20 s costurado e repetido).
-Float32List renderPadForTrack(int keyIndex, bool minor, String? file, int frames, {double levelDb = -14}) {
+Float32List renderPadForTrack(int keyIndex, bool minor, String? file, int frames, {double levelDb = -11}) {
   if (frames < kRate) throw PadClickError('A música é curta demais para um pad.');
   const period = 20 * kRate;
   final base = file == null ? synthPad(keyIndex, minor, period + kRate + 1) : _tileUserPad(readWavMono48k(file), period + kRate + 1);
