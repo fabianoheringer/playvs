@@ -24,6 +24,9 @@ class PadClickPlayer {
   final void Function()? onChanged;
 
   String? songId;
+
+  /// Música escolhida antes do loop temporário: volta a ser a escolhida (e carregada) quando ele sai.
+  int? _before;
   bool busy = false;
   String? error;
 
@@ -74,10 +77,20 @@ class PadClickPlayer {
     if (old == null || c.isPlaying) return;
     final at = [for (var i = 0; i < c.entries.length; i++) if (c.entries[i].songId == old.id) i];
     for (final i in at.reversed) {
-      c.removeEntry(i);
+      c.removeEntry(i, reload: false);
     }
     c.data.songs.remove(old.id);
     _cleanOld(keepCurrent: false);
+    _restore();
+  }
+
+  /// Recarrega no motor a música que estava escolhida antes do loop (senão o motor segue com o loop e
+  /// os ganhos da música real batem em canais que ele não tem: PV_ERR_INVALID_ARG).
+  void _restore() {
+    final b = _before;
+    _before = null;
+    if (c.entries.isEmpty || c.isPlaying) return;
+    c.reselect(b ?? c.selected);
   }
 
   void _fadeIn() {
@@ -107,6 +120,7 @@ class PadClickPlayer {
     busy = true;
     error = null;
     onChanged?.call();
+    if (songId == null) _before = c.selected;
     try {
       validateConfig(cfg);
       final swap = playing;
@@ -129,7 +143,7 @@ class PadClickPlayer {
       if (old != null && !p.equals(old.folder, folder)) {
         final at = [for (var i = 0; i < c.entries.length; i++) if (c.entries[i].songId == old.id) i];
         for (final i in at.reversed) {
-          c.removeEntry(i);
+          c.removeEntry(i, reload: false);
         }
         c.data.songs.remove(old.id);
       }
@@ -151,13 +165,29 @@ class PadClickPlayer {
     } on PadClickError catch (e) {
       error = e.message;
       c.setAllDuck(0);
+      _abandon();
     } catch (e) {
       error = 'Erro ao gerar o loop: $e';
       c.setAllDuck(0);
+      _abandon();
     } finally {
       busy = false;
       onChanged?.call();
     }
+  }
+
+  /// Falhou no meio: o loop temporário não fica na setlist nem no motor.
+  void _abandon() {
+    if (c.isPlaying) return;
+    // Entradas de loop que sobraram na setlist (a falha veio depois de importar a pasta).
+    for (var i = c.entries.length - 1; i >= 0; i--) {
+      final folder = c.songAt(i)?.folder;
+      if (folder != null && p.isWithin(p.join(root), folder) && p.basename(p.dirname(folder)).startsWith('loop-')) {
+        c.removeEntry(i, reload: false);
+      }
+    }
+    songId = null;
+    _restore();
   }
 
   Future<void> _waitStopped({int extraMs = 0}) async {

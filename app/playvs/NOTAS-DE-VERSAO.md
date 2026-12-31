@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.23.13 – 31/12/2026
+- Pad e Click: depois de tocar um pad, a música escolhida volta a ser carregada no motor e a setlist não fica com o loop do pad. Corrige a música que não tocava e o aviso "Ganho de PIANO não aplicado: PV_ERR_INVALID_ARG".
+
 ## 0.23.12 – 31/12/2026
 - Montagem: novo botão "Detectar acordes", ao lado de "Tocar desta seção", que ouve as stems e escreve os acordes só da seção aberta (troca os que já estavam).
 - Acordes pelo áudio: corrigido o caso de várias seções ficarem sem acordes em músicas com mudança de BPM; a análise agora segue as mudanças de BPM.

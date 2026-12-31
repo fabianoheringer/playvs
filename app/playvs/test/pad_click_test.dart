@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/controller/pad_click_player.dart';
+import 'package:playvs/controller/show_controller.dart' show AlertLevel;
 import 'package:playvs/engine/fake_engine.dart';
 import 'package:playvs/model/importer.dart';
 import 'package:playvs/model/pad_click.dart';
@@ -318,5 +319,31 @@ void main() {
     expect(r.c.allDb, lessThan(0));
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     expect(r.c.allDb, 0);
+  });
+
+  test('depois de parar o pad, a música escolhida volta ao motor e a mix dela é aceita', () async {
+    final r = makeRig(songs: 2, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    await r.c.selectSong(1);
+    final player = PadClickPlayer(r.c);
+    final c0 = cfg(bars: 2);
+    final dir = player.folderFor(1);
+    r.engine.folders[dir] = [
+      for (final n in ['click.wav', 'pad.wav'])
+        {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+    ];
+    r.engine.songs[p.join(dir, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click');
+    await player.start(c0);
+    expect(player.playing, isTrue);
+    await player.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(r.c.entries.length, 2);
+    expect(r.c.selected, 1);
+    expect(r.c.loaded, isTrue);
+    expect(r.c.currentSong!.id, r.c.songAt(1)!.id);
+    r.c.setAllDuck(-3);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(r.c.alert?.level == AlertLevel.warning && (r.c.alert?.text ?? '').contains('Ganho'), isFalse);
   });
 }

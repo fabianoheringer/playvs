@@ -509,6 +509,7 @@ class ShowController extends ChangeNotifier {
     segmentStart = i;
     segmentLength = seg.length;
     _segmentEnded = false;
+    _sentGains.clear(); // o motor recomeça com a mix do manifesto: nada do que foi mandado antes vale
     loaded = true;
     poll();
     return true;
@@ -1059,14 +1060,23 @@ class ShowController extends ChangeNotifier {
     return problems;
   }
 
-  void removeEntry(int i) {
+  void removeEntry(int i, {bool reload = true}) {
     if (isPlaying || i < 0 || i >= entries.length) return;
     entries.removeAt(i);
     if (selected >= entries.length) selected = entries.isEmpty ? 0 : entries.length - 1;
     loaded = false;
     save();
-    if (status.open && entries.isNotEmpty) _load(selected);
+    if (reload && status.open && entries.isNotEmpty) _load(selected);
     notifyListeners();
+  }
+
+  /// Volta a carregar no motor a música escolhida (depois de um loop temporário, por exemplo). Parado.
+  Future<void> reselect(int i) async {
+    if (isPlaying || entries.isEmpty) return;
+    selected = i.clamp(0, entries.length - 1);
+    loaded = false;
+    notifyListeners();
+    if (status.open) await _load(selected);
   }
 
   void moveEntry(int from, int to) {
