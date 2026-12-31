@@ -238,7 +238,9 @@ class _OutputsScreenState extends State<OutputsScreen> {
     final info = c.infoOf(song);
     return 'BPM ${chart.bpm.toStringAsFixed(1)} (dados ${info?.bpm?.toStringAsFixed(1) ?? '-'}, análise ${song.analysis?.bpm?.toStringAsFixed(1) ?? '-'}), '
         '${chart.totalBars} compassos = ${secs.round()} s, música ${song.seconds.round()} s, '
-        'mudanças ${chart.tempoChanges.length}, início ${chart.startSeconds.toStringAsFixed(1)} s';
+        'mudanças ${chart.tempoChanges.length}${chart.tempoChanges.isEmpty ? '' : ' (${[for (final ch in chart.tempoChanges) 'c${ch.bar + 1}=${ch.bpm.toStringAsFixed(1)}'].join(', ')})'}, '
+        'início ${chart.startSeconds.toStringAsFixed(1)} s (análise ${song.analysis?.startSeconds?.toStringAsFixed(1) ?? '-'}), '
+        'agora compasso ${(chart.secondsToBeat(c.positionSeconds()) / chart.beatsPerBar).floor() + 1} em ${c.positionSeconds().toStringAsFixed(1)} s';
   }
 
   /// Quantas músicas do app ainda têm a pasta no aparelho (diagnóstico do aviso "pasta sumiu").

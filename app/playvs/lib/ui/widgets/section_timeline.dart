@@ -233,7 +233,7 @@ class _SectionTimelineState extends State<SectionTimeline> with SingleTickerProv
                });
              },
              child: Stack(clipBehavior: Clip.hardEdge, children: [
-              Positioned.fill(child: CustomPaint(painter: _GridPainter(l))),
+              Positioned.fill(child: CustomPaint(painter: _GridPainter(l, {for (final ch in widget.chart.tempoChanges) ch.bar: ch.bpm}))),
               if (widget.waveform != null)
                 Positioned(
                   left: 0,
@@ -401,8 +401,11 @@ class _Block extends StatelessWidget {
 
 /// Grade de compassos: traço em cada um, número a cada 4, embaixo dos blocos.
 class _GridPainter extends CustomPainter {
-  _GridPainter(this.l);
+  _GridPainter(this.l, [this.tempo = const {}]);
   final SectionTimelineLayout l;
+
+  /// Compasso (a partir de 0) onde o BPM muda e o BPM novo: a grade mostra "BPM" nesse compasso.
+  final Map<int, double> tempo;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -423,9 +426,14 @@ class _GridPainter extends CustomPainter {
       final major = b.sectionStart || (b.bar - 1) % every == 0;
       canvas.drawLine(Offset(b.x, 18), Offset(b.x, size.height), b.sectionStart || major ? bold : faint);
       canvas.drawLine(Offset(b.x, 18), Offset(b.x, major ? 8 : 12), major ? strong : thin);
-      if ((b.bar - 1) % every == 0) {
+      final bpm = tempo[b.bar - 1];
+      if (bpm != null) canvas.drawLine(Offset(b.x, 0), Offset(b.x, size.height), Paint()..color = PvColors.warning..strokeWidth = 2);
+      if ((b.bar - 1) % every == 0 || bpm != null) {
         final tp = TextPainter(
-          text: TextSpan(text: '${b.bar}', style: const TextStyle(fontSize: 11, color: PvColors.textDim)),
+          text: TextSpan(
+              text: bpm == null ? '${b.bar}' : '${b.bar} · ${bpm.toStringAsFixed(bpm == bpm.roundToDouble() ? 0 : 1)} BPM',
+              style: TextStyle(fontSize: 11, color: bpm == null ? PvColors.textDim : PvColors.warning,
+                  fontWeight: bpm == null ? FontWeight.normal : FontWeight.w700)),
           textDirection: TextDirection.ltr,
         )..layout();
         tp.paint(canvas, Offset(b.x + 3, 0));
@@ -434,7 +442,7 @@ class _GridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GridPainter old) => old.l.beat != l.beat || old.l.pxPerBeat != l.pxPerBeat || old.l.nowX != l.nowX;
+  bool shouldRepaint(_GridPainter old) => old.tempo.toString() != tempo.toString() || old.l.beat != l.beat || old.l.pxPerBeat != l.pxPerBeat || old.l.nowX != l.nowX;
 }
 
 /// Só os acordes que cabem sem encostar no anterior (na música inteira os blocos são estreitos).

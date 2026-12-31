@@ -286,6 +286,20 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     }
   }
 
+  /// BPM, compasso e mudanças de BPM valem na hora (sem "Salvar"); também vão para a nuvem, para
+  /// os outros aparelhos receberem.
+  Future<void> _cloudPushTiming(Song song) async {
+    final deps = SiteDeps.instance;
+    if (!deps.session.signedIn) return;
+    try {
+      if (await CloudStorage(deps.session).pushTiming(song.folder)) _say('BPM e compasso enviados para a nuvem.');
+    } on SiteException catch (e) {
+      _say('BPM salvo neste aparelho; a nuvem não foi atualizada: ${e.message}', error: true);
+    } catch (e) {
+      _say('BPM salvo neste aparelho; a nuvem não foi atualizada: $e', error: true);
+    }
+  }
+
   /// Seções sugeridas pela stem guia (spec 0006): a pessoa revisa no diálogo e o resultado
   /// substitui as seções do rascunho, que só vai para o disco ao salvar.
   Future<void> _suggestFromGuide(Song song, ChordChart d) async {
@@ -471,6 +485,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
   void _useTempoPlan(Song song, ChordChart d, TempoPlan plan) {
     c.setSongTiming(song, bpm: plan.bpm);
     c.setTempoChanges(song, plan.changes);
+    _cloudPushTiming(song);
     final got = c.chartFor(song);
     setState(() {
       d.bpm = plan.bpm;
@@ -484,6 +499,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     final d = draft;
     if (a == null || d == null) return;
     c.setSongTiming(song, bpm: a.bpm, timeSignature: a.beatsPerBar == null ? null : '${a.beatsPerBar}/4');
+    _cloudPushTiming(song);
     _edit(() {
       if (a.bpm != null) d.bpm = a.bpm!;
       if (a.key != null) d.key = a.key;
@@ -1024,6 +1040,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       return;
     }
     c.setTempoChanges(song, [...d.tempoChanges.where((x) => x.bar != bar), TempoChange(bar, v)]);
+    _cloudPushTiming(song);
     setState(() => d.tempoChanges = c.chartFor(song)?.tempoChanges ?? d.tempoChanges);
     _say('A partir do compasso ${bar + 1}: ${formatBpm(now)} → ${formatBpm(v)} BPM.');
   }
@@ -1055,6 +1072,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
         final v = double.tryParse((await _ask('BPM', formatBpm(d.bpm)) ?? '').replaceAll(',', '.'));
         if (v != null && v >= 20 && v <= 400) {
           c.setSongTiming(song, bpm: v);
+          _cloudPushTiming(song);
           setState(() => d.bpm = v);
         }
       }),
@@ -1071,6 +1089,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             icon: const Icon(Icons.close, size: 18),
             onPressed: () {
               c.setTempoChanges(song, [...d.tempoChanges.where((x) => x.bar != ch.bar)]);
+              _cloudPushTiming(song);
               setState(() => d.tempoChanges = c.chartFor(song)?.tempoChanges ?? const []);
             },
           ),
@@ -1081,6 +1100,7 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
         if (m != null) {
           final n = int.parse(m.group(1)!).clamp(1, 16);
           c.setSongTiming(song, timeSignature: '$n/${m.group(2)}');
+          _cloudPushTiming(song);
           setState(() {
             d.beatsPerBar = n;
             d.beatUnit = int.parse(m.group(2)!);

@@ -498,6 +498,25 @@ class CloudStorage implements LibraryStorage {
     }
   }
 
+  /// Manda para a conta o BPM, o compasso e as mudanças de BPM dos dados da música em [folder]
+  /// (o envio completo não altera uma música que já existe na conta). Devolve false se a música
+  /// não está na conta.
+  Future<bool> pushTiming(String folder) async {
+    final info = readSongInfo(folder);
+    if (info == null) return false;
+    try {
+      await session.sendJson('PATCH', '/api/songs/${Uri.encodeComponent(info.id)}', {
+        if (info.bpm != null) 'bpm': info.bpm,
+        if (info.timeSignature.trim().isNotEmpty) 'timeSignature': info.timeSignature,
+        'extra': {...info.extra, if (info.tempoChanges.isNotEmpty) 'tempoChanges': [for (final c in info.tempoChanges) c.toJson()]},
+      });
+      return true;
+    } on SiteException catch (e) {
+      if (e.status == 404) return false;
+      rethrow;
+    }
+  }
+
   /// Depois dos stems, a cifra (seções, acordes e letras) também sobe, se a pasta tiver uma.
   Future<ChartSync> uploadWithChart(String folder, {Progress? onProgress, CancelToken? cancel}) async {
     await upload(folder, onProgress: onProgress, cancel: cancel);

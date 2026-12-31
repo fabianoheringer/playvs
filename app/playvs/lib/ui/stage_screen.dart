@@ -10,6 +10,7 @@ import '../engine/engine.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/song_info.dart';
+import '../model/tempo_map.dart';
 import 'theme.dart';
 import 'widgets/chord_strip.dart';
 import 'widgets/hold_button.dart';
@@ -88,7 +89,7 @@ ChordChart _gridOnly(Song? song) {
     beatsPerBar: ts != null ? int.parse(ts.group(1)!) : a?.beatsPerBar ?? 4,
     beatUnit: ts == null ? 4 : int.parse(ts.group(2)!),
     startSeconds: a?.startSeconds ?? 0,
-  );
+  )..tempoChanges = normalizeTempoChanges(info?.tempoChanges ?? const [], info?.bpm?.toDouble() ?? a?.bpm ?? 120);
 }
 
 class _Panel extends StatelessWidget {

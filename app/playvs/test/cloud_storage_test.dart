@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/engine/fake_engine.dart';
 import 'package:playvs/model/song_info.dart';
+import 'package:playvs/model/tempo_map.dart';
 import 'package:playvs/storage/cloud_storage.dart';
 import 'package:playvs/storage/secret_box.dart';
 import 'package:playvs/storage/site_session.dart';
@@ -26,6 +27,7 @@ class FakeSite {
   final uploaded = <String, List<int>>{}; // nome -> bytes recebidos
   final ready = <String>{};
   final deleted = <String>[]; // arquivos apagados da nuvem
+  Map<String, dynamic>? patched; // PATCH dos dados da música
   String chartText = '';
   int chartRev = 0;
   String get base => 'http://localhost:${server.port}';
@@ -96,6 +98,11 @@ class FakeSite {
         kinds[Uri.decodeComponent(path.split('/')[5]).substring(2)] = (jsonDecode(body) as Map)['kind'] as String;
         return json({'ok': true});
       }
+      if (path == '/api/songs/m1' && r.method == 'PATCH') {
+        patched = jsonDecode(body) as Map<String, dynamic>;
+        return json({'musica': {'id': 'm1'}});
+      }
+      if (path == '/api/songs/fora' && r.method == 'PATCH') return json({'error': 'nao_encontrada'}, 404);
       if (path == '/api/songs') {
         return json({
           'musicas': [
@@ -395,6 +402,20 @@ void main() {
       expect(await cloud.pushChart(dest, 'm1'), ChartSync.pushed);
       expect(site.chartText, 'minha, salva por último');
       expect(site.chartRev, 8);
+    });
+
+    test('BPM e mudanças de BPM editados no app vão para a nuvem (pushTiming)', () async {
+      await session.signIn('a@ex.com', 'senha-correta');
+      final dir = Directory(p.join(tmp.path, 'tempo'))..createSync();
+      writeSongInfo(dir.path, SongInfo(id: 'm1', title: 'T', bpm: 127.93, timeSignature: '4/4',
+          tempoChanges: [const TempoChange(16, 72)]));
+      expect(await CloudStorage(session).pushTiming(dir.path), isTrue);
+      expect(site.patched!['bpm'], 127.93);
+      expect(site.patched!['timeSignature'], '4/4');
+      expect((site.patched!['extra'] as Map)['tempoChanges'], [{'bar': 16, 'bpm': 72.0}]);
+      // Música que não está na conta: nada a fazer, sem erro.
+      writeSongInfo(dir.path, SongInfo(id: 'fora', title: 'T'));
+      expect(await CloudStorage(session).pushTiming(dir.path), isFalse);
     });
 
     test('abrir o app puxa a cifra salva depois em outro aparelho, sem perder salvamento local não enviado', () async {
