@@ -509,6 +509,8 @@ class ShowController extends ChangeNotifier {
     segmentStart = i;
     segmentLength = seg.length;
     _segmentEnded = false;
+    _loadedPaths = paths;
+    _sentGains.clear(); // o motor recomeça com a mix do manifesto: nada do que foi mandado antes vale
     loaded = true;
     poll();
     return true;
@@ -829,7 +831,66 @@ class ShowController extends ChangeNotifier {
     if (song != null && loaded && status.open) _sendMix(song);
   }
 
+  /// Troca de música tocando (duplo toque no cartão): a atual sai com fade até o fim do compasso e a
+  /// escolhida entra com fade de entrada. Parado, só escolhe.
+  bool switching = false;
+  Timer? _switchRamp;
+
+  Future<void> switchTo(int i) async {
+    if (switching || i < 0 || i >= entries.length) return;
+    if (!isPlaying) {
+      await selectSong(i);
+      return;
+    }
+    if (i == currentIndex) return;
+    switching = true;
+    try {
+      final song = currentSong;
+      final chart = song == null ? null : chartFor(song);
+      var ms = 1500;
+      if (chart != null) {
+        final pos = positionSeconds();
+        final bar = (chart.secondsToBeat(pos) / chart.beatsPerBar).floor() + 1;
+        ms = ((chart.beatToSeconds(bar * chart.beatsPerBar.toDouble()) - pos) * 1000).round().clamp(300, 10000);
+      }
+      await engine.clearJump();
+      cues.reset();
+      final r = await engine.fadeStop(ms);
+      if (!r.ok) {
+        showAlert(StatusAlert(AlertLevel.warning, 'Não consegui trocar de música: ${r.error}'));
+        return;
+      }
+      for (var t = 0; t < (ms + 1500) ~/ 25 && isPlaying; t++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        poll();
+      }
+      if (isPlaying || !await selectSong(i)) return;
+      _switchRamp?.cancel();
+      var db = -60.0;
+      setAllDuck(db);
+      await play();
+      const stepMs = 40, fadeInMs = 900;
+      _switchRamp = Timer.periodic(const Duration(milliseconds: stepMs), (t) {
+        db += 60.0 / (fadeInMs / stepMs);
+        if (db >= 0) {
+          db = 0;
+          t.cancel();
+        }
+        setAllDuck(db);
+      });
+    } finally {
+      switching = false;
+      notifyListeners();
+    }
+  }
+
+  /// Manifestos que estão na playlist do motor agora (a última carga que deu certo).
+  List<String> _loadedPaths = const [];
+
   void _sendMix(Song song) {
+    // O motor só aceita ganho de canal da música que ele tem carregada: de outra música dá
+    // PV_ERR_INVALID_ARG. Se ela não está na playlist dele, não manda nada (a mix vai na próxima carga).
+    if (!_loadedPaths.contains(song.manifestPath)) return;
     final gains = effectiveGains(song, duckDb: duckDb, allDb: allDb);
     for (final e in gains.entries) {
       final key = '${song.id}/${e.key}';
@@ -840,7 +901,8 @@ class ShowController extends ChangeNotifier {
           _sentGains[key] = e.value;
         } else {
           _sentGains.remove(key);
-          alert = StatusAlert(AlertLevel.warning, 'Ganho de ${e.key} não aplicado: ${r.error}');
+          alert = StatusAlert(AlertLevel.warning,
+              'Ganho de ${e.key} não aplicado em "${song.title}": ${r.error} (motor com ${_loadedPaths.length} música(s) carregada(s), tocando a ${status.songIndex + 1}ª)');
           notifyListeners();
         }
       });
@@ -1006,14 +1068,23 @@ class ShowController extends ChangeNotifier {
     return problems;
   }
 
-  void removeEntry(int i) {
+  void removeEntry(int i, {bool reload = true}) {
     if (isPlaying || i < 0 || i >= entries.length) return;
     entries.removeAt(i);
     if (selected >= entries.length) selected = entries.isEmpty ? 0 : entries.length - 1;
     loaded = false;
     save();
-    if (status.open && entries.isNotEmpty) _load(selected);
+    if (reload && status.open && entries.isNotEmpty) _load(selected);
     notifyListeners();
+  }
+
+  /// Volta a carregar no motor a música escolhida (depois de um loop temporário, por exemplo). Parado.
+  Future<void> reselect(int i) async {
+    if (isPlaying || entries.isEmpty) return;
+    selected = i.clamp(0, entries.length - 1);
+    loaded = false;
+    notifyListeners();
+    if (status.open) await _load(selected);
   }
 
   void moveEntry(int from, int to) {

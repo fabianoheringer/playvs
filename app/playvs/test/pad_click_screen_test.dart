@@ -24,7 +24,7 @@ void main() {
     }
     // botões grandes para o palco
     expect(tester.getSize(find.byKey(const Key('pc-key-D'))).height, greaterThanOrEqualTo(56));
-    for (final k in ['pc-bpm', 'pc-beats', 'pc-upload', 'pc-play', 'pc-stop', 'pc-new-track', 'pc-add-pad', 'pc-layer-app']) {
+    for (final k in ['pc-bpm', 'pc-beats', 'pc-upload', 'pc-play', 'pc-stop', 'pc-new-track', 'pc-add-pad', 'pc-layers']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
     // um botão só; a pessoa escolhe arquivos ou pasta

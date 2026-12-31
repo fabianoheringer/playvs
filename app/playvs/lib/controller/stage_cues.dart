@@ -68,6 +68,9 @@ class StageCues {
   bool solo = false;
   String? soloTarget;
 
+  /// Começo (em batidas) da repetição escolhida da seção alvo; nulo = a menu escolheu só pelo nome.
+  double? targetBeat;
+
   /// Solo desligando: o pulo para [soloTarget] está marcado e a banda volta quando ele acontecer.
   bool soloReturning = false;
 
@@ -148,7 +151,8 @@ class StageCues {
 
   /// Troca para a seção [name] quando a seção que toca agora terminar. Com a seção repetida na
   /// música, vai para a próxima que ainda não tocou; se não há, para a primeira.
-  Future<void> jumpTo(String name) async {
+  Future<void> jumpTo(String name, {double? startBeat}) async {
+    targetBeat = startBeat;
     if (solo && !soloReturning) {
       if (!available || !names.contains(name)) return;
       soloTarget = name;
@@ -160,8 +164,21 @@ class StageCues {
     if (!available || from == null) return;
     final matches = [for (final s in t) if (s.name == name) s];
     if (matches.isEmpty) return;
-    final target = matches.firstWhere((s) => s.startFrame >= from, orElse: () => matches.first);
+    final exact = _byBeat(matches, startBeat);
+    final target = exact ?? matches.firstWhere((s) => s.startFrame >= from, orElse: () => matches.first);
     await _jump(target, from);
+  }
+
+  /// A repetição de [matches] que começa em [beat] (a que o usuário tocou); nulo se não há.
+  CueSection? _byBeat(List<CueSection> matches, double? beat) {
+    final song = c.currentSong;
+    final chart = song == null ? null : c.chartFor(song);
+    if (beat == null || chart == null) return null;
+    final frame = _frame(chart, beat);
+    for (final s in matches) {
+      if ((s.startFrame - frame).abs() <= 2) return s;
+    }
+    return null;
   }
 
   Future<void> _jump(CueSection target, int fromFrame) async {
@@ -297,7 +314,8 @@ class StageCues {
     }
     final name = soloTarget;
     final t = timeline();
-    final target = name == null ? null : t.where((s) => s.name == name).fold<CueSection?>(null, (a, s) => a ?? s);
+    final named = name == null ? const <CueSection>[] : [for (final s in t) if (s.name == name) s];
+    final target = named.isEmpty ? null : (_byBeat(named, targetBeat) ?? named.first);
     final from = target == null ? null : _nextBarFrame();
     if (target == null || from == null || from == target.startFrame || !available) {
       _soloOff();

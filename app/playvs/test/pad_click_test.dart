@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:playvs/controller/pad_click_player.dart';
+import 'package:playvs/controller/show_controller.dart' show AlertLevel;
 import 'package:playvs/engine/fake_engine.dart';
 import 'package:playvs/model/importer.dart';
 import 'package:playvs/model/pad_click.dart';
@@ -213,6 +214,15 @@ void main() {
     expect(roleForFile('padrao.wav'), 'padrao');
   });
 
+  test('track criada toca por 10 minutos: o loop se repete, não para no fim do trecho', () {
+    final cfg = PadClickConfig(keyIndex: 2, minor: false, bpm: 120, beatsPerBar: 4, bars: 2, padFiles: [null], trackSeconds: 600);
+    final a = renderPadClick(cfg);
+    expect(a.click.length, greaterThanOrEqualTo(600 * kRate));
+    expect(a.pads.single.length, a.click.length);
+    // repete exatamente o loop: duas voltas depois a amostra é igual
+    expect(a.pads.single[1000 + 3 * cfg.loopFrames], a.pads.single[1000]);
+  });
+
   test('criar track Click + Pad: pasta própria, click e duas camadas, na setlist', () async {
     final r = makeRig(songs: 1, seconds: 30);
     addTearDown(r.dispose);
@@ -229,6 +239,23 @@ void main() {
     expect(song, isNotNull);
     expect(song!.stems.map((s) => s.role).toList(), ['click', 'pad', 'pad']);
     expect(r.c.entries.length, 2);
+  });
+
+  test('pad enviado curto (3 s) adicionado à música cobre a música inteira, em loop', () {
+    final x = Float32List(3 * kRate);
+    for (var i = 0; i < x.length; i++) {
+      x[i] = 0.3 * math.sin(2 * math.pi * 110 * i / kRate);
+    }
+    final dir = Directory.systemTemp.createTempSync('pad-curto');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final f = File(p.join(dir.path, 'curto.wav'))..writeAsBytesSync(wavFloat32(x));
+    final frames = 90 * kRate;
+    final out = renderPadForTrack(2, false, f.path, frames);
+    expect(out.length, frames);
+    // no meio e perto do fim da música ainda há som
+    double peak(int a, int b) => [for (var i = a; i < b; i++) out[i].abs()].reduce(math.max);
+    expect(peak(45 * kRate, 46 * kRate), greaterThan(0.01));
+    expect(peak(80 * kRate, 82 * kRate), greaterThan(0.01));
   });
 
   test('adicionar pad numa música: canais novos no tom dela, do tamanho dela, sem mexer nos outros', () async {
@@ -292,5 +319,54 @@ void main() {
     expect(r.c.allDb, lessThan(0));
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     expect(r.c.allDb, 0);
+  });
+
+  test('depois de parar o pad, a música escolhida volta ao motor e a mix dela é aceita', () async {
+    final r = makeRig(songs: 2, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    await r.c.selectSong(1);
+    final player = PadClickPlayer(r.c);
+    final c0 = cfg(bars: 2);
+    final dir = player.folderFor(1);
+    r.engine.folders[dir] = [
+      for (final n in ['click.wav', 'pad.wav'])
+        {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+    ];
+    r.engine.songs[p.join(dir, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click');
+    await player.start(c0);
+    expect(player.playing, isTrue);
+    await player.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(r.c.entries.length, 2);
+    expect(r.c.selected, 1);
+    expect(r.c.loaded, isTrue);
+    expect(r.c.currentSong!.id, r.c.songAt(1)!.id);
+    r.c.setAllDuck(-3);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(r.c.alert?.level == AlertLevel.warning && (r.c.alert?.text ?? '').contains('Ganho'), isFalse);
+  });
+
+  test('pad sozinho com uma música na lista: nenhum ganho vai para canal que o motor não tem', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final player = PadClickPlayer(r.c);
+    final c0 = cfg(bars: 2);
+    final dir = player.folderFor(1);
+    r.engine.folders[dir] = [
+      for (final n in ['click.wav', 'pad.wav'])
+        {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+    ];
+    r.engine.songs[p.join(dir, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click', stems: [
+      {'id': 'click', 'role': 'click', 'bus': 0},
+      {'id': 'pad', 'role': 'pad', 'bus': 0},
+    ]);
+    await player.start(c0);
+    await Future<void>.delayed(const Duration(milliseconds: 1300));
+    expect(player.error, isNull);
+    expect(player.playing, isTrue);
+    expect(r.c.alert?.text ?? '', isNot(contains('Ganho')));
+    expect(r.engine.gainCalls.where((g) => g.startsWith('PIANO')), isEmpty);
   });
 }

@@ -267,6 +267,13 @@ class FakeEngine implements Engine {
   @override
   Future<EngineResult> setStemGain(String stemId, double gainDb) async {
     gainCalls.add('$stemId:${gainDb.toStringAsFixed(1)}');
+    // Como o motor real: o canal tem de existir na música que está carregada (quando se conhecem os canais).
+    if (_playlist.isNotEmpty) {
+      final stems = songs[_playlist[_song]]?.stems ?? const [];
+      if (stems.isNotEmpty && !stems.any((x) => x['id'] == stemId)) {
+        return EngineResult.error('PV_ERR_INVALID_ARG', 'canal $stemId não existe na música carregada');
+      }
+    }
     gains[stemId] = gainDb;
     return EngineResult.ok();
   }

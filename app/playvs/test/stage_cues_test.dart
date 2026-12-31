@@ -23,6 +23,18 @@ Future<Rig> tocando({int seconds = 120}) async {
   return r;
 }
 
+// Refrão três vezes: 0–8 s Verso, 8–16 Refrão, 16–24 Verso, 24–32 Refrão, 32–40 Ponte, 40–48 Refrão.
+const _repeated = 'tom: D\nbpm: 60\ncompasso: 4/4\ninicio: 0\n'
+    '[Verso]\n| D | G |\n[Refrão]\n| G | D |\n[Verso]\n| D | G |\n[Refrão]\n| G | D |\n[Ponte]\n| Bm | A |\n[Refrão]\n| G | D |\n';
+
+Future<Rig> tocandoRepetida() async {
+  final r = makeRig(songs: 2, seconds: 120);
+  await r.c.openDevice();
+  expect(r.c.loadChartText(r.c.songAt(0)!, _repeated), isNull);
+  await r.c.play();
+  return r;
+}
+
 void anda(Rig r, double seconds) {
   r.engine.advance((seconds * 48000).round());
   r.c.poll();
@@ -54,6 +66,43 @@ void main() {
     expect(r.c.cues.pendingTarget, isNull);
     expect(r.c.status.songPositionSample, inInclusiveRange(33 * f, 34 * f));
     expect(r.c.cues.currentName, 'Ponte');
+  });
+
+  test('seção repetida: tocar na terceira vez do Refrão pula para ela, não para a primeira', () async {
+    final r = await tocandoRepetida();
+    addTearDown(r.dispose);
+    anda(r, 1.0);
+    final t = r.c.cues.timeline();
+    final third = t.where((s) => s.name == 'Refrão').toList()[2];
+    expect(third.startFrame, 40 * f);
+    await r.c.cues.jumpTo('Refrão', startBeat: 40);
+    expect(r.engine.jumpCalls.single.endsWith('>${40 * f}'), isTrue, reason: r.engine.jumpCalls.toString());
+  });
+
+  test('Solo com seção repetida: o alvo é a repetição tocada', () async {
+    final r = await tocandoRepetida();
+    addTearDown(r.dispose);
+    r.c.cues.soloFadeMs = 0;
+    anda(r, 1.0);
+    await r.c.cues.soloPress();
+    await r.c.cues.jumpTo('Refrão', startBeat: 24);
+    await r.c.cues.soloPress();
+    expect(r.engine.jumpCalls.single.endsWith('>${24 * f}'), isTrue, reason: r.engine.jumpCalls.toString());
+  });
+
+  test('duplo toque em outra música: a atual sai com fade e a escolhida entra', () async {
+    final r = await tocando();
+    addTearDown(r.dispose);
+    anda(r, 5.0);
+    final done = r.c.switchTo(1);
+    for (var i = 0; i < 40 && r.c.isPlaying; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      anda(r, 0.5);
+    }
+    await done;
+    expect(r.engine.calls.any((c) => c.startsWith('fade_stop')), isTrue);
+    expect(r.c.currentIndex, 1);
+    expect(r.c.isPlaying, isTrue);
   });
 
   test('perto demais do fim da seção, usa o compasso seguinte', () async {
