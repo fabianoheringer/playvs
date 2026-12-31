@@ -88,6 +88,17 @@ class PadLayers extends ChangeNotifier {
     await sync();
   }
 
+  /// Desliga todas as camadas da música atual (com o fade de sempre) e guarda a escolha vazia.
+  Future<void> turnAllOff() async {
+    final s = song;
+    if (s == null || s.padLayers.isEmpty) return;
+    note = null;
+    s.padLayers.clear();
+    c.save();
+    notifyListeners();
+    await sync();
+  }
+
   /// Ganho (dB) da camada [id] na música atual; salvo na mix da música.
   double gainOf(String id) => song?.mix['pad:$id']?.gainDb ?? 0;
 
