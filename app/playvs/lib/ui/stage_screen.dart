@@ -432,9 +432,9 @@ class _SetlistStripState extends State<_SetlistStrip> {
       scrollDirection: Axis.horizontal,
       buildDefaultDragHandles: false,
       itemCount: entries.length,
-      onReorder: (from, to) {
+      onReorderItem: (from, to) {
         if (c.isPlaying) return;
-        c.moveEntry(from, to > from ? to - 1 : to);
+        c.moveEntry(from, to);
       },
       itemBuilder: (context, i) {
         final song = c.songAt(i);
