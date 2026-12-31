@@ -829,6 +829,59 @@ class ShowController extends ChangeNotifier {
     if (song != null && loaded && status.open) _sendMix(song);
   }
 
+  /// Troca de música tocando (duplo toque no cartão): a atual sai com fade até o fim do compasso e a
+  /// escolhida entra com fade de entrada. Parado, só escolhe.
+  bool switching = false;
+  Timer? _switchRamp;
+
+  Future<void> switchTo(int i) async {
+    if (switching || i < 0 || i >= entries.length) return;
+    if (!isPlaying) {
+      await selectSong(i);
+      return;
+    }
+    if (i == currentIndex) return;
+    switching = true;
+    try {
+      final song = currentSong;
+      final chart = song == null ? null : chartFor(song);
+      var ms = 1500;
+      if (chart != null) {
+        final pos = positionSeconds();
+        final bar = (chart.secondsToBeat(pos) / chart.beatsPerBar).floor() + 1;
+        ms = ((chart.beatToSeconds(bar * chart.beatsPerBar.toDouble()) - pos) * 1000).round().clamp(300, 10000);
+      }
+      await engine.clearJump();
+      cues.reset();
+      final r = await engine.fadeStop(ms);
+      if (!r.ok) {
+        showAlert(StatusAlert(AlertLevel.warning, 'Não consegui trocar de música: ${r.error}'));
+        return;
+      }
+      for (var t = 0; t < (ms + 1500) ~/ 25 && isPlaying; t++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        poll();
+      }
+      if (isPlaying || !await selectSong(i)) return;
+      _switchRamp?.cancel();
+      var db = -60.0;
+      setAllDuck(db);
+      await play();
+      const stepMs = 40, fadeInMs = 900;
+      _switchRamp = Timer.periodic(const Duration(milliseconds: stepMs), (t) {
+        db += 60.0 / (fadeInMs / stepMs);
+        if (db >= 0) {
+          db = 0;
+          t.cancel();
+        }
+        setAllDuck(db);
+      });
+    } finally {
+      switching = false;
+      notifyListeners();
+    }
+  }
+
   void _sendMix(Song song) {
     final gains = effectiveGains(song, duckDb: duckDb, allDb: allDb);
     for (final e in gains.entries) {

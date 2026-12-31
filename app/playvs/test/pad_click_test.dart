@@ -213,6 +213,15 @@ void main() {
     expect(roleForFile('padrao.wav'), 'padrao');
   });
 
+  test('track criada toca por 10 minutos: o loop se repete, não para no fim do trecho', () {
+    final cfg = PadClickConfig(keyIndex: 2, minor: false, bpm: 120, beatsPerBar: 4, bars: 2, padFiles: [null], trackSeconds: 600);
+    final a = renderPadClick(cfg);
+    expect(a.click.length, greaterThanOrEqualTo(600 * kRate));
+    expect(a.pads.single.length, a.click.length);
+    // repete exatamente o loop: duas voltas depois a amostra é igual
+    expect(a.pads.single[1000 + 3 * cfg.loopFrames], a.pads.single[1000]);
+  });
+
   test('criar track Click + Pad: pasta própria, click e duas camadas, na setlist', () async {
     final r = makeRig(songs: 1, seconds: 30);
     addTearDown(r.dispose);
@@ -229,6 +238,23 @@ void main() {
     expect(song, isNotNull);
     expect(song!.stems.map((s) => s.role).toList(), ['click', 'pad', 'pad']);
     expect(r.c.entries.length, 2);
+  });
+
+  test('pad enviado curto (3 s) adicionado à música cobre a música inteira, em loop', () {
+    final x = Float32List(3 * kRate);
+    for (var i = 0; i < x.length; i++) {
+      x[i] = 0.3 * math.sin(2 * math.pi * 110 * i / kRate);
+    }
+    final dir = Directory.systemTemp.createTempSync('pad-curto');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final f = File(p.join(dir.path, 'curto.wav'))..writeAsBytesSync(wavFloat32(x));
+    final frames = 90 * kRate;
+    final out = renderPadForTrack(2, false, f.path, frames);
+    expect(out.length, frames);
+    // no meio e perto do fim da música ainda há som
+    double peak(int a, int b) => [for (var i = a; i < b; i++) out[i].abs()].reduce(math.max);
+    expect(peak(45 * kRate, 46 * kRate), greaterThan(0.01));
+    expect(peak(80 * kRate, 82 * kRate), greaterThan(0.01));
   });
 
   test('adicionar pad numa música: canais novos no tom dela, do tamanho dela, sem mexer nos outros', () async {

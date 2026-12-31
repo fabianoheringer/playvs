@@ -39,6 +39,7 @@ class PadClickConfig {
     this.padLevelDb = -14,
     this.clickLevelDb = -8,
     this.withClick = true,
+    this.trackSeconds = 0,
   });
   final int keyIndex; // índice em kKeys
   final bool minor;
@@ -52,6 +53,23 @@ class PadClickConfig {
   final double padLevelDb;
   final double clickLevelDb;
   final bool withClick;
+
+  /// Para criar uma track: duração mínima do áudio gravado (o loop de [bars] compassos se repete até aí).
+  /// 0 = só um loop (o motor repete por pulo).
+  final int trackSeconds;
+
+  PadClickConfig withTrackSeconds(int seconds) => PadClickConfig(
+        keyIndex: keyIndex,
+        minor: minor,
+        bpm: bpm,
+        beatsPerBar: beatsPerBar,
+        bars: bars,
+        padFiles: padFiles,
+        padLevelDb: padLevelDb,
+        clickLevelDb: clickLevelDb,
+        withClick: withClick,
+        trackSeconds: seconds,
+      );
 
   /// Quadros de um loop (compassos inteiros).
   int get loopFrames => (bars * beatsPerBar * 60.0 / bpm * kRate).round();
@@ -281,7 +299,8 @@ class PadClickAudio {
 PadClickAudio renderPadClick(PadClickConfig c, {int extra = kRate}) {
   validateConfig(c);
   final period = c.loopFrames;
-  final total = period + extra;
+  final laps = c.trackSeconds > 0 ? (c.trackSeconds * kRate / period).ceil() : 1;
+  final total = period * laps + extra;
   final g = math.pow(10, c.padLevelDb / 20).toDouble();
   final pads = <Float32List>[];
   for (final file in c.padFiles) {

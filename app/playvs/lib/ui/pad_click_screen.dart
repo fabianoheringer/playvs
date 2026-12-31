@@ -37,7 +37,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
   final bpm = TextEditingController(text: '72');
 
   /// Camadas escolhidas: 'app', 'set:Nome' ou caminho de um pad enviado. Cada uma vira um canal.
-  final List<String> layers = ['app'];
+  final List<String> layers = [];
   int targetIndex = -1; // música que recebe o pad (-1 = a escolhida na setlist)
   String? note;
   bool _again = false; // um botão foi tocado enquanto gerava: gera de novo ao terminar
@@ -82,9 +82,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
   List<String?>? _files(int k) {
     final out = <String?>[];
     for (final l in layers) {
-      if (l == 'app') {
-        out.add(null);
-      } else if (l.startsWith('set:')) {
+      if (l.startsWith('set:')) {
         final f = padFileForSet(dataDir, l.substring(4), k);
         if (f == null) {
           setState(() => note = 'O conjunto "${l.substring(4)}" não tem o tom ${kKeys[k]}.');
@@ -119,8 +117,8 @@ class _PadClickScreenState extends State<PadClickScreen> {
   Future<void> _play() async {
     final cfg = _config();
     if (cfg == null) return;
-    if (cfg.padFiles.isEmpty && !cfg.withClick) {
-      setState(() => note = 'Ligue o click ou escolha um pad.');
+    if (cfg.padFiles.isEmpty) {
+      setState(() => note = 'Carregue um pad (Enviar pads) e escolha-o em Camadas.');
       return;
     }
     setState(() => note = null);
@@ -294,7 +292,6 @@ class _PadClickScreenState extends State<PadClickScreen> {
     final setRe = RegExp(r' \[[A-G][#b]?\]$');
     final pads = [for (final x in listUserPads(dataDir)) if (!setRe.hasMatch(x.name)) x];
     final choices = <(String, String)>[
-      ('app', 'Pad do app'),
       for (final n in sets.keys) ('set:$n', '$n (por tom)'),
       for (final x in pads) (x.path, x.name),
     ];
@@ -333,15 +330,39 @@ class _PadClickScreenState extends State<PadClickScreen> {
             const SizedBox(height: 16),
             const Text('Camadas (um canal para cada pad escolhido)', style: TextStyle(fontSize: 12, color: PvColors.textDim)),
             const SizedBox(height: 6),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final ch in choices)
-                FilterChip(
-                  key: Key('pc-layer-${ch.$1}'),
-                  label: Text(ch.$2),
-                  selected: layers.contains(ch.$1),
-                  onSelected: (v) => setState(() => v ? layers.add(ch.$1) : layers.remove(ch.$1)),
-                ),
-            ]),
+            PopupMenuButton<String>(
+              key: const Key('pc-layers'),
+              enabled: choices.isNotEmpty,
+              tooltip: 'Escolher os pads',
+              onSelected: (v) => setState(() => layers.contains(v) ? layers.remove(v) : layers.add(v)),
+              itemBuilder: (_) => [
+                for (final ch in choices)
+                  CheckedPopupMenuItem<String>(
+                    key: Key('pc-layer-${ch.$1}'),
+                    value: ch.$1,
+                    checked: layers.contains(ch.$1),
+                    child: Text(ch.$2),
+                  ),
+              ],
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(border: Border.all(color: PvColors.line), borderRadius: BorderRadius.circular(8)),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                      choices.isEmpty
+                          ? 'Nenhum pad carregado'
+                          : layers.isEmpty
+                              ? 'Escolher pads'
+                              : [for (final ch in choices) if (layers.contains(ch.$1)) ch.$2].join(', '),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Icon(Icons.arrow_drop_down),
+                ]),
+              ),
+            ),
             const SizedBox(height: 8),
             Wrap(spacing: 12, runSpacing: 8, children: [
               OutlinedButton.icon(
@@ -352,7 +373,7 @@ class _PadClickScreenState extends State<PadClickScreen> {
                 label: const Text('Enviar pads'),
               ),
               for (final ch in choices)
-                if (ch.$1 != 'app' && layers.contains(ch.$1))
+                if (layers.contains(ch.$1))
                   TextButton.icon(
                     key: Key('pc-delete-${ch.$1}'),
                     style: TextButton.styleFrom(minimumSize: const Size(0, 48)),

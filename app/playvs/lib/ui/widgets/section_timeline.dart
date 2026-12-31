@@ -141,6 +141,7 @@ class SectionTimeline extends StatefulWidget {
     this.waveform,
     this.onSection,
     this.pendingSection,
+    this.pendingStartBeat,
     this.doubleTapToSelect = false,
   });
 
@@ -150,10 +151,13 @@ class SectionTimeline extends StatefulWidget {
   final Waveform? waveform;
 
   /// Toque num bloco: troca para a seção quando a atual terminar. Sem isso, os blocos são só visuais.
-  final void Function(String name)? onSection;
+  final void Function(String name, double startBeat)? onSection;
 
   /// Seção já pedida e esperando o fim do compasso.
   final String? pendingSection;
+
+  /// Começo da repetição escolhida; sem ele, todas as seções de mesmo nome aparecem marcadas.
+  final double? pendingStartBeat;
 
   /// Com o Solo ligado, escolher a seção pede dois toques (um só pode ser um esbarrão ao navegar).
   final bool doubleTapToSelect;
@@ -256,10 +260,11 @@ class _SectionTimelineState extends State<SectionTimeline> with SingleTickerProv
                   child: GestureDetector(
                     key: Key('timeline-section-${b.index}'),
                     behavior: HitTestBehavior.opaque,
-                    onTap: widget.onSection == null || widget.doubleTapToSelect ? null : () => widget.onSection!(b.section.name),
+                    onTap: widget.onSection == null || widget.doubleTapToSelect ? null : () => widget.onSection!(b.section.name, b.section.startBeat),
                     onDoubleTap:
-                        widget.onSection == null || !widget.doubleTapToSelect ? null : () => widget.onSection!(b.section.name),
-                    child: _Block(block: b, layout: l, pending: widget.pendingSection == b.section.name),
+                        widget.onSection == null || !widget.doubleTapToSelect ? null : () => widget.onSection!(b.section.name, b.section.startBeat),
+                    child: _Block(block: b, layout: l, pending: widget.pendingSection == b.section.name &&
+                        (widget.pendingStartBeat == null || (widget.pendingStartBeat! - b.section.startBeat).abs() < 0.01)),
                   ),
                 ),
               if (widget.chordLabel != null && box.maxHeight >= 110)
