@@ -99,10 +99,25 @@ Future<ChordFrames> _analyzeInIsolate(
   }
 }
 
+/// Só a seção [entry] da cifra, na primeira vez que toca, como seção própria (sem "destoa"): o
+/// botão da seção troca os acordes dela, mesmo que já tivesse algum.
+ChordProposal _onlyThisSection(ChordProposal pr, int entry) {
+  final mine = pr.sections.where((s) => s.entryIndex == entry).toList();
+  final first = mine.isEmpty ? <ProposedSection>[] : [mine.first];
+  for (final x in first) {
+    x.distinct = false;
+  }
+  return ChordProposal(grid: pr.grid, key: pr.key, warnings: pr.warnings, sections: first);
+}
+
 /// A grade que a análise usa: a da cifra, ou a do click detectado (R3). Nula, com o motivo.
 (ChordGrid?, String?) chordGridFor(Song song, ChordChart? chart) {
   if (chart != null) {
-    return (ChordGrid(bpm: chart.bpm, beatsPerBar: chart.beatsPerBar, startSeconds: chart.startSeconds), null);
+    return (ChordGrid(
+          bpm: chart.bpm,
+          beatsPerBar: chart.beatsPerBar,
+          startSeconds: chart.startSeconds,
+          tempoChanges: chart.tempoChanges), null);
   }
   final a = song.analysis;
   if (a?.bpm != null && a!.bpmSource == 'click' && a.startSeconds != null) {
@@ -125,6 +140,7 @@ Future<ChordChart?> showChordAudioDialog(
   required ValueListenable<bool> playing,
   Future<void> Function(double seconds)? onListen,
   ChordAudioDeps? deps,
+  int? onlySection,
 }) {
   return showDialog<ChordChart>(
     context: context,
@@ -134,6 +150,7 @@ Future<ChordChart?> showChordAudioDialog(
       chart: chart,
       playing: playing,
       onListen: onListen,
+      onlySection: onlySection,
       deps: deps ?? ChordAudioDeps.instance,
     ),
   );
@@ -147,12 +164,16 @@ class ChordAudioDialog extends StatefulWidget {
     required this.playing,
     required this.deps,
     this.onListen,
+    this.onlySection,
   });
   final Song song;
   final ChordChart? chart;
   final ValueListenable<bool> playing;
   final ChordAudioDeps deps;
   final Future<void> Function(double seconds)? onListen;
+
+  /// Índice da seção da cifra a detectar (botão da seção); nulo analisa a música toda.
+  final int? onlySection;
   @override
   State<ChordAudioDialog> createState() => _ChordAudioDialogState();
 }
@@ -289,7 +310,8 @@ class _ChordAudioDialogState extends State<ChordAudioDialog> {
         });
       }, cancel);
       final key = widget.chart?.key ?? widget.song.analysis?.key;
-      final pr = suggestChords(fr, grid, chart: widget.chart, key: key);
+      var pr = suggestChords(fr, grid, chart: widget.chart, key: key);
+      if (widget.onlySection != null) pr = _onlyThisSection(pr, widget.onlySection!);
       _set(() {
         proposal = pr;
         busy = false;
@@ -316,14 +338,14 @@ class _ChordAudioDialogState extends State<ChordAudioDialog> {
 
   double _barStart(ProposedSection s, int i) {
     final g = proposal!.grid;
-    return g.startSeconds + (s.startBar + i) * g.barSeconds;
+    return g.beatTime((s.startBar + i) * g.beatsPerBar);
   }
 
   @override
   Widget build(BuildContext context) {
     final pr = proposal;
     return AlertDialog(
-      title: const Text('Acordes pelo áudio'),
+      title: Text(widget.onlySection == null ? 'Acordes pelo áudio' : 'Acordes pelo áudio: esta seção'),
       content: SizedBox(
         width: 820,
         height: 480,
@@ -359,7 +381,7 @@ class _ChordAudioDialogState extends State<ChordAudioDialog> {
               '${pr.totalBars} compassos, ${pr.uncertainBars} incertos.',
               key: const Key('chords-summary'),
             ),
-            if (widget.chart != null)
+            if (widget.chart != null && widget.onlySection == null)
               CheckboxListTile(
                 key: const Key('chords-replace'),
                 dense: true,
@@ -394,7 +416,7 @@ class _ChordAudioDialogState extends State<ChordAudioDialog> {
               ? null
               : () {
                   try {
-                    Navigator.pop(context, applyChordProposal(widget.chart, pr, replaceAll: replaceAll));
+                    Navigator.pop(context, applyChordProposal(widget.chart, pr, replaceAll: replaceAll || widget.onlySection != null));
                   } on ChordChartError catch (e) {
                     _set(() => error = 'A cifra aberta tem um erro e não recebeu os acordes: $e');
                   }

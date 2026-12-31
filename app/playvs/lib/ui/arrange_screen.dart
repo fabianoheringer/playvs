@@ -319,12 +319,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
 
   /// Acordes sugeridos pelo áudio das stems (spec 0008): a pessoa revisa no diálogo e o resultado
   /// entra no rascunho, que só vai para o disco ao salvar.
-  Future<void> _suggestChords(Song song) async {
+  Future<void> _suggestChords(Song song, {int? onlySection}) async {
     final playing = ValueNotifier<bool>(c.isPlaying);
     void listen() => playing.value = c.isPlaying;
     c.addListener(listen);
     try {
-      final next = await showChordAudioDialog(context, song, draft, playing: playing, onListen: (s) async {
+      final next = await showChordAudioDialog(context, song, draft, playing: playing, onlySection: onlySection, onListen: (s) async {
         await c.seekCurrent(s);
         if (!c.isPlaying) await c.play();
       });
@@ -333,8 +333,12 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
       final created = draft == null;
       _edit(() {
         draft = next;
-        section = 0;
+        if (onlySection == null) section = 0;
       });
+      if (onlySection != null) {
+        _say('Acordes da seção aplicados. Confira e salve.');
+        return;
+      }
       _say(created ? 'Cifra criada com os acordes do áudio. Confira e salve.' : 'Acordes do áudio aplicados. Confira e salve.');
     } finally {
       c.removeListener(listen);
@@ -880,6 +884,19 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           icon: const Icon(Icons.play_arrow, size: 18),
           label: const Text('Tocar desta seção'),
         ),
+        Builder(builder: (_) {
+          final song = c.currentSong;
+          final why = song == null ? 'Abra uma música' : chordAudioProblem(song, d, playing: c.isPlaying);
+          return Tooltip(
+            message: why ?? 'Ouve as stems e escreve os acordes só desta seção (troca os que já estão)',
+            child: TextButton.icon(
+              key: const Key('arrange-detect-section'),
+              onPressed: why == null ? () => _suggestChords(song!, onlySection: section) : null,
+              icon: const Icon(Icons.graphic_eq, size: 18),
+              label: const Text('Detectar acordes'),
+            ),
+          );
+        }),
         if (d.sameNamedCount(section) > 0)
           Tooltip(
             message: 'Copia os acordes desta seção para as outras "${entry.name}" (a letra delas fica)',

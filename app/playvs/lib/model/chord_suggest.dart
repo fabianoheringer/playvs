@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'chord_audio.dart';
 import 'chord_chart.dart';
 import 'chord_model.dart' show kBtcClasses;
+import 'tempo_map.dart';
 
 // ------------------------------------------------------------------ vocabulário do BTC
 
@@ -60,20 +61,47 @@ const List<String> _sharp = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A
 // ------------------------------------------------------------------ grade e proposta
 
 class ChordGrid {
-  ChordGrid({required this.bpm, required this.beatsPerBar, required this.startSeconds});
+  ChordGrid({required this.bpm, required this.beatsPerBar, required this.startSeconds, this.tempoChanges = const []});
   final double bpm;
   final int beatsPerBar;
   final double startSeconds;
+
+  /// Mudanças de BPM (spec 0014), por compasso. Sem elas, a grade seguia o BPM inicial e, depois
+  /// da primeira mudança, os compassos caíam fora do áudio e as seções ficavam sem acordes.
+  final List<TempoChange> tempoChanges;
   double get beatSeconds => 60.0 / bpm;
   double get barSeconds => beatSeconds * beatsPerBar;
-  double beatTime(int beat) => startSeconds + beat * beatSeconds;
+  double beatTime(int beat) {
+    var t = startSeconds;
+    var from = 0.0;
+    var spb = beatSeconds;
+    for (final c in tempoChanges) {
+      final at = c.bar * beatsPerBar.toDouble();
+      if (beat <= at) break;
+      t += (at - from) * spb;
+      from = at;
+      spb = 60.0 / c.bpm;
+    }
+    return t + (beat - from) * spb;
+  }
+
+  /// Duração em segundos do tempo [beat] (conta o BPM em vigor ali).
+  double beatLength(int beat) => beatTime(beat + 1) - beatTime(beat);
 
   /// Compassos inteiros entre o início e [durationSeconds]; sobra de menos de 1/4 não conta.
   int barsUntil(double durationSeconds) {
-    final x = (durationSeconds - startSeconds) / barSeconds;
-    if (x <= 0) return 0;
-    final whole = x.floor();
-    return whole + (x - whole >= 0.25 ? 1 : 0);
+    if (tempoChanges.isEmpty) {
+      final x = (durationSeconds - startSeconds) / barSeconds;
+      if (x <= 0) return 0;
+      final whole = x.floor();
+      return whole + (x - whole >= 0.25 ? 1 : 0);
+    }
+    var bar = 0;
+    while (beatTime((bar + 1) * beatsPerBar) <= durationSeconds && bar < 100000) {
+      bar++;
+    }
+    final a = beatTime(bar * beatsPerBar), b = beatTime((bar + 1) * beatsPerBar);
+    return bar + ((durationSeconds - a) / (b - a) >= 0.25 ? 1 : 0);
   }
 }
 
@@ -133,10 +161,10 @@ class ChordProposal {
 /// de cada ponta (spec 0008, "Por tempo"). Sem quadro nenhum, "sem acorde".
 List<Float64List> beatProbs(ChordFrames fr, ChordGrid grid, int firstBeat, int beats) {
   final out = <Float64List>[];
-  final d = grid.beatSeconds;
   const fs = 10.0 / 108;
   for (var j = 0; j < beats; j++) {
     final t0 = grid.beatTime(firstBeat + j);
+    final d = grid.beatLength(firstBeat + j);
     final a = t0 + 0.1 * d, b = t0 + 0.9 * d;
     final v = Float64List(kBtcClasses);
     var g0 = (a / fs).ceil(), g1 = (b / fs).floor();
@@ -164,9 +192,9 @@ List<Float64List> beatProbs(ChordFrames fr, ChordGrid grid, int firstBeat, int b
 /// com nota clara; -1 sem nota.
 List<int> beatBass(ChordFrames fr, ChordGrid grid, int firstBeat, int beats) {
   final out = <int>[];
-  final d = grid.beatSeconds;
   for (var j = 0; j < beats; j++) {
     final t0 = grid.beatTime(firstBeat + j);
+    final d = grid.beatLength(firstBeat + j);
     final votes = List<int>.filled(12, 0);
     final hop = fr.bassHopSeconds;
     // Centro do quadro f: f × hop + 42,7 ms (meia janela).
