@@ -369,4 +369,63 @@ void main() {
     expect(r.c.alert?.text ?? '', isNot(contains('Ganho')));
     expect(r.engine.gainCalls.where((g) => g.startsWith('PIANO')), isEmpty);
   });
+
+  /// Prepara o motor falso para as pastas de loop (1 e 2) e para a pasta de uma track criada.
+  void fakeLoops(Rig r, PadClickPlayer player, PadClickConfig c0, {String? trackDir}) {
+    final stems = [
+      {'id': 'click', 'role': 'click', 'bus': 0},
+      {'id': 'pad', 'role': 'pad', 'bus': 0},
+    ];
+    for (final dir in [for (var g = 1; g <= 5; g++) player.folderFor(g), ?trackDir]) {
+      r.engine.folders[dir] = [
+        for (final n in ['click.wav', 'pad.wav'])
+          {'file': n, 'ok': true, 'sampleRate': kRate, 'frames': c0.loopFrames + kRate, 'channels': 1},
+      ];
+      r.engine.songs[p.join(dir, kManifestName)] = FakeSong(c0.loopFrames + kRate, title: 'Pad e Click', stems: stems);
+    }
+  }
+
+  test('Tocar, parar, tirar a track da setlist e Tocar de novo: sem erro e uma só track temporária', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final player = PadClickPlayer(r.c);
+    final c0 = cfg(bars: 2);
+    fakeLoops(r, player, c0);
+    await player.start(c0);
+    expect(player.playing, isTrue);
+    await player.stop();
+    // o usuário tira da setlist o que sobrou (se sobrou algo)
+    for (var i = r.c.entries.length - 1; i >= 0; i--) {
+      if (r.c.songAt(i)!.title == 'Pad e Click') r.c.removeEntry(i);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await player.start(cfg(bars: 2, minor: true));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(player.error, isNull);
+    expect(player.playing, isTrue);
+    expect(r.c.alert?.text ?? '', isNot(contains('Ganho')));
+    expect([for (var i = 0; i < r.c.entries.length; i++) if (r.c.songAt(i)!.title == 'Pad e Click') i].length, 1);
+  });
+
+  test('Tocar com o loop tocando e a track removida à mão da setlist (parado): Tocar de novo funciona', () async {
+    final r = makeRig(songs: 1, seconds: 30);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final player = PadClickPlayer(r.c);
+    final c0 = cfg(bars: 2);
+    fakeLoops(r, player, c0);
+    await player.start(c0);
+    await r.c.stop(); // parou pelo Palco, não pelo botão do pad
+    r.c.poll();
+    for (var i = r.c.entries.length - 1; i >= 0; i--) {
+      if (r.c.songAt(i)!.title == 'Pad e Click') r.c.removeEntry(i);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await player.start(cfg(bars: 2, minor: true));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(player.error, isNull);
+    expect(player.playing, isTrue);
+    expect(r.c.alert?.text ?? '', isNot(contains('Ganho')));
+  });
 }
