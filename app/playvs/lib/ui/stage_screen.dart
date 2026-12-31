@@ -55,7 +55,10 @@ class StageScreen extends StatelessWidget {
             child: SectionTimeline(
               key: const Key('stage-sections'),
               chart: chart ?? _gridOnly(song),
-              positionSeconds: c.positionSeconds,
+              positionSeconds: ([DateTime? now]) {
+                c.sampleCursorLag();
+                return c.positionSeconds(now);
+              },
               playing: c.status.transport == Transport.playing,
               chordLabel: (ch) => chordLabel(ch, transpose, key),
               waveform: song == null ? null : c.waveformOf(song),
