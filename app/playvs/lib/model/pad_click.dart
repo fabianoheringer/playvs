@@ -10,6 +10,9 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import '../engine/engine.dart' show Engine;
+import '../storage/cloud_storage.dart' show runConvertJobs;
+
 const int kRate = 48000;
 const List<String> kKeys = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
@@ -19,6 +22,9 @@ class UserPad {
   final String name;
   final String path;
 }
+
+/// Formatos de pad aceitos no envio (spec 0018): WAV direto; MP3 e FLAC passam pelo conversor do motor.
+const Set<String> kPadExtensions = {'.wav', '.mp3', '.flac'};
 
 class PadClickError implements Exception {
   PadClickError(this.message);
@@ -566,4 +572,81 @@ String? padFileForSet(String dataDir, String set, int keyIndex) {
 void deleteUserPad(UserPad pad) {
   final f = File(pad.path);
   if (f.existsSync()) f.deleteSync();
+}
+
+/// O MP3 acrescenta um silêncio de codificador no começo e no fim (~25 a 50 ms); num loop isso vira um
+/// buraco a cada volta. Tira do começo e do fim as amostras abaixo de -60 dB, até [maxFrames] de cada lado.
+Float64List trimEncoderGap(Float64List x, {int maxFrames = 4800, double floor = 0.001}) {
+  var a = 0;
+  while (a < maxFrames && a < x.length - 1 && x[a].abs() < floor) {
+    a++;
+  }
+  var b = x.length;
+  while (x.length - b < maxFrames && b > a + 1 && x[b - 1].abs() < floor) {
+    b--;
+  }
+  return a == 0 && b == x.length ? x : Float64List.sublistView(x, a, b);
+}
+
+/// Leva [source] (WAV, MP3 ou FLAC) a um WAV de 48 kHz dentro de [tmpDir], com o mesmo nome base (o
+/// conjunto e o tom saem do nome). WAV volta como está. A leitura de MP3/FLAC é a do motor (a mesma da
+/// importação de stems); no MP3 o silêncio do codificador é aparado para o loop não ter buraco.
+Future<String> padSourceAsWav(Engine engine, String source, String tmpDir) async {
+  final ext = p.extension(source).toLowerCase();
+  if (!kPadExtensions.contains(ext)) throw PadClickError('${p.basename(source)}: envie um arquivo WAV, MP3 ou FLAC.');
+  if (ext == '.wav') return source;
+  Directory(tmpDir).createSync(recursive: true);
+  final dst = p.join(tmpDir, '${p.basenameWithoutExtension(source)}.wav');
+  final errors = await runConvertJobs(engine, [(source, dst)]);
+  if (errors.isNotEmpty) throw PadClickError('${p.basename(source)}: ${errors.join('; ')}');
+  if (ext == '.mp3') {
+    final x = trimEncoderGap(readWavMono48k(dst));
+    File(dst).writeAsBytesSync(wavFloat32(Float32List.fromList(x)));
+  }
+  return dst;
+}
+
+/// [importUserPad] aceitando também MP3 e FLAC.
+Future<UserPad> importUserPadAny(Engine engine, String dataDir, String source, {String? tmpDir}) async {
+  final tmp = tmpDir ?? p.join(dataDir, 'pad-import-tmp');
+  try {
+    return importUserPad(dataDir, await padSourceAsWav(engine, source, tmp));
+  } finally {
+    _rmTmp(tmp, tmpDir == null);
+  }
+}
+
+/// [importPadFolder] aceitando também MP3 e FLAC (um arquivo por tom).
+Future<({String set, List<String> keys, List<String> problems})> importPadFolderAny(
+    Engine engine, String dataDir, String folder) async {
+  final d = Directory(folder);
+  if (!d.existsSync()) throw PadClickError('Pasta não encontrada.');
+  final src = Directory(p.join(folder, 'wav')).existsSync() ? Directory(p.join(folder, 'wav')) : d;
+  final tmp = p.join(dataDir, 'pad-import-tmp');
+  final work = Directory(p.join(tmp, 'pasta'))..createSync(recursive: true);
+  final problems = <String>[];
+  try {
+    for (final f in src.listSync().whereType<File>()) {
+      final name = p.basename(f.path);
+      if (name.startsWith('._') || !kPadExtensions.contains(p.extension(f.path).toLowerCase())) continue;
+      try {
+        final w = await padSourceAsWav(engine, f.path, p.join(tmp, 'conv'));
+        // WAV direto: usa o próprio arquivo; os convertidos já estão em tmp/conv.
+        File(w).copySync(p.join(work.path, '${p.basenameWithoutExtension(f.path)}.wav'));
+      } on PadClickError catch (e) {
+        problems.add(e.message);
+      }
+    }
+    final r = importPadFolder(dataDir, work.path);
+    return (set: r.set, keys: r.keys, problems: [...problems, ...r.problems]);
+  } finally {
+    _rmTmp(tmp, true);
+  }
+}
+
+void _rmTmp(String dir, bool remove) {
+  if (!remove) return;
+  try {
+    Directory(dir).deleteSync(recursive: true);
+  } catch (_) {}
 }

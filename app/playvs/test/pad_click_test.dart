@@ -451,4 +451,59 @@ void main() {
     await player.stop();
     expect(r.c.entries.where((e) => r.c.data.songs[e.songId]!.title == 'Pad e Click').length, 0);
   });
+
+  test('MP3: o silêncio do codificador no começo e no fim é aparado; sinal de verdade fica', () {
+    final x = Float64List(48000);
+    for (var i = 1200; i < 46000; i++) {
+      x[i] = 0.3 * math.sin(i * 0.05);
+    }
+    final t = trimEncoderGap(x);
+    expect(t.length, lessThan(x.length));
+    expect(t.length, greaterThan(44000));
+    expect(t.first.abs(), lessThan(0.5));
+    // um pad que já começa com som não perde nada
+    final y = Float64List.fromList(List.generate(1000, (i) => 0.2));
+    expect(trimEncoderGap(y).length, 1000);
+    // silêncio longo demais não é apagado inteiro (só até o limite)
+    expect(trimEncoderGap(Float64List(48000)).length, greaterThan(30000));
+  });
+
+  test('enviar pad em MP3 e FLAC (arquivo e pasta): passa pelo conversor, vira WAV mono 48 kHz em dados/pads', () async {
+    final tmp = Directory.systemTemp.createTempSync('playvs-padfmt-');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final data = p.join(tmp.path, 'data');
+    final engine = FakeEngine()..folders['x'] = [];
+    Uint8List wav(double lead) {
+      final x = Float32List(96000);
+      for (var i = (lead * 48000).round(); i < x.length; i++) {
+        x[i] = 0.2 * math.sin(i * 0.03);
+      }
+      return wavFloat32(x);
+    }
+
+    final mp3 = File(p.join(tmp.path, 'src', 'Meu Pad.mp3'))..createSync(recursive: true);
+    mp3.writeAsBytesSync(wav(0.03)); // o falso "converte" copiando; o conteúdo já é WAV
+    final flac = File(p.join(tmp.path, 'src', 'Outro.flac'))..writeAsBytesSync(wav(0));
+    final a = await importUserPadAny(engine, data, mp3.path);
+    final b = await importUserPadAny(engine, data, flac.path);
+    expect([a.name, b.name], ['Meu Pad', 'Outro']);
+    expect(engine.convertJobs.map((j) => p.extension(j.$1)), ['.mp3', '.flac']);
+    final lenMp3 = readWavMono48k(a.path).length;
+    expect(lenMp3, lessThan(96000)); // aparou o silêncio inicial
+    expect(readWavMono48k(b.path).length, 96000); // FLAC é sem perdas: nada aparado
+    // pasta com um arquivo por tom, em formatos misturados
+    final dir = Directory(p.join(tmp.path, 'conjunto'))..createSync();
+    File(p.join(dir.path, '- C-Solara Pads.mp3')).writeAsBytesSync(wav(0.03));
+    File(p.join(dir.path, '- D-Solara Pads.flac')).writeAsBytesSync(wav(0));
+    File(p.join(dir.path, '- E-Solara Pads.wav')).writeAsBytesSync(wav(0));
+    File(p.join(dir.path, 'leia.txt')).writeAsStringSync('x');
+    final r = await importPadFolderAny(engine, data, dir.path);
+    expect(r.set, 'Solara Pads');
+    expect(r.keys.toSet(), {'C', 'D', 'E'});
+    expect(r.problems, isEmpty);
+    expect(File(p.join(data, 'pad-import-tmp')).existsSync(), isFalse);
+    // formato que não é de áudio é recusado com mensagem clara
+    final txt = File(p.join(tmp.path, 'x.ogg'))..writeAsStringSync('x');
+    await expectLater(importUserPadAny(engine, data, txt.path), throwsA(isA<PadClickError>()));
+  });
 }

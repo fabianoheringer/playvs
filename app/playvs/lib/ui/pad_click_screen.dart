@@ -206,12 +206,12 @@ class _PadClickScreenState extends State<PadClickScreen> {
       final paths = widget.pickPads != null
           ? await widget.pickPads!()
           : [
-              for (final f in await openFiles(acceptedTypeGroups: const [XTypeGroup(label: 'Pad (WAV)', extensions: ['wav'])])) f.path
+              for (final f in await openFiles(acceptedTypeGroups: const [XTypeGroup(label: 'Pad (WAV, MP3 ou FLAC)', extensions: ['wav', 'mp3', 'flac'])])) f.path
             ];
       if (paths.isEmpty) return;
       final names = <String>[];
       for (final path in paths) {
-        final pad = importUserPad(dataDir, path);
+        final pad = await importUserPadAny(c.engine, dataDir, path);
         layers.add(pad.path);
         names.add(pad.name);
       }
@@ -228,7 +228,8 @@ class _PadClickScreenState extends State<PadClickScreen> {
     try {
       final dir = widget.pickDir != null ? await widget.pickDir!() : await getDirectoryPath();
       if (dir == null) return;
-      final r = importPadFolder(dataDir, dir);
+      setState(() => note = 'Convertendo os arquivos da pasta...');
+      final r = await importPadFolderAny(c.engine, dataDir, dir);
       setState(() {
         layers.add('set:${r.set}');
         note = 'Conjunto "${r.set}": ${r.keys.length} tons importados.${r.problems.isEmpty ? '' : ' ${r.problems.join('; ')}'}';
@@ -251,12 +252,12 @@ class _PadClickScreenState extends State<PadClickScreen> {
           SimpleDialogOption(
             key: const Key('pc-upload-files'),
             onPressed: () => Navigator.of(ctx).pop('files'),
-            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher arquivos WAV')),
+            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher arquivos (WAV, MP3 ou FLAC)')),
           ),
           SimpleDialogOption(
             key: const Key('pc-upload-folder'),
             onPressed: () => Navigator.of(ctx).pop('folder'),
-            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher uma pasta (um WAV por tom)')),
+            child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Escolher uma pasta (um arquivo por tom)')),
           ),
         ],
       ),
