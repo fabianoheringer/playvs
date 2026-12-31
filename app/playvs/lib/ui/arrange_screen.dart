@@ -878,6 +878,9 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           Text('mostrando no tom do dia ($dayKey); grava no tom original',
               style: const TextStyle(color: PvColors.textDim)),
         const Spacer(),
+        Flexible(
+          flex: 4,
+          child: Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
         TextButton.icon(
           key: const Key('arrange-play-section'),
           onPressed: c.isOpen ? () => _playFromSection(d, section) : null,
@@ -921,6 +924,8 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             }),
             child: const Text('Editar separada da primeira'),
           ),
+          ]),
+        ),
       ]),
       if (entry.isReference)
         Text('Repete os acordes e a letra da primeira "${entry.name}". Editar aqui muda as duas.',
