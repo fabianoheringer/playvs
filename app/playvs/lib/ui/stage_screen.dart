@@ -248,13 +248,19 @@ class _TopControls extends StatelessWidget {
               onTap: q.continuePress,
             ),
             const SizedBox(width: 6),
-            _CueButton(
-              key: const Key('cue-pad'),
-              icon: Icons.graphic_eq,
-              label: 'Pad',
-              tip: 'Pads por cima da música, no tom dela: escolha as camadas',
-              highlight: c.padLayers.anyOn,
-              onTap: () => showPadDialog(context, c),
+            Builder(
+              builder: (bctx) => _CueButton(
+                key: const Key('cue-pad'),
+                icon: Icons.graphic_eq,
+                label: 'Pad',
+                tip: 'Pads por cima da música, no tom dela: escolha as camadas. Dois toques seguidos desligam todos',
+                highlight: c.padLayers.anyOn,
+                onTap: () {
+                  final box = bctx.findRenderObject() as RenderBox?;
+                  final rect = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+                  showPadDialog(context, c, button: rect);
+                },
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(

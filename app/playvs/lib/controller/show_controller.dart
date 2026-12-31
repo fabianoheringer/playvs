@@ -20,6 +20,7 @@ import '../model/song_info.dart';
 import '../model/store.dart';
 import '../model/tempo_map.dart';
 import '../model/waveform.dart';
+import '../storage/pad_cloud.dart' show PadSyncState;
 import 'pad_click_player.dart';
 import 'pad_layers.dart';
 import 'stage_cues.dart';
@@ -120,6 +121,9 @@ class ShowController extends ChangeNotifier {
   late final PadLayers padLayers = PadLayers(this);
 
   /// Pad e Click da aba: vive aqui para o estado (tocando ou não) não depender de a aba estar aberta.
+  /// Download dos pads da nuvem (janela de progresso e aviso "baixando").
+  final PadSyncState padSync = PadSyncState();
+
   late final PadClickPlayer padClick = PadClickPlayer(this, onChanged: () => notifyListeners());
 
   bool get isOpen => status.open;
@@ -1584,6 +1588,7 @@ class ShowController extends ChangeNotifier {
     cues.dispose();
     padLayers.dispose();
     padClick.dispose();
+    padSync.dispose();
     _cancelAnalysis();
     if (_saveTimer?.isActive ?? false) {
       _saveTimer!.cancel();

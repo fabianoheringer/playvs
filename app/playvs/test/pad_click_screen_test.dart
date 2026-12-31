@@ -1,8 +1,15 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:playvs/engine/fake_engine.dart';
 import 'package:playvs/model/pad_click.dart';
+import 'package:playvs/storage/secret_box.dart';
+import 'package:playvs/storage/site_session.dart';
+import 'package:playvs/ui/site_dialog.dart';
 import 'package:playvs/ui/pad_click_screen.dart';
 
 import 'helpers.dart';
@@ -53,5 +60,47 @@ void main() {
     await tester.tap(find.byKey(const Key('pc-play')));
     await tester.pump();
     expect(find.textContaining('Compasso inválido'), findsNothing);
+  });
+
+  testWidgets('Criar Track fica só no aparelho: nada vai para a biblioteca de músicas da nuvem', (tester) async {
+    await tester.runAsync(() async {
+      HttpOverrides.global = null; // o flutter_test responde 400 a todo HttpClient; aqui é um servidor local de verdade
+      final r = makeRig(songs: 1, seconds: 30);
+      addTearDown(r.dispose);
+      await r.c.openDevice();
+      final hits = <String>[];
+      final server = await HttpServer.bind('localhost', 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((q) async {
+        await q.drain<void>();
+        hits.add('${q.method} ${q.uri.path}');
+        q.response.headers.contentType = ContentType.json;
+        q.response.write(jsonEncode(q.uri.path == '/api/login' ? {'token': 't', 'usuario': {'email': 'a', 'nome': 'A'}} : {'pads': []}));
+        await q.response.close();
+      });
+      final session = SiteSession(SiteTokenStore(p.join(r.dir.path, 'site'), box: PlainSecretBox()), api: 'http://localhost:${server.port}');
+      await session.signIn('a@ex.com', 'x');
+      final old = SiteDeps.instance;
+      SiteDeps.instance = SiteDeps(session: session, dataDir: r.c.store.dir);
+      addTearDown(() => SiteDeps.instance = old);
+      final wav = File(p.join(r.dir.path, 'p.wav'))..writeAsBytesSync(wavFloat32(Float32List(96000)..fillRange(0, 96000, 0.1)));
+      importUserPad(r.c.store.dir, wav.path);
+      final dir = p.join(r.c.store.dir, 'pad-e-click', 'Pad e Click D 72 BPM');
+      r.engine.folders[dir] = [
+        for (final n in ['click.wav', 'pad.wav']) {'file': n, 'ok': true, 'sampleRate': 48000, 'frames': 48000 * 700, 'channels': 1},
+      ];
+      r.engine.songs[p.join(dir, 'playvs-manifest.json')] = FakeSong(48000 * 700, title: 'Pad e Click D 72 BPM');
+      tester.view.physicalSize = const Size(1366, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: PadClickScreen(c: r.c))));
+      await tester.tap(find.byKey(const Key('pc-new-track')));
+      for (var i = 0; i < 40; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+      }
+      expect(find.textContaining('só neste aparelho'), findsOneWidget);
+      expect(hits.where((h) => h.contains('/api/songs')), isEmpty, reason: hits.join(', '));
+    });
   });
 }

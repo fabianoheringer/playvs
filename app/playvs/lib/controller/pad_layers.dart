@@ -13,19 +13,39 @@ import 'show_controller.dart';
 
 /// Uma biblioteca de pads que o usuário carregou: conjunto por tom ou pad único.
 class PadLibrary {
-  PadLibrary(this.id, this.label, {this.keys});
+  PadLibrary(this.id, this.label, {this.keys, this.downloading = false, this.pendingKeys = const {}});
   final String id; // 'set:Nome' ou o caminho do pad único
   final String label;
 
   /// Tons que o conjunto tem; nulo = pad único (vale em qualquer tom).
   final Set<String>? keys;
+
+  /// Ainda nenhum tom chegou da nuvem: o conjunto aparece como "baixando".
+  final bool downloading;
+
+  /// Tons deste conjunto que ainda estão baixando.
+  final Set<String> pendingKeys;
 }
 
 class PadLayers extends ChangeNotifier {
   PadLayers(this.c) {
     c.addListener(_onController);
+    c.padSync.addListener(_onDownload);
   }
   final ShowController c;
+
+  int _lastPending = 0;
+
+  /// Chegou pad da nuvem: se a música pedia um que faltava, liga agora.
+  void _onDownload() {
+    final n = c.padSync.pending.length;
+    final changed = n != _lastPending;
+    _lastPending = n;
+    if (changed || !c.padSync.running) {
+      notifyListeners();
+      if (chosen.isNotEmpty) sync();
+    }
+  }
 
   static const int fadeMs = 1500;
   static const int xfadeMs = 1500;
@@ -45,8 +65,13 @@ class PadLayers extends ChangeNotifier {
   List<PadLibrary> libraries() {
     final dir = c.store.dir;
     final setRe = RegExp(r' \[[A-G][#b]?\]$');
+    final sets = listPadSets(dir);
+    final sync = c.padSync;
     return [
-      for (final e in listPadSets(dir).entries) PadLibrary('set:${e.key}', e.key, keys: e.value),
+      for (final e in sets.entries) PadLibrary('set:${e.key}', e.key, keys: e.value, pendingKeys: sync.pendingKeysOf(e.key)),
+      // Conjunto que ainda não tem nenhum tom no aparelho, mas está baixando da nuvem.
+      for (final n in sync.pendingSets)
+        if (!sets.containsKey(n)) PadLibrary('set:$n', n, keys: const {}, downloading: true, pendingKeys: sync.pendingKeysOf(n)),
       for (final x in listUserPads(dir))
         if (!setRe.hasMatch(x.name)) PadLibrary(x.path, x.name),
     ];
@@ -83,6 +108,17 @@ class PadLayers extends ChangeNotifier {
       }
       s.padLayers.add(id);
     }
+    c.save();
+    notifyListeners();
+    await sync();
+  }
+
+  /// Desliga todas as camadas da música atual (com o fade de sempre) e guarda a escolha vazia.
+  Future<void> turnAllOff() async {
+    final s = song;
+    if (s == null || s.padLayers.isEmpty) return;
+    note = null;
+    s.padLayers.clear();
     c.save();
     notifyListeners();
     await sync();
@@ -168,7 +204,9 @@ class PadLayers extends ChangeNotifier {
         }
         file = padFileForSet(dir, id.substring(4), key.$1);
         if (file == null) {
-          problem = 'O conjunto "${lib.label}" não tem o tom ${kKeys[key.$1]}.';
+          problem = lib.pendingKeys.contains(kKeys[key.$1]) || lib.downloading
+              ? 'O pad "${lib.label}" ainda está baixando da nuvem; liga sozinho quando chegar.'
+              : 'O conjunto "${lib.label}" não tem o tom ${kKeys[key.$1]}.';
           continue;
         }
       } else {
@@ -207,6 +245,7 @@ class PadLayers extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     c.removeListener(_onController);
+    c.padSync.removeListener(_onDownload);
     super.dispose();
   }
 }
