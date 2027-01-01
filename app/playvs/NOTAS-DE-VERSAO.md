@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.24.3 – 01/01/2027
+- iPad: depois de uma interrupção do áudio (ligação, Siri), o som volta sozinho quando ela termina; antes era preciso reabrir a interface em Saídas. Precisa ser testado no iPad: toque uma música, chame a Siri e veja se o som volta.
+
 ## 0.24.2 – 01/01/2027
 - Guia sintética: agora ela também faz a contagem no início da música. No compasso logo antes da primeira seção a voz conta um número por tempo do click ("Um, Dois, Três, Quatro" em 4/4; "Um, Dois, Três" em 3/4), e o nome da primeira seção é falado no compasso anterior. Se só houver um compasso antes da música, o nome toma o lugar do "Um" ("Intro, Dois, Três, Quatro"). Músicas que começam direto no compasso 1 não têm espaço para a contagem, e o app avisa. Use "Refazer" para pegar a contagem em guias já criadas.
 - Guia sintética: a contagem fala os quatro números, um por tempo, também em BPM alto (medido a 144 BPM). Os números são pedidos ao Google mais rápidos e sem exclamação, cada um começa no tempo e a cauda soa por cima do seguinte; só se nem assim couber (BPM muito alto) ela passa para meio tempo (Um no tempo 1, Dois no 3). Nada é cortado, e nomes de seção encurtados não sobem mais de tom. Use "Refazer".
