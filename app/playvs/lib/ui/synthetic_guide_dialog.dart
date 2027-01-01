@@ -13,57 +13,31 @@ import '../model/chord_chart.dart';
 import '../model/pad_click.dart' show wavFloat32;
 import '../model/synth_guide.dart';
 import '../platform/site_voice.dart';
-import '../platform/system_voice.dart';
+import '../platform/system_voice.dart' show playWavFile, speakWithSystemVoice;
 import '../storage/site_session.dart';
 import 'site_dialog.dart' show SiteDeps;
 
-/// Vozes pt-BR do Google (Chirp 3 HD) oferecidas na escolha: nome da API, rótulo e gênero.
-class GoogleVoice {
-  const GoogleVoice(this.api, this.label, this.female);
-  final String api;
-  final String label;
-  final bool female;
-}
-
-const List<GoogleVoice> kGoogleVoices = [
-  GoogleVoice('pt-BR-Chirp3-HD-Aoede', 'Aoede', true),
-  GoogleVoice('pt-BR-Chirp3-HD-Kore', 'Kore', true),
-  GoogleVoice('pt-BR-Chirp3-HD-Leda', 'Leda', true),
-  GoogleVoice('pt-BR-Chirp3-HD-Zephyr', 'Zephyr', true),
-  GoogleVoice('pt-BR-Chirp3-HD-Puck', 'Puck', false),
-  GoogleVoice('pt-BR-Chirp3-HD-Charon', 'Charon', false),
-  GoogleVoice('pt-BR-Chirp3-HD-Fenrir', 'Fenrir', false),
-  GoogleVoice('pt-BR-Chirp3-HD-Orus', 'Orus', false),
-];
+/// Voz única da guia sintética: Aoede, do Google (Chirp 3 HD, pt-BR), escolhida pelo Fabiano em 01/01/2027.
+const String kGuideVoice = 'pt-BR-Chirp3-HD-Aoede';
+const String kGuideVoiceName = 'Aoede';
 
 /// Nomes de seção para pré-escuta.
 const List<String> kPreviewNames = ['Refrão', 'Verso 1', 'Ponte'];
 
 class SyntheticGuideDeps {
-  SyntheticGuideDeps({this.speak, this.listVoices, this.listen, this.speakSite, this.play, this.signedIn});
+  SyntheticGuideDeps({this.speak, this.speakSite, this.play, this.signedIn});
 
   /// Voz do aparelho/teste usada na geração; nula = a do app (site e, se preciso, o aparelho).
-  final Future<Float64List> Function(String text, String? voiceId, bool excited)? speak;
-
-  /// Vozes pt-BR do aparelho; nula = as do sistema.
-  final Future<List<SystemVoice>> Function()? listVoices;
-
-  /// Fala no alto com a voz do aparelho; nula = a do sistema.
-  final Future<void> Function(String text, String? voiceId, bool excited)? listen;
+  final Future<Float64List> Function(String text)? speak;
 
   /// Voz do site (Google); nula = `/api/voz` pela conta do site.
-  final Future<Float64List> Function(String text, String googleVoice)? speakSite;
+  final Future<Float64List> Function(String text)? speakSite;
 
   /// Toca um WAV; nula = o do aparelho.
   final Future<void> Function(String path)? play;
 
   /// Há conta do site aberta? Nulo = pergunta à sessão.
   final bool Function()? signedIn;
-
-  /// Última escolha nesta sessão do app.
-  static String? lastVoiceId;
-  static bool lastExcited = true;
-  static String lastGoogleVoice = kGoogleVoices.first.api;
 
   static SyntheticGuideDeps instance = SyntheticGuideDeps();
 }
@@ -89,10 +63,6 @@ class SyntheticGuideDialog extends StatefulWidget {
 
 class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
   bool busy = false;
-  List<SystemVoice> voices = const [];
-  String? voiceId = SyntheticGuideDeps.lastVoiceId; // voz do aparelho (reserva)
-  String googleVoice = SyntheticGuideDeps.lastGoogleVoice;
-  bool excited = SyntheticGuideDeps.lastExcited;
   String? error;
 
   /// Qual voz falou por último: "Google (Aoede)" ou o aviso de que saiu a do aparelho.
@@ -103,35 +73,19 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
   bool get _signedIn => widget.deps.signedIn?.call() ?? SiteDeps.instance.session.signedIn;
   String get _tmp => p.join(Directory.systemTemp.path, 'playvs-voz');
 
+  Future<Float64List> _google(String text) =>
+      (widget.deps.speakSite ?? (t) => speakViaSite(SiteDeps.instance.session, t, tmpDir: _tmp, voice: kGuideVoice))(text);
+
   @override
   void initState() {
     super.initState();
     // BPM e compasso dos dados da música mandam: sem isso a assinatura de "desatualizada" usaria os da cifra.
     widget.c.unifyTiming(widget.song, widget.chart);
-    (widget.deps.listVoices ?? listSystemVoices)().then((v) {
-      if (!mounted) return;
-      setState(() {
-        voices = v;
-        if (voiceId != null && !v.any((x) => x.id == voiceId)) voiceId = null;
-      });
-    });
   }
-
-  void _remember() {
-    SyntheticGuideDeps.lastVoiceId = voiceId;
-    SyntheticGuideDeps.lastExcited = excited;
-    SyntheticGuideDeps.lastGoogleVoice = googleVoice;
-  }
-
-  Future<Float64List> _google(String text, String voice) =>
-      (widget.deps.speakSite ?? (t, v) => speakViaSite(SiteDeps.instance.session, t, tmpDir: _tmp, voice: v))(text, voice);
-
-  String get _googleName => kGoogleVoices.firstWhere((v) => v.api == googleVoice).label;
 
   /// Ouve [name] na voz do Google escolhida. Mostra o motivo se o site não respondeu, sem cair na voz do
   /// Windows em silêncio: a pré-escuta é justamente para saber com qual voz a guia vai sair.
   Future<void> _preview(String name) async {
-    _remember();
     if (!_signedIn) {
       setState(() {
         voiceStatus = 'Entre na conta do site (Configurações) para ouvir as vozes do Google. Sem ela a guia sai com a voz do aparelho.';
@@ -145,12 +99,12 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
       voiceStatusIsError = false;
     });
     try {
-      final x = await _google(excited ? '$name!' : name, googleVoice);
+      final x = await _google('$name!');
       final dir = Directory(_tmp)..createSync(recursive: true);
       final f = File(p.join(dir.path, 'previa.wav'))
         ..writeAsBytesSync(wavFloat32(Float32List.fromList([for (final v in x) v])), flush: true);
       await (widget.deps.play ?? playWavFile)(f.path);
-      voiceStatus = 'Voz do Google ($_googleName) falando "$name".';
+      voiceStatus = 'Voz do Google ($kGuideVoiceName) falando "$name".';
       voiceStatusIsError = false;
     } on SiteException catch (e) {
       voiceStatus = 'O site não deu a voz do Google: ${e.message} Nesse caso a guia sai com a voz do aparelho.';
@@ -162,40 +116,23 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
     if (mounted) setState(() => busy = false);
   }
 
-  Future<void> _listenDevice() async {
-    _remember();
-    try {
-      await (widget.deps.listen ?? ((t, v, e) => listenSystemVoice(t, voiceId: v, excited: e)))('Refrão', voiceId, excited);
-      if (mounted) {
-        setState(() {
-          voiceStatus = 'Voz do aparelho falando "Refrão" (é a reserva, sem internet).';
-          voiceStatusIsError = false;
-        });
-      }
-    } on SynthGuideError catch (e) {
-      if (mounted) setState(() => error = e.message);
-    }
-  }
-
   Future<void> _create() async {
-    _remember();
     setState(() {
       busy = true;
       error = null;
       warnings = const [];
     });
     try {
-      final v = voiceId, e = excited, g = googleVoice;
       FallbackVoice? fb;
       final SpeakFn speak;
       if (widget.deps.speak != null) {
-        speak = (t) => widget.deps.speak!(t, v, e);
+        speak = widget.deps.speak!;
       } else {
         // Voz do Google pelo site com internet e conta; senão a do aparelho.
-        Future<Float64List> device(String t) => speakWithSystemVoice(t, tmpDir: _tmp, voiceId: v, excited: e);
+        Future<Float64List> device(String t) => speakWithSystemVoice(t, tmpDir: _tmp);
         fb = FallbackVoice(
           site: _signedIn
-              ? (t) => _google(e ? '$t!' : t, g)
+              ? (t) => _google('$t!')
               : (t) async => throw SiteException('Entre na sua conta do site para usar a voz do Google.'),
           device: device,
         );
@@ -203,7 +140,7 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
       }
       final r = await createSyntheticGuide(widget.c, widget.song, widget.chart, speak);
       final fell = fb?.fallbackReason;
-      voiceStatus = fell == null ? 'Guia criada com a voz do Google ($_googleName).' : 'Guia criada com a voz do aparelho: $fell';
+      voiceStatus = fell == null ? 'Guia criada com a voz do Google ($kGuideVoiceName).' : 'Guia criada com a voz do aparelho: $fell';
       voiceStatusIsError = fell != null;
       warnings = r.warnings;
     } on SynthGuideError catch (e) {
@@ -250,25 +187,8 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
                 ),
               ),
             const SizedBox(height: 12),
-            const Text('Voz do Google (precisa de internet e da conta do site)', style: TextStyle(fontWeight: FontWeight.w600)),
-            DropdownButton<String>(
-              key: const Key('synth-guide-google-voice'),
-              isExpanded: true,
-              value: googleVoice,
-              items: [
-                for (final v in kGoogleVoices)
-                  DropdownMenuItem(value: v.api, child: Text('${v.label} (${v.female ? 'feminina' : 'masculina'})')),
-              ],
-              onChanged: busy ? null : (v) => setState(() => googleVoice = v ?? googleVoice),
-            ),
-            SwitchListTile(
-              key: const Key('synth-guide-excited'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Animada (acrescenta "!" ao nome)'),
-              value: excited,
-              onChanged: busy ? null : (v) => setState(() => excited = v),
-            ),
+            const Text('Voz: Aoede, do Google (precisa de internet e da conta do site)', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
             Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
               const Text('Ouvir:'),
               for (final n in kPreviewNames)
@@ -286,25 +206,6 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
                     key: const Key('synth-guide-voice-status'),
                     style: TextStyle(color: voiceStatusIsError ? Colors.orange : Colors.greenAccent, fontSize: 13)),
               ),
-            if (voices.length > 1) ...[
-              const SizedBox(height: 12),
-              const Text('Voz do aparelho (reserva, sem internet)', style: TextStyle(fontWeight: FontWeight.w600)),
-              Row(children: [
-                Expanded(
-                  child: DropdownButton<String?>(
-                    key: const Key('synth-guide-voice'),
-                    isExpanded: true,
-                    value: voiceId,
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('Voz padrão do aparelho')),
-                      for (final v in voices) DropdownMenuItem(value: v.id, child: Text(v.name)),
-                    ],
-                    onChanged: busy ? null : (v) => setState(() => voiceId = v),
-                  ),
-                ),
-                TextButton(key: const Key('synth-guide-listen'), onPressed: busy ? null : _listenDevice, child: const Text('Ouvir')),
-              ]),
-            ],
             if (busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
             if (error != null)
               Padding(

@@ -41,6 +41,7 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - **Voz do Google pelo site** (Fabiano, 01/01/2027), com a voz do aparelho como reserva. As vozes do sistema soaram desanimadas e Piper, Kokoro e espeak-ng foram descartados (voz fraca; espeak-ng é GPL).
 - Custo: Chirp 3 HD sai a US$ 30 por milhão de caracteres, com 1 milhão grátis por mês; uma música leva umas 100 letras. Cache e limite diário seguram o gasto.
 - **A conferir antes de publicar:** os termos do Google para embutir o áudio gerado num app vendido (não consegui ler a cláusula) e o nome exato das vozes pt-BR do Chirp 3 HD (a página só lista nomes, o padrão `pt-BR-Chirp3-HD-Aoede` é o formato documentado).
+- **Voz única:** Aoede (`pt-BR-Chirp3-HD-Aoede`), escolhida pelo Fabiano em 01/01/2027 após ouvir as amostras; o diálogo não oferece outras vozes nem deixa escolher a do aparelho.
 - Animação: o Chirp 3 HD não tem controle de emoção; o app acrescenta "!" ao nome ("Refrão!") e usa velocidade 1,1.
 - Guia ativa: campo `syntheticGuideActive` em `Song` (dados do app, não no manifesto). A que não está ativa fica no pacote com ganho mudo no mix; pacote sem o campo abre com a sintética ativa, se existir.
 - Desatualizada: assinatura (sha1) das falas e tempos gravada em `playvs-48k/guia-sintetica.assinatura`.

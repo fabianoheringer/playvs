@@ -32,37 +32,33 @@ void main() {
     return (pedidos: pedidos, tocados: tocados);
   }
 
-  testWidgets('ouvir "Refrão" pede ao site a voz escolhida, animada, e toca o resultado', (tester) async {
+  testWidgets('ouvir "Refrão" pede ao site a voz Aoede, animada, e toca o resultado', (tester) async {
     final got = await abre(
       tester,
       (pedidos, tocados) => SyntheticGuideDeps(
-        listVoices: () async => const [],
         signedIn: () => true,
-        speakSite: (t, v) async {
-          pedidos.add('$v|$t');
+        speakSite: (t) async {
+          pedidos.add(t);
           return Float64List(480)..fillRange(0, 480, 0.5);
         },
         play: (path) async => tocados.add(path),
       ),
     );
-    await tester.tap(find.byKey(const Key('synth-guide-google-voice')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Puck (masculina)').last);
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('synth-guide-preview-Refrão')));
     await tester.pumpAndSettle();
-    expect(got.pedidos, ['pt-BR-Chirp3-HD-Puck|Refrão!']);
+    expect(got.pedidos, ['Refrão!']); // só a Aoede, sempre animada
+    expect(find.byKey(const Key('synth-guide-google-voice')), findsNothing);
+    expect(find.byKey(const Key('synth-guide-voice')), findsNothing);
     expect(got.tocados, hasLength(1));
-    expect(find.textContaining('Voz do Google (Puck) falando "Refrão"'), findsOneWidget);
+    expect(find.textContaining('Voz do Google (Aoede) falando "Refrão"'), findsOneWidget);
   });
 
   testWidgets('sem conta do site avisa e não chama ninguém', (tester) async {
     final got = await abre(
       tester,
       (pedidos, tocados) => SyntheticGuideDeps(
-        listVoices: () async => const [],
         signedIn: () => false,
-        speakSite: (t, v) async {
+        speakSite: (t) async {
           pedidos.add(t);
           return Float64List(1);
         },
@@ -78,9 +74,8 @@ void main() {
     await abre(
       tester,
       (pedidos, tocados) => SyntheticGuideDeps(
-        listVoices: () async => const [],
         signedIn: () => true,
-        speakSite: (t, v) async => throw SiteException('A voz do site ainda não foi ligada.', status: 503, code: 'voz_nao_configurada'),
+        speakSite: (t) async => throw SiteException('A voz do site ainda não foi ligada.', status: 503, code: 'voz_nao_configurada'),
       ),
     );
     await tester.tap(find.byKey(const Key('synth-guide-preview-Verso 1')));
