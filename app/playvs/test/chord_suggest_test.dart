@@ -179,4 +179,28 @@ bpm: 80
     // Sem as mudanças, a grade acharia 10 compassos nesse mesmo áudio e erraria o tempo deles.
     expect(ChordGrid(bpm: 120, beatsPerBar: 4, startSeconds: 1).barsUntil(1 + 2 * 2 + 4 * 3), 8);
   });
+
+  test('duas seções de mesmo nome com compassos próprios recebem acordes as duas', () {
+    const t = """
+bpm: 80
+inicio: 0.5
+[Refrão]
+| - | - |
+[Verso]
+| G | D |
+[Refrão]
+| - | - |
+""";
+    final chart = ChordChart.parse(t);
+    final pr = ChordProposal(grid: grid, sections: [
+      sec('Refrão', 0, 0, ['C', 'G']),
+      sec('Refrão', 2, 4, ['C', 'G']),
+    ]);
+    final out = ChordChart.parse(applyChordProposal(chart, pr).write());
+    expect(out.sections.map((x) => x.bars.map((b) => b.slots.first.chord).toList()), [
+      ['C', 'G'],
+      ['G', 'D'],
+      ['C', 'G'],
+    ]);
+  });
 }
