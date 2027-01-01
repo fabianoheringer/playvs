@@ -10,6 +10,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
+import '../model/synth_guide.dart' show isCountSection;
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/song_info.dart';
@@ -1141,7 +1142,11 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           });
         }
       }),
-      row('Início do 1º compasso', '${d.startSeconds} s', () async {
+      row(
+          'Início do 1º compasso',
+          '${d.startSeconds} s'
+              '${t.sections.length > 1 && isCountSection(t.sections.first.name) ? '  ·  seção "Contagem": a música toca a partir daqui' : ''}',
+          () async {
         final v = double.tryParse((await _ask('Segundos até o primeiro compasso', '${d.startSeconds}') ?? '')
             .replaceAll(',', '.'));
         if (v != null && v >= 0) _edit(() => d.startSeconds = v);

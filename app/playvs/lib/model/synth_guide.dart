@@ -20,7 +20,7 @@ typedef SpeakFn = Future<Float64List> Function(String text);
 const double kMaxSpeedUp = 1.15;
 
 /// Quanto uma fala de contagem pode ser acelerada para caber num tempo.
-const double kMaxCountSpeedUp = 1.6;
+const double kMaxCountSpeedUp = 2.0;
 
 /// Ganho da guia sintética sobre a fala normalizada (pedido do Fabiano, 01/01/2027: +6 dB).
 const double kSynthGuideGainDb = 6;
@@ -77,31 +77,49 @@ const List<String> _numberWords = ['Um', 'Dois', 'Três', 'Quatro', 'Cinco', 'Se
 /// Palavra falada do tempo [n] (1 a N) da contagem.
 String countWord(int n) => n >= 1 && n <= _numberWords.length ? _numberWords[n - 1] : '$n';
 
+/// Quanto a última palavra da contagem pode passar do tempo em que a seção entra.
+const double kCountTail = 0.3;
+
+/// A seção é a "Contagem" (spec 0020, R3b)? Sem acento e sem diferença de maiúscula.
+bool isCountSection(String name) {
+  final n = name.trim().toLowerCase().replaceAll('ç', 'c').replaceAll('ã', 'a');
+  return n == 'contagem';
+}
+
 /// Uma fala por seção, na ordem em que tocam (repetições incluídas), pelo mapa de BPM da [chart].
 ///
 /// Com [count] (padrão), o compasso logo antes da 1ª seção leva a contagem dos tempos ("Um, Dois, Três,
 /// Quatro" em 4/4, um número por tempo do click), e o nome da 1ª seção vai para o compasso anterior a
 /// esse. Se só cabe um compasso antes da música, o nome ocupa o tempo 1 ("Intro, Dois, Três, Quatro").
 /// Se nem um compasso cabe (a música começa direto no compasso 1), não há contagem e [warnings] avisa.
+///
+/// Se a 1ª seção se chama "Contagem" (R3b), ela é o balizador: a contagem cai no último compasso dela,
+/// o nome da seção seguinte vai para o compasso antes (ou toma o tempo 1 se a Contagem tem um só).
 List<GuideCue> planGuideCues(ChordChart chart, {bool count = true, List<String>? warnings}) {
   final out = <GuideCue>[];
   final spans = chart.timeline().sections;
   final bpb = chart.beatsPerBar;
   const eps = 1e-6;
-  for (var i = 0; i < spans.length; i++) {
+  final special = count && bpb >= 1 && spans.length > 1 && isCountSection(spans[0].name);
+  if (count && bpb >= 1 && spans.length == 1 && isCountSection(spans[0].name)) {
+    warnings?.add('A seção "Contagem" é a única da música: não há nome de seção para falar.');
+  }
+  for (var i = special ? 1 : 0; i < spans.length; i++) {
     final section = chart.beatToSeconds(spans[i].startBeat);
-    final name = spokenName(spans[i].name, i + 1);
-    if (i == 0 && count && bpb >= 1) {
+    final name = spokenName(spans[i].name, special ? i : i + 1);
+    if (count && bpb >= 1 && i == (special ? 1 : 0)) {
       final countBar = chart.beatToSeconds(spans[i].startBeat - bpb);
-      if (countBar >= -eps) {
-        final nameBar = chart.beatToSeconds(spans[i].startBeat - 2 * bpb);
-        final separate = nameBar >= -eps;
+      final nameBar = chart.beatToSeconds(spans[i].startBeat - 2 * bpb);
+      final fits = special ? spans[i].startBeat - bpb >= spans[0].startBeat - 1e-9 : countBar >= -eps;
+      if (fits) {
+        final separate = special ? spans[i].startBeat - 2 * bpb >= spans[0].startBeat - 1e-9 : nameBar >= -eps;
         if (separate) out.add(GuideCue(name, math.max(0.0, nameBar), math.max(section, 0.0), false));
         for (var k = 1; k <= bpb; k++) {
           final at = chart.beatToSeconds(spans[i].startBeat - bpb + (k - 1));
           final next = k < bpb ? chart.beatToSeconds(spans[i].startBeat - bpb + k) : section;
+          final window = k < bpb ? next - at - 0.03 : next - at + kCountTail;
           out.add(GuideCue(k == 1 && !separate ? name : countWord(k), math.max(0.0, at), math.max(section, 0.0), false,
-              count: true, windowSeconds: math.max(0.0, next - at - 0.03)));
+              count: true, windowSeconds: math.max(0.0, window)));
         }
         continue;
       }
@@ -143,6 +161,55 @@ Float64List _resample(Float64List x, int outLen) {
   return out;
 }
 
+/// Encurta [x] para [outLen] amostras **sem mudar o tom** (sobreposição e soma com busca de
+/// correlação, WSOLA). Reamostrar subiria o tom e a voz viraria outra; por isso não se usa aqui.
+/// Nunca alonga: se [outLen] >= tamanho, devolve [x].
+Float64List _timeCompress(Float64List x, int outLen) {
+  if (outLen >= x.length) return x;
+  const frame = 1152, hop = frame ~/ 2, tol = 240;
+  if (x.length < frame * 3 || outLen < frame) return _resample(x, outLen);
+  final ratio = x.length / outLen;
+  final win = Float64List(frame);
+  for (var i = 0; i < frame; i++) {
+    win[i] = 0.5 - 0.5 * math.cos(2 * math.pi * (i + 0.5) / frame);
+  }
+  final out = Float64List(outLen + frame);
+  final weight = Float64List(outLen + frame);
+  var prev = 0;
+  for (var k = 0; k * hop < outLen; k++) {
+    var pos = 0;
+    if (k > 0) {
+      final nominal = (k * hop * ratio).round();
+      final target = prev + hop;
+      var best = double.negativeInfinity;
+      pos = nominal.clamp(0, x.length - frame);
+      for (var d = -tol; d <= tol; d++) {
+        final c = nominal + d;
+        if (c < 0 || c + frame > x.length || target + frame > x.length) continue;
+        var corr = 0.0;
+        for (var i = 0; i < frame; i += 4) {
+          corr += x[c + i] * x[target + i];
+        }
+        if (corr > best) {
+          best = corr;
+          pos = c;
+        }
+      }
+    }
+    prev = pos;
+    final o = k * hop;
+    for (var i = 0; i < frame; i++) {
+      out[o + i] += x[pos + i] * win[i];
+      weight[o + i] += win[i];
+    }
+  }
+  final res = Float64List(outLen);
+  for (var i = 0; i < outLen; i++) {
+    res[i] = weight[i] > 1e-9 ? out[i] / weight[i] : 0.0;
+  }
+  return res;
+}
+
 /// Monta a stem de [frames] amostras com as falas de [cues]. A voz é pedida uma vez por texto.
 /// Lança [SynthGuideError] (nomeando a seção) se a voz falhar: nunca devolve a stem pela metade.
 Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int frames) async {
@@ -173,7 +240,7 @@ Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int fram
       final window = math.max(1, (c.windowSeconds! * kRate).round());
       if (clip.length > window) {
         final speed = math.min(clip.length / window, kMaxCountSpeedUp);
-        clip = _resample(clip, (clip.length / speed).round());
+        clip = _timeCompress(clip, (clip.length / speed).round());
       }
       var n = math.min(clip.length, window);
       if (start0 + n > frames) n = math.max(0, frames - start0);
@@ -182,7 +249,7 @@ Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int fram
         if (!warnedFast) warnings.add('A contagem é rápida demais para o BPM: algumas falas foram encurtadas.');
         warnedFast = true;
       }
-      final fade = math.min(n, 240);
+      final fade = math.min(n, 1200);
       for (var i = 0; i < n; i++) {
         var v = clip[i];
         if (n < clip.length && i >= n - fade) v *= (n - i) / fade;
@@ -197,7 +264,7 @@ Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int fram
     final room = sectionFrame - start;
     if (room > 0 && clip.length > room) {
       final speed = math.min(clip.length / room, kMaxSpeedUp);
-      clip = _resample(clip, (clip.length / speed).round());
+      clip = _timeCompress(clip, (clip.length / speed).round());
     }
     if (clip.length > room) {
       // Não coube em um compasso: termina junto da seção e começa mais cedo, sem passar da fala anterior.

@@ -17,6 +17,7 @@ import '../model/importer.dart';
 import '../model/mix.dart';
 import '../model/pitch_shift.dart';
 import '../model/song_info.dart';
+import '../model/synth_guide.dart' show isCountSection;
 import '../model/store.dart';
 import '../model/tempo_map.dart';
 import '../model/waveform.dart';
@@ -481,7 +482,20 @@ class ShowController extends ChangeNotifier {
     return _load(i);
   }
 
-  Future<bool> _load(int i, {int startFrame = 0}) async {
+  /// Quadro onde a música começa a tocar: se a 1ª seção da cifra é a "Contagem" (spec 0020, R3b), é o
+  /// "Início do 1º compasso" dela (a mesma marca `inicio:` de sempre); o áudio antes fica sem tocar e
+  /// nada é apagado. Sem a seção, é o começo dos arquivos.
+  int beginFrame(Song song) {
+    final chart = chartFor(song);
+    if (chart == null) return 0;
+    final spans = chart.timeline().sections;
+    if (spans.length < 2 || !isCountSection(spans.first.name)) return 0;
+    final f = (chart.beatToSeconds(spans.first.startBeat) * rate).round();
+    return f.clamp(0, song.playFrames > 1 ? song.playFrames - 1 : 0);
+  }
+
+  Future<bool> _load(int i, {int? startFrame}) async {
+    startFrame ??= songAt(i) == null ? 0 : beginFrame(songAt(i)!);
     loaded = false;
     cues.reset();
     if (!status.open || entries.isEmpty || i < 0 || i >= entries.length) {
@@ -1408,9 +1422,18 @@ class ShowController extends ChangeNotifier {
     _charts[song.id] = chart;
     chartErrors.remove(song.id);
     save();
+    // Criou ou tirou a seção "Contagem": o ponto onde a música começa mudou; parado, volta a carregar.
+    final begin = beginFrame(song);
+    final changed = (_beginOf[song.id] ?? 0) != begin;
+    _beginOf[song.id] = begin;
+    if (changed && !isPlaying && status.open && entries.isNotEmpty && currentSong?.id == song.id) {
+      _load(selected);
+    }
     notifyListeners();
     return null;
   }
+
+  final Map<String, int> _beginOf = {};
 
   /// Transposição do dia em semitons para a música [i].
   int transposeOf(int i) => i >= 0 && i < entries.length ? entries[i].transpose : 0;

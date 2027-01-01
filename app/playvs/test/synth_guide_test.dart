@@ -1,4 +1,5 @@
 // Spec 0020: guia sintética pelas seções. A fala de cada seção começa um compasso antes dela.
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -198,5 +199,56 @@ void main() {
       expect(um.endFrame - um.startFrame, frameOf(0.3));
       expect(r.warnings, isEmpty);
     });
+  });
+
+  group('seção "Contagem" (spec 0020, R3b)', () {
+    ChordChart withCount(int bars, {String inicio = '2'}) => ChordChart.parse(
+        'bpm: 120\ncompasso: 4/4\ninicio: $inicio\n[Contagem]\n${List.filled(bars, '| - |').join('\n')}\n[Intro]\n| G | D |\n[Verso]\n| G | D |\n');
+    List<(String, double)> at(List<GuideCue> cues) => [for (final c in cues) (c.text, c.startSeconds)];
+
+    test('com 2 compassos: nome da seção seguinte no 1º e a contagem no último', () {
+      // Bar 0 às 2 s (inicio). Contagem: 2 a 6 s. Intro entra em 6 s.
+      final cues = planGuideCues(withCount(2));
+      expect(at(cues).take(5), [('Intro', 2.0), ('Um', 4.0), ('Dois', 4.5), ('Três', 5.0), ('Quatro', 5.5)]);
+      expect(cues.any((c) => c.text == 'Contagem'), isFalse); // a Contagem não é falada
+      expect(at(cues).last, ('Verso', 8.0)); // o resto segue um compasso antes da seção
+    });
+
+    test('com 1 compasso o nome toma o tempo 1', () {
+      final cues = planGuideCues(withCount(1));
+      expect(at(cues).take(4), [('Intro', 2.0), ('Dois', 2.5), ('Três', 3.0), ('Quatro', 3.5)]);
+    });
+
+    test('com a seção em outro lugar vale a contagem automática', () {
+      final c = ChordChart.parse('bpm: 120\ncompasso: 4/4\ninicio: 8\n[Intro]\n| G |\n[Contagem]\n| G |\n');
+      expect(planGuideCues(c).first.text, 'Intro');
+      expect(planGuideCues(c).where((x) => x.count).length, 4);
+    });
+
+    test('isCountSection ignora maiúscula e acento', () {
+      expect([for (final n in ['Contagem', ' contagem ', 'CONTAGEM', 'Intro']) isCountSection(n)], [true, true, true, false]);
+    });
+
+    test('a última palavra pode passar do tempo 1 da seção e não é cortada', () async {
+      final r = await renderSynthGuide(planGuideCues(withCount(2, inicio: '0')), FakeVoice(seconds: 0.6).speak, frameOf(20));
+      final quatro = r.placements.firstWhere((p) => p.text == 'Quatro');
+      expect(quatro.endFrame - quatro.startFrame, frameOf(0.6)); // inteira, mesmo passando de 0,5 s de tempo
+    });
+  });
+
+  test('encurtar a fala não muda o tom: uma senoide de 440 Hz continua com 440 Hz', () async {
+    final sr = kRate.toDouble();
+    final sine = Float64List.fromList([for (var i = 0; i < 24000; i++) 0.5 * math.sin(2 * math.pi * 440 * i / sr)]);
+    // 240 BPM: o "Um" de 0,5 s cabe em 0,22 s (acelera 2x).
+    final c = ChordChart.parse('bpm: 240\ncompasso: 4/4\ninicio: 4\n[Intro]\n| G | D |\n');
+    final r = await renderSynthGuide(planGuideCues(c), (t) async => sine, frameOf(10));
+    final um = r.placements.firstWhere((p) => p.text == 'Um');
+    var zc = 0;
+    final a = um.startFrame + 1500, b = um.endFrame - 1500;
+    for (var i = a + 1; i < b; i++) {
+      if ((r.samples[i - 1] < 0) != (r.samples[i] < 0)) zc++;
+    }
+    final hz = zc / 2 / ((b - a) / sr);
+    expect(hz, closeTo(440, 40)); // reamostrar daria ~880
   });
 }
