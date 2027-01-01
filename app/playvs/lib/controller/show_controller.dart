@@ -99,6 +99,9 @@ class ShowController extends ChangeNotifier {
   /// Progresso da importação para a tela (ex.: conversão para 48 kHz); nulo fora dela.
   String? importStatus;
 
+  /// Fração (0 a 1) da música que está sendo importada/convertida agora.
+  double importProgress = 0;
+
   int failures = 0;
   DateTime? firstFailureAt;
   String? lastFailure;
@@ -1069,6 +1072,7 @@ class ShowController extends ChangeNotifier {
     for (final f in folders) {
       final existing = data.songs.values.where((x) => p.equals(x.folder, f)).toList();
       importStatus = 'Lendo ${p.basename(f)}...';
+      importProgress = 0;
       notifyListeners();
       ImportResult r;
       try {
@@ -1079,6 +1083,7 @@ class ShowController extends ChangeNotifier {
           discardOriginals: discardOriginals,
           onProgress: (done, total) {
             importStatus = 'Convertendo ${p.basename(f)} para 48 kHz: $done de $total';
+            importProgress = total == 0 ? 1 : done / total;
             notifyListeners();
           },
         );

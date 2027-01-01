@@ -407,8 +407,15 @@ class CloudStorage implements LibraryStorage {
         if ((f['name'] as String).toLowerCase().endsWith('.wav') && f['ready'] == true) f,
     ];
     final r = ReduceResult();
-    final total = wavs.fold<int>(0, (a, f) => a + (f['size'] as num).toInt());
-    var done = 0;
+    // Stems que já estão em FLAC (de uma redução anterior, cancelada ou não) contam como feitos: a barra
+    // continua de onde parou em vez de voltar a 0%.
+    final flacs = [
+      for (final f in files)
+        if ((f['name'] as String).toLowerCase().endsWith('.flac') && f['ready'] == true) (f['size'] as num).toInt(),
+    ];
+    var done = flacs.fold<int>(0, (a, b) => a + b);
+    final total = done + wavs.fold<int>(0, (a, f) => a + (f['size'] as num).toInt());
+    if (total > 0) onProgress?.call(done, total);
     for (final f in wavs) {
       cancel?.check();
       final name = f['name'] as String;
