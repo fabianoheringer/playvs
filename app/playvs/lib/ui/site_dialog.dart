@@ -371,7 +371,10 @@ class _SiteDialogState extends State<_SiteDialog> {
               Wrap(spacing: 10, runSpacing: 10, children: [for (final s in _filtered()) _card(s)]),
               const SizedBox(height: 8),
               for (final e in deps.downloads.active.entries)
-                Text('Baixando "${e.value.title}"... ${(e.value.progress * 100).floor()}%', key: Key('site-percent-${e.key}')),
+                Row(children: [
+                  Expanded(child: Text('Baixando "${e.value.title}"... ${(e.value.progress * 100).floor()}%', key: Key('site-percent-${e.key}'))),
+                  TextButton(key: Key('site-cancel-${e.key}'), onPressed: e.value.canCancel ? e.value.cancel.cancel : null, child: const Text('Cancelar')),
+                ]),
               if (_progress != null) LinearProgressIndicator(key: const Key('site-progress'), value: _progress),
               if (_busy && _cancel != null)
                 Align(
@@ -403,8 +406,8 @@ class _SiteDialogState extends State<_SiteDialog> {
 }
 
 /// Downloads da biblioteca em segundo plano (até [maxParallel] ao mesmo tempo). O download roda em
-/// paralelo; a preparação (conversão para 48 kHz) entra na setlist uma música por vez. Com a música
-/// tocando, tudo é cancelado (R17: sem rede no show); o que já veio fica no cache.
+/// paralelo; a preparação (conversão para 48 kHz) entra na setlist uma música por vez. Downloads já
+/// iniciados seguem mesmo se uma música começar a tocar (decisão do Fabiano, 01/01/2027).
 class SiteDownload {
   SiteDownload(this.title) : cancel = CancelToken();
   final String title;
@@ -423,17 +426,8 @@ class SiteDownloads extends ChangeNotifier {
   static const maxParallel = 4;
   final Map<String, SiteDownload> active = {};
   Future<void> _prepare = Future.value();
-  ShowController? _watching;
 
   bool get full => active.length >= maxParallel;
-
-  void _onController() {
-    if (_watching?.isPlaying == true) {
-      for (final d in active.values) {
-        d.cancel.cancel();
-      }
-    }
-  }
 
   /// Baixa e põe na setlist. Devolve a mensagem final (ou null se já estava em andamento).
   Future<({String text, bool error})?> start(LibrarySong s, ShowController c, CloudStorage storage, String dest) async {
@@ -441,10 +435,6 @@ class SiteDownloads extends ChangeNotifier {
     if (active.containsKey(id) || full) return null;
     final d = SiteDownload(s.info.title);
     active[id] = d;
-    if (_watching != c) {
-      _watching?.removeListener(_onController);
-      _watching = c..addListener(_onController);
-    }
     notifyListeners();
     final title = s.info.title;
     try {
