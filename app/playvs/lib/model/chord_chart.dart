@@ -311,6 +311,46 @@ class ChordChart {
     return e + 1;
   }
 
+  /// A música já tem a seção "Contagem" como 1ª seção (spec 0020, R3b)?
+  bool get hasCountSection =>
+      sections.length > 1 && !sections.first.isReference && sections.first.name.trim().toLowerCase().replaceAll('ç', 'c').replaceAll('ã', 'a') == 'contagem';
+
+  /// Cria a seção "Contagem" no começo, de [seconds] até o 1º compasso de hoje, em compassos inteiros
+  /// (o ponto vai para o compasso mais perto). O "Início do 1º compasso" recua para o começo dela e
+  /// as mudanças de BPM avançam o mesmo tanto de compassos, então as outras seções, a cifra e as letras
+  /// ficam no mesmo ponto do áudio. Devolve o número de compassos criados.
+  int addCountSection(double seconds) {
+    if (hasCountSection) throw ChordChartError(0, 'já existe a seção Contagem; tire-a antes para mudar o ponto');
+    if (sections.isEmpty) throw ChordChartError(0, 'crie as seções antes da Contagem');
+    final bar = beatsPerBar * 60.0 / bpm;
+    var n = ((startSeconds - seconds) / bar).round();
+    if (n < 1) throw ChordChartError(0, 'escolha um ponto antes do compasso 1 (${startSeconds.toStringAsFixed(1)} s)');
+    final room = (startSeconds / bar + 1e-9).floor();
+    if (room < 1) throw ChordChartError(0, 'não há áudio antes do compasso 1 para a Contagem');
+    if (n > room) n = room;
+    final bars = [for (var i = 0; i < n; i++) Bar([ChordSlot(null)])];
+    sections.insert(
+        0, Section('Contagem', lines: [for (var i = 0; i < bars.length; i += 4) ChordLine(bars.sublist(i, i + 4 > n ? n : i + 4))]));
+    tempoChanges = [for (final t in tempoChanges) TempoChange(t.bar + n, t.bpm)];
+    startSeconds = ((startSeconds - n * bar) * 1000).round() / 1000;
+    return n;
+  }
+
+  /// Tira a seção "Contagem" e devolve o "Início do 1º compasso" para onde estava antes dela.
+  /// Devolve quantos compassos ela tinha.
+  int removeCountSection() {
+    if (!hasCountSection) throw ChordChartError(0, 'não há seção Contagem');
+    final n = sections.first.bars.length;
+    final newStart = ((barStartSeconds(n)) * 1000).round() / 1000;
+    sections.removeAt(0);
+    tempoChanges = [
+      for (final t in tempoChanges)
+        if (t.bar - n > 0) TempoChange(t.bar - n, t.bpm)
+    ];
+    startSeconds = newStart;
+    return n;
+  }
+
   /// Tira a marca de início da seção que começa em [bar]: os compassos dela passam para o fim da
   /// seção anterior. Devolve o índice da seção anterior, ou lança [ChordChartError].
   int removeSectionStartAt(int bar) {
