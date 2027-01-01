@@ -30,11 +30,13 @@ jobs:
         working-directory: web/api
       - name: Gravar a chave do Google (voz da guia sintética)
         run: |
-          if [ -z "$GOOGLE_TTS_KEY" ]; then
+          if [ -z "$(printf '%s' "$GOOGLE_TTS_KEY" | tr -d '[:space:]')" ]; then
             echo "::error::Falta o segredo GOOGLE_TTS_KEY do GitHub (Settings > Secrets and variables > Actions). A voz do Google não será ligada."
             exit 1
           fi
-          printf '%s' "$GOOGLE_TTS_KEY" | npx wrangler secret put GOOGLE_TTS_KEY
+          # Tira espaços e quebras de linha das pontas (sobram ao colar o segredo).
+          KEY=$(printf '%s' "$GOOGLE_TTS_KEY" | tr -d '[:space:]')
+          printf '%s' "$KEY" | npx wrangler secret put GOOGLE_TTS_KEY
         working-directory: web/api
         env:
           GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_KEY }}

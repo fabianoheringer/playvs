@@ -101,6 +101,26 @@ describe('/api/voz', () => {
     expect((await chama({ text: 'Intro' }, t)).status).toBe(503);
   });
 
+  it('chave com espaço ou quebra de linha nas pontas é limpa antes de ir ao Google', async () => {
+    const t = await entra('a@x.com');
+    let url = '';
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (u: string) => {
+      url = u;
+      return new Response(JSON.stringify({ audioContent: btoa('x'.repeat(150)) }), { status: 200 });
+    }) as unknown as typeof fetch;
+    try {
+      delete env.voz;
+      env.GOOGLE_TTS_KEY = '  CHAVE123 \n';
+      expect((await chama({ text: 'Coda' }, t)).status).toBe(200);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(url).toContain('key=CHAVE123');
+    expect(url).not.toContain('%20');
+    expect(url).not.toContain('%0A');
+  });
+
   it('o pedido ao Google leva a chave só na URL do servidor, com voz pt-BR e LINEAR16', async () => {
     let visto: { url: string; corpo: any } | null = null;
     const busca = (async (url: string, init: RequestInit) => {

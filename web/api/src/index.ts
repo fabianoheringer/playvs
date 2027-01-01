@@ -168,7 +168,7 @@ export async function handle(request: Request, env: Env): Promise<Response> {
       }
     }
     // Só diz se a voz está ligada (nunca a chave): ajuda a achar segredo cadastrado no lugar errado.
-    return json({ ok: true, servico: 'playtracks-api', db, voz: env.voz || env.GOOGLE_TTS_KEY ? 'configurada' : 'sem_chave' });
+    return json({ ok: true, servico: 'playtracks-api', db, voz: env.voz || env.GOOGLE_TTS_KEY?.trim() ? 'configurada' : 'sem_chave' });
   }
   if (!pathname.startsWith('/api/')) return erro(404, 'not_found');
   const db = env.DB;
@@ -197,7 +197,7 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     return json({ ok: true });
   }
   if (pathname.startsWith('/api/admin/')) return admin(request, db, pathname, eu);
-  if (pathname === '/api/voz') return handleVoz(request, db, env.voz ?? (env.GOOGLE_TTS_KEY ? vozGoogle(env.GOOGLE_TTS_KEY) : null), eu);
+  if (pathname === '/api/voz') return handleVoz(request, db, env.voz ?? (env.GOOGLE_TTS_KEY?.trim() ? vozGoogle(env.GOOGLE_TTS_KEY.trim()) : null), eu);
   if (pathname === '/api/pads' || pathname.startsWith('/api/pads/')) return handlePads(request, db, dropboxDe(env), pathname, eu);
   if (/^\/api\/songs\/[^/]+\/(files(\/|$)|bundle$)/.test(pathname)) return handleFiles(request, db, dropboxDe(env), pathname, eu);
   if (pathname === '/api/songs' || pathname.startsWith('/api/songs/')) return handleSongs(request, db, pathname, eu, dropboxDe(env));

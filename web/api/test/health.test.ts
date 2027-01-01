@@ -26,6 +26,10 @@ describe('GET /api/health', () => {
     expect(JSON.parse(t).voz).toBe('configurada');
     expect(t).not.toContain('SEGREDO');
   });
+  it('chave só com espaços ou quebra de linha não conta como configurada', async () => {
+    const r = await handle(req('/api/health'), { GOOGLE_TTS_KEY: ' \n ' });
+    expect((await r.json() as { voz: string }).voz).toBe('sem_chave');
+  });
   it('recusa método que não é GET', async () => {
     expect((await handle(req('/api/health', 'POST'), {})).status).toBe(405);
   });
