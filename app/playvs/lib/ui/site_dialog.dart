@@ -85,6 +85,7 @@ class _SiteDialogState extends State<_SiteDialog> {
   List<LibrarySong>? _songs;
   bool _busy = false;
   double? _progress;
+  String? _reducingId; // música sendo reduzida (a barra aparece no cartão dela)
   String? _message;
   bool _error = false;
   CancelToken? _cancel; // enquanto baixa ou envia
@@ -117,6 +118,7 @@ class _SiteDialogState extends State<_SiteDialog> {
       _error = error;
       _busy = false;
       _progress = null;
+      _reducingId = null;
       _cancel = null;
       _canCancel = false;
     });
@@ -227,7 +229,13 @@ class _SiteDialogState extends State<_SiteDialog> {
       for (var i = 0; i < songs.length; i++) {
         cancel.check();
         final s = songs[i];
-        if (mounted) setState(() => _message = 'Reduzindo "${s.info.title}" (${i + 1} de ${songs.length})...');
+        if (mounted) {
+          setState(() {
+            _reducingId = s.info.id;
+            _progress = 0;
+            _message = 'Reduzindo ${i + 1} de ${songs.length}...';
+          });
+        }
         final r = await _storage.reduceSong(
           s.info.id,
           p.join(libraryCacheRoot(deps.dataDir), '_reduzir'),
@@ -288,43 +296,60 @@ class _SiteDialogState extends State<_SiteDialog> {
   Widget _card(LibrarySong s) {
     final done = _inApp(s);
     final dl = deps.downloads.active[s.info.id];
+    final reducing = _reducingId == s.info.id;
     final off = done || s.bytes == 0 || dl != null;
-    final sub = [
-      if (s.info.artist.isNotEmpty) s.info.artist,
-      if (s.info.originalKey.isNotEmpty) 'Tom ${s.info.originalKey}',
-      if (s.info.bpm != null) '${s.info.bpm!.round()} BPM',
-    ].join(' · ');
+    final p = dl?.progress ?? (reducing ? _progress : null);
+    final sub = dl != null
+        ? 'Baixando... ${(dl.progress * 100).floor()}%'
+        : reducing
+            ? 'Reduzindo...${p == null ? '' : ' ${(p * 100).floor()}%'}'
+            : done
+                ? 'Já adicionada'
+                : s.bytes == 0
+                    ? 'Sem stems prontos no site'
+                    : [
+                        if (s.info.bpm != null) '${s.info.bpm!.round()} BPM',
+                        if (s.info.originalKey.isNotEmpty) s.info.originalKey,
+                        if (s.info.bpm == null && s.info.originalKey.isEmpty && s.info.artist.isNotEmpty) s.info.artist,
+                      ].join(' · ');
     return Opacity(
-      opacity: off ? 0.5 : 1,
+      opacity: off && dl == null && !reducing ? 0.5 : 1,
       child: SizedBox(
-        width: 190,
+        width: 310,
+        height: 64,
         child: Card(
           key: Key('site-song-${s.info.id}'),
+          margin: EdgeInsets.zero,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             key: Key('site-add-${s.info.id}'),
             onTap: _busy || off || deps.downloads.full ? null : () => _add(s),
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                AspectRatio(
-                  aspectRatio: 1,
-                  child: Container(
-                    color: const Color(0x22888888),
-                    alignment: Alignment.center,
-                    child: Stack(alignment: Alignment.center, children: [
-                      const Icon(Icons.album, size: 64),
-                      if (done) const Positioned(right: 4, top: 4, child: Icon(Icons.check_circle, key: Key('site-done'))),
-                    ]),
-                  ),
+            child: Stack(children: [
+              Row(children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  color: const Color(0x22888888),
+                  alignment: Alignment.center,
+                  child: Icon(done ? Icons.check_circle : Icons.album, key: done ? const Key('site-done') : null, size: 32),
                 ),
-                const SizedBox(height: 6),
-                Text(s.info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-                if (dl != null) LinearProgressIndicator(key: Key('site-progress-${s.info.id}'), value: dl.progress),
-                Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-                Text(dl != null ? 'Baixando... ${(dl.progress * 100).floor()}%' : done ? 'Já adicionada' : s.bytes == 0 ? 'Sem stems prontos no site' : _size(s.bytes), style: const TextStyle(fontSize: 12)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.info.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                  ]),
+                ),
+                const SizedBox(width: 8),
               ]),
-            ),
+              if (dl != null || reducing)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LinearProgressIndicator(key: Key('site-progress-${s.info.id}'), value: p, minHeight: 3),
+                ),
+            ]),
           ),
         ),
       ),
@@ -368,24 +393,8 @@ class _SiteDialogState extends State<_SiteDialog> {
                 ),
               ]),
               const SizedBox(height: 8),
-              Wrap(spacing: 10, runSpacing: 10, children: [for (final s in _filtered()) _card(s)]),
+              Wrap(spacing: 8, runSpacing: 8, children: [for (final s in _filtered()) _card(s)]),
               const SizedBox(height: 8),
-              for (final e in deps.downloads.active.entries)
-                Row(children: [
-                  Expanded(child: Text('Baixando "${e.value.title}"... ${(e.value.progress * 100).floor()}%', key: Key('site-percent-${e.key}'))),
-                  TextButton(key: Key('site-cancel-${e.key}'), onPressed: e.value.canCancel ? e.value.cancel.cancel : null, child: const Text('Cancelar')),
-                ]),
-              if (_progress != null) LinearProgressIndicator(key: const Key('site-progress'), value: _progress),
-              if (_busy && _cancel != null)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    key: const Key('site-cancel'),
-                    onPressed: _canCancel ? _cancelNow : null,
-                    icon: const Icon(Icons.close),
-                    label: const Text('Cancelar'),
-                  ),
-                ),
             ],
             if (_message != null) ...[
               const SizedBox(height: 8),
@@ -395,6 +404,8 @@ class _SiteDialogState extends State<_SiteDialog> {
         ),
       ),
       actions: [
+        if (_busy && _cancel != null)
+          TextButton(key: const Key('site-cancel'), onPressed: _canCancel ? _cancelNow : null, child: const Text('Cancelar')),
         if (signedIn && !_busy && !playing)
           TextButton(key: const Key('site-reduce'), onPressed: _reduce, child: const Text('Reduzir músicas da nuvem')),
         if (signedIn && !_busy) TextButton(key: const Key('site-refresh'), onPressed: playing ? null : _load, child: const Text('Atualizar lista')),
