@@ -119,19 +119,33 @@ List<GuideCue> planGuideCues(ChordChart chart, {bool count = true, List<String>?
   for (var i = special ? 1 : 0; i < spans.length; i++) {
     final section = chart.beatToSeconds(spans[i].startBeat);
     final name = spokenName(spans[i].name, special ? i : i + 1);
-    if (count && bpb >= 1 && i == (special ? 1 : 0)) {
+    if (special && i == 1) {
+      // Seção "Contagem" (R3b): os números se espalham por ela, com intervalo igual, e o último cai um
+      // intervalo antes da seção seguinte. 1 compasso: um número por tempo; 2 ou mais: um a cada 2 tempos
+      // nos dois últimos compassos. O nome da seção vai no tempo 1 (1 e 2 compassos) ou no compasso antes.
+      final end = spans[1].startBeat;
+      final bars = ((end - spans[0].startBeat) / bpb).round();
+      final step = bars <= 1 ? 1 : 2;
+      final first = end - bpb * step;
+      final separate = bars >= 3;
+      if (separate) out.add(GuideCue(name, math.max(0.0, chart.beatToSeconds(end - 3 * bpb)), math.max(section, 0.0), false));
+      for (var k = 1; k <= bpb; k++) {
+        final at = chart.beatToSeconds(first + (k - 1) * step);
+        out.add(GuideCue(k == 1 && !separate ? name : countWord(k), math.max(0.0, at), math.max(section, 0.0), false,
+            count: true, windowSeconds: 0));
+      }
+      continue;
+    }
+    if (!special && count && bpb >= 1 && i == 0) {
       final countBar = chart.beatToSeconds(spans[i].startBeat - bpb);
       final nameBar = chart.beatToSeconds(spans[i].startBeat - 2 * bpb);
-      final fits = special ? spans[i].startBeat - bpb >= spans[0].startBeat - 1e-9 : countBar >= -eps;
-      if (fits) {
-        final separate = special ? spans[i].startBeat - 2 * bpb >= spans[0].startBeat - 1e-9 : nameBar >= -eps;
+      if (countBar >= -eps) {
+        final separate = nameBar >= -eps;
         if (separate) out.add(GuideCue(name, math.max(0.0, nameBar), math.max(section, 0.0), false));
         for (var k = 1; k <= bpb; k++) {
           final at = chart.beatToSeconds(spans[i].startBeat - bpb + (k - 1));
-          final next = k < bpb ? chart.beatToSeconds(spans[i].startBeat - bpb + k) : section;
-          final window = k < bpb ? next - at - 0.03 : next - at + kCountTail;
           out.add(GuideCue(k == 1 && !separate ? name : countWord(k), math.max(0.0, at), math.max(section, 0.0), false,
-              count: true, windowSeconds: math.max(0.0, window)));
+              count: true, windowSeconds: 0));
         }
         continue;
       }

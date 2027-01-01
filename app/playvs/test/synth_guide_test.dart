@@ -148,7 +148,6 @@ void main() {
       expect(at(cues).take(6), [('Intro', 4.0), ('Um', 6.0), ('Dois', 6.5), ('Três', 7.0), ('Quatro', 7.5), ('Verso', 10.0)]);
       expect(cues[1].count, isTrue);
       expect(cues[5].count, isFalse);
-      expect(cues[1].windowSeconds, closeTo(0.47, 1e-9)); // até o próximo tempo, com 30 ms de folga
     });
 
     test('com só um compasso livre o nome toma o tempo 1: "Intro, Dois, Três, Quatro"', () {
@@ -239,17 +238,29 @@ void main() {
         'bpm: 120\ncompasso: 4/4\ninicio: $inicio\n[Contagem]\n${List.filled(bars, '| - |').join('\n')}\n[Intro]\n| G | D |\n[Verso]\n| G | D |\n');
     List<(String, double)> at(List<GuideCue> cues) => [for (final c in cues) (c.text, c.startSeconds)];
 
-    test('com 2 compassos: nome da seção seguinte no 1º e a contagem no último', () {
-      // Bar 0 às 2 s (inicio). Contagem: 2 a 6 s. Intro entra em 6 s.
-      final cues = planGuideCues(withCount(2));
-      expect(at(cues).take(5), [('Intro', 2.0), ('Um', 4.0), ('Dois', 4.5), ('Três', 5.0), ('Quatro', 5.5)]);
+    test('com 3 compassos: nome no 1º e um número a cada 2 tempos nos dois últimos, o 4 um intervalo antes da seção', () {
+      // Bar 0 às 2 s; Contagem: 2 a 8 s; Intro em 8 s. Compasso de 2 s, tempo de 0,5 s.
+      final cues = planGuideCues(withCount(3));
+      expect(at(cues).take(5), [('Intro', 2.0), ('Um', 4.0), ('Dois', 5.0), ('Três', 6.0), ('Quatro', 7.0)]);
       expect(cues.any((c) => c.text == 'Contagem'), isFalse); // a Contagem não é falada
-      expect(at(cues).last, ('Verso', 8.0)); // o resto segue um compasso antes da seção
+      expect(at(cues).last, ('Verso', 10.0)); // o resto segue um compasso antes da seção
+    });
+
+    test('com 2 compassos: o nome toma o "Um" e os números vão de 2 em 2 tempos até o fim', () {
+      final cues = planGuideCues(withCount(2));
+      expect(at(cues).take(4), [('Intro', 2.0), ('Dois', 3.0), ('Três', 4.0), ('Quatro', 5.0)]);
+    });
+
+    test('3/4 com 2 compassos: Um, Dois, Três de 2 em 2 tempos; o último um intervalo antes da seção', () {
+      final c = ChordChart.parse('bpm: 120\ncompasso: 3/4\ninicio: 0\n[Contagem]\n| - | - |\n[Intro]\n| G |\n');
+      // Compasso de 1,5 s; Contagem 0 a 3 s; Intro em 3 s; passo de 1 s: 1, 2, 3 s.
+      expect(at(planGuideCues(c)).take(3), [('Intro', 0.0), ('Dois', 1.0), ('Três', 2.0)]);
     });
 
     test('com 1 compasso o nome toma o tempo 1', () {
       final cues = planGuideCues(withCount(1));
       expect(at(cues).take(4), [('Intro', 2.0), ('Dois', 2.5), ('Três', 3.0), ('Quatro', 3.5)]);
+      expect(cues.first.count, isTrue);
     });
 
     test('com a seção em outro lugar vale a contagem automática', () {
@@ -263,7 +274,7 @@ void main() {
     });
 
     test('a última palavra pode passar do tempo 1 da seção e não é cortada', () async {
-      final r = await renderSynthGuide(planGuideCues(withCount(2, inicio: '0')), FakeVoice(seconds: 0.6).speak, frameOf(20));
+      final r = await renderSynthGuide(planGuideCues(withCount(1, inicio: '0')), FakeVoice(seconds: 0.6).speak, frameOf(20));
       final quatro = r.placements.firstWhere((p) => p.text == 'Quatro');
       expect(quatro.endFrame - quatro.startFrame, frameOf(0.575)); // passa de 0,5 s (o tempo), mas só até 1,15x
     });
