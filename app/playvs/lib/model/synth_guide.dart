@@ -19,6 +19,27 @@ typedef SpeakFn = Future<Float64List> Function(String text);
 /// Quanto a fala pode ser acelerada para caber num compasso (R3).
 const double kMaxSpeedUp = 1.15;
 
+/// Ganho da guia sintética sobre a fala normalizada (pedido do Fabiano, 01/01/2027: +6 dB).
+const double kSynthGuideGainDb = 6;
+
+/// Aplica o ganho e limita os picos com um joelho suave: abaixo de 0,7 é linear (só o ganho); acima,
+/// a curva se achata até ficar sempre abaixo de 1,0, sem clip duro.
+double softLimit(double x, {double gainDb = kSynthGuideGainDb}) {
+  final v = x * math.pow(10, gainDb / 20);
+  const knee = 0.7;
+  final a = v.abs();
+  if (a <= knee) return v;
+  const room = 1 - knee - 0.01; // o teto é 0,99
+  final y = knee + room * _tanh((a - knee) / room);
+  return v < 0 ? -y : y;
+}
+
+double _tanh(double x) {
+  if (x > 20) return 1;
+  final e = math.exp(2 * x);
+  return (e - 1) / (e + 1);
+}
+
 class GuideCue {
   GuideCue(this.text, this.startSeconds, this.sectionSeconds, this.clipped);
   final String text;
@@ -135,6 +156,9 @@ Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int fram
     }
     placements.add(Placement(c.text, start, start + n));
     prevEnd = start + n;
+  }
+  for (var i = 0; i < out.length; i++) {
+    if (out[i] != 0) out[i] = softLimit(out[i]);
   }
   return SynthGuide(out, placements, warnings);
 }

@@ -113,4 +113,28 @@ void main() {
     expect(spokenName('Pré-refrão', 1), 'Pré-refrão');
     expect(planGuideCues(c).single.text, 'Seção 1');
   });
+
+  test('guia sintética sai +6 dB mais alta, sem passar de 1,0 nos picos', () {
+    expect(softLimit(0.2), closeTo(0.4, 0.005)); // região linear: só o ganho de 2x
+    expect(softLimit(-0.3), closeTo(-0.6, 0.005));
+    for (final x in [0.5, 0.9, 1.0, -1.0, 3.0]) {
+      expect(softLimit(x).abs(), lessThan(1.0));
+    }
+    expect(softLimit(0.9), greaterThan(0.9)); // o pico normalizado em 0,9 ainda sobe, sem clip duro
+    expect(softLimit(0.0), 0);
+    // Monotônica: um pico maior nunca sai menor.
+    var prev = 0.0;
+    for (var i = 1; i <= 100; i++) {
+      final y = softLimit(i / 50);
+      expect(y, greaterThanOrEqualTo(prev));
+      prev = y;
+    }
+  });
+
+  test('o WAV da guia leva o ganho: fala de 0,2 sai em 0,4', () async {
+    Future<Float64List> fala(String t) async => Float64List(frameOf(0.5))..fillRange(0, frameOf(0.5), 0.2);
+    final r = await renderSynthGuide(planGuideCues(chart(inicio: '4')), fala, frameOf(20));
+    expect(r.samples[frameOf(2) + 100], closeTo(0.4, 0.005));
+    expect(r.samples.reduce((a, b) => a > b ? a : b), lessThan(1.0));
+  });
 }

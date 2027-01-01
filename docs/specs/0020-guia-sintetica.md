@@ -10,6 +10,7 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - **R2 (fala).** Uma fala por seção, com o nome dela ("Verso 2", "Refrão", "Ponte"). O texto vem do nome da seção; o idioma vem de uma opção (português por padrão). Seções repetidas com o mesmo nome reutilizam a mesma fala gerada.
 - **R3 (tempo).** A fala começa no início do compasso anterior ao da seção (1ª seção no compasso 1: a fala entra na pré-contagem; sem pré-contagem, começa no tempo 0 e avisa). Usa o mapa de BPM da música (`tempoChanges`, spec 0014) para converter compasso em amostra. Fala mais longa que o compasso: acelera até 15%; se ainda não couber, termina junto com o início da seção, sem passar por cima da fala anterior.
 - **R4 (stem).** O resultado é uma stem nova (papel `guide`, nome "Guia sintética"), 48 kHz, FLAC 24 bits como as demais (spec 0016), alinhada ao início da música. Vai para a biblioteca na nuvem como qualquer stem (sem cópia local duplicada).
+- **R4a (ganho).** A guia sintética sai **+6 dB** sobre a fala normalizada (pedido do Fabiano, 01/01/2027), gravada no próprio WAV com limitador de joelho suave (linear até 0,7, teto em 0,99), sem distorção nos picos. Guias já criadas precisam de "Refazer" para pegar o ganho.
 - **R5 (ativa).** Cada música guarda qual guia está ativa (`guideActive`: original ou sintética). A inativa fica muda no motor (ganho 0), sem sair do pacote. A troca aparece no Palco/Mixer e na Montagem; vale para a música toda.
 - **R6 (refazer).** Mudou seção, nome, BPM ou compasso: a guia sintética fica marcada "desatualizada" e "Refazer" substitui a stem anterior (nunca acumula versões). Vozes já geradas são reaproveitadas quando o texto não mudou.
 - **R7 (voz).** A voz é gerada **na hora, para qualquer nome de seção**, pelo Google Cloud Text-to-Speech (Chirp 3 HD, pt-BR), chamado pelo site (`POST /api/voz`): a chave do Google fica como segredo no servidor, nunca no app nem no repositório. A internet só é usada ao gerar; a stem fica em disco e o show não depende dela. Sem internet, sem conta ou com o site fora, a geração inteira usa a **voz do aparelho** (SAPI no Windows, AVSpeech no iOS), nunca misturando as duas (decisão do Fabiano em 01/01/2027: o pacote de falas prontas e a voz offline foram trocados por esta).
@@ -23,6 +24,7 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - A3. Fala maior que um compasso é acelerada até 15% e nunca invade a fala anterior.
 - A4. Dois nomes iguais geram a voz uma vez só (contador do gerador falso).
 - A5. Trocar a guia ativa muda só o ganho das duas stems; as duas continuam no pacote; pacote antigo abre com a original ativa.
+- A11. Ganho: fala de 0,2 sai em ~0,4 (+6 dB) e nenhum pico passa de 1,0.
 - A6. Refazer substitui a stem anterior (uma só guia sintética); editar seção marca "desatualizada".
 - A9. Site: cache (2ª fala igual não chama o Google), limite diário por conta, texto e voz inválidos recusados, Google fora do ar devolve 502 sem guardar nada.
 - A10. App: o pedido leva o token da conta; sem o site, a geração usa a voz do aparelho inteira; falha do site no meio da geração é erro.
