@@ -432,15 +432,24 @@ ChordProposal suggestChords(ChordFrames fr, ChordGrid grid, {ChordChart? chart, 
   for (final grp in groups.values) {
     final first = grp.first;
     final n = first.nBars * bpb;
+    // Cada volta é ouvida por si (o tom pode mudar no meio da música). As que concordam com a
+    // primeira (metade ou mais dos compassos com a mesma fundamental) somam seus quadros para
+    // decidir os acordes da definição; as que destoam, como um refrão um tom acima, ficam com
+    // compassos próprios (R7). Pequenas variações não separam a volta.
+    final own = {for (final o in grp) o: decideBars(probs[o]!, bass[o]!, bpb, key: key)};
+    final cluster = <_Occurrence>[first];
+    for (final o in grp.skip(1)) {
+      if (_sameEnough(own[o]!, own[first]!)) cluster.add(o);
+    }
     final List<ProposedBar> shared;
-    if (grp.length == 1) {
-      shared = decideBars(probs[first]!, bass[first]!, bpb, key: key);
+    if (cluster.length == 1) {
+      shared = own[first]!;
     } else {
       final sum = [
         for (var j = 0; j < n; j++)
-          Float64List.fromList([for (var c = 0; c < kBtcClasses; c++) grp.fold(0.0, (a, o) => a + probs[o]![j][c]) / grp.length]),
+          Float64List.fromList([for (var c = 0; c < kBtcClasses; c++) cluster.fold(0.0, (a, o) => a + probs[o]![j][c]) / cluster.length]),
       ];
-      final bsum = [for (var j = 0; j < n; j++) _mostCommon([for (final o in grp) bass[o]![j]])];
+      final bsum = [for (var j = 0; j < n; j++) _mostCommon([for (final o in cluster) bass[o]![j]])];
       shared = decideBars(sum, bsum, bpb, key: key);
     }
     for (final o in grp) {
@@ -448,16 +457,9 @@ ChordProposal suggestChords(ChordFrames fr, ChordGrid grid, {ChordChart? chart, 
       var distinct = false;
       // A primeira vez é a definição da seção: ela nunca "destoa", para as outras continuarem
       // repetindo pelo nome.
-      if (grp.length > 1 && o != first) {
-        final own = decideBars(probs[o]!, bass[o]!, bpb, key: key);
-        var same = 0;
-        for (var b = 0; b < own.length; b++) {
-          if (_rootClass(own[b]) == _rootClass(shared[b])) same++;
-        }
-        if (same * 2 < own.length) {
-          bars = own;
-          distinct = true;
-        }
+      if (o != first && !cluster.contains(o)) {
+        bars = own[o]!;
+        distinct = true;
       }
       var name = o.name;
       if (distinct) {
@@ -483,6 +485,15 @@ ChordProposal suggestChords(ChordFrames fr, ChordGrid grid, {ChordChart? chart, 
     warnings: fr.warnings,
     newChart: chart == null,
   );
+}
+
+/// Metade ou mais dos compassos com a mesma fundamental e maior/menor.
+bool _sameEnough(List<ProposedBar> a, List<ProposedBar> b) {
+  var same = 0;
+  for (var i = 0; i < a.length; i++) {
+    if (_rootClass(a[i]) == _rootClass(b[i])) same++;
+  }
+  return same * 2 >= a.length;
 }
 
 int _mostCommon(List<int> v) {

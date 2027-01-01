@@ -5,6 +5,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 
 ## 0.24.1 – 01/01/2027
 - Acordes pelo áudio: corrigido o caso de seções de mesmo nome (ex.: dois "Refrão" com compassos próprios) em que só a primeira recebia acordes e as outras ficavam vazias.
+- Acordes pelo áudio: cada volta de uma seção repetida é ouvida separadamente. Se uma volta tem acordes realmente diferentes (ex.: último refrão um tom acima), ela ganha compassos próprios ("Refrão (2)") e mantém a letra; se são iguais, continua ligada à primeira. Pequenas variações não separam a volta.
 
 ## 0.24.0 – 01/01/2027
 - Guia sintética: na Montagem, o botão "Guia sintética" cria uma guia falada pelas suas seções. Uma voz animada em português do Brasil diz o nome de cada seção (Intro, Verso, Refrão...) um compasso antes dela, seguindo as mudanças de BPM, para qualquer nome que você tenha dado. A voz vem do site (precisa de internet e de conta só na hora de gerar); sem isso o app usa a voz do aparelho. A guia sintética sai 6 dB mais alta que a fala original, sem distorcer. A voz padrão é a Aoede. A guia original não é apagada: você escolhe qual das duas toca. Se mudar as seções ou o BPM, o diálogo avisa que está desatualizada e "Refazer" troca a guia. Precisa ser testada no Windows e no iPad.
