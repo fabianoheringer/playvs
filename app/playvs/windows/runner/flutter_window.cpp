@@ -7,6 +7,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "system_voice.h"
+#include <mmsystem.h>
 #include <flutter/encodable_value.h>
 #include <string>
 
@@ -68,6 +69,21 @@ bool FlutterWindow::OnCreate() {
                 {flutter::EncodableValue("nome"), flutter::EncodableValue(narrow(v.second))}}));
           }
           result->Success(flutter::EncodableValue(list));
+          return;
+        }
+        if (call.method_name() == "tocar") {  // toca um WAV curto (pré-escuta das vozes do site)
+          const auto* a = std::get_if<flutter::EncodableMap>(call.arguments());
+          std::string caminho;
+          if (a) {
+            auto it = a->find(flutter::EncodableValue("caminho"));
+            if (it != a->end()) if (const auto* v = std::get_if<std::string>(&it->second)) caminho = *v;
+          }
+          if (caminho.empty()) {
+            result->Error("argumentos", "caminho e obrigatorio");
+            return;
+          }
+          const bool ok = ::PlaySoundW(widen(caminho).c_str(), nullptr, SND_FILENAME | SND_ASYNC);
+          if (ok) result->Success(); else result->Error("falha", "nao consegui tocar o WAV");
           return;
         }
         if (call.method_name() != "falar" && call.method_name() != "ouvir") {

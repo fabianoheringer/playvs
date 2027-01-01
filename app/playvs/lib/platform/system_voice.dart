@@ -73,6 +73,17 @@ Future<void> listenSystemVoice(String text, {String? voiceId, bool excited = tru
   }
 }
 
+/// Toca um WAV curto pelo aparelho (pré-escuta das vozes do site).
+Future<void> playWavFile(String path, {MethodChannel channel = kVoiceChannel}) async {
+  try {
+    await channel.invokeMethod<void>('tocar', {'caminho': path});
+  } on PlatformException catch (e) {
+    throw _voiceError(e);
+  } on MissingPluginException {
+    throw const SynthGuideError('tocar áudio não existe nesta plataforma.');
+  }
+}
+
 /// Apara o silêncio do começo e do fim (abaixo de 1% do pico) e leva o pico a 0,9.
 Float64List trimAndNormalize(Float64List x) {
   var peak = 0.0;

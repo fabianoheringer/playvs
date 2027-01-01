@@ -22,6 +22,21 @@ import UIKit
           result(voices.map { ["id": $0.identifier, "nome": $0.name] })
           return
         }
+        if call.method == "tocar" {
+          guard let args = call.arguments as? [String: Any], let path = args["caminho"] as? String else {
+            result(FlutterError(code: "argumentos", message: "caminho é obrigatório", details: nil))
+            return
+          }
+          do {
+            try AVAudioSession.sharedInstance().setCategory(.playback)
+            self?.player = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
+            self?.player?.play()
+            result(nil)
+          } catch {
+            result(FlutterError(code: "falha", message: "\(error)", details: nil))
+          }
+          return
+        }
         guard call.method == "falar" || call.method == "ouvir" else { result(FlutterMethodNotImplemented); return }
         guard let args = call.arguments as? [String: Any], let text = args["texto"] as? String else {
           result(FlutterError(code: "argumentos", message: "texto é obrigatório", details: nil))
@@ -42,6 +57,7 @@ import UIKit
 
   // Voz pt-BR do iPad (AVSpeechSynthesizer), sem internet (spec 0020): grava a fala num arquivo.
   private let synthesizer = AVSpeechSynthesizer()
+  private var player: AVAudioPlayer?
 
   private func makeUtterance(text: String, voiceId: String?, excited: Bool) -> AVSpeechUtterance? {
     let voice = voiceId.flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? AVSpeechSynthesisVoice(language: "pt-BR")
