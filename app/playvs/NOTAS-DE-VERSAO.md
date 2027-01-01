@@ -5,7 +5,7 @@ mostra este arquivo na janela de versão (clique no número da versão, na barra
 
 ## 0.24.2 – 01/01/2027
 - Guia sintética: agora ela também faz a contagem no início da música. No compasso logo antes da primeira seção a voz conta um número por tempo do click ("Um, Dois, Três, Quatro" em 4/4; "Um, Dois, Três" em 3/4), e o nome da primeira seção é falado no compasso anterior. Se só houver um compasso antes da música, o nome toma o lugar do "Um" ("Intro, Dois, Três, Quatro"). Em BPM muito alto as falas são encurtadas para caber no tempo. Músicas que começam direto no compasso 1 não têm espaço para a contagem, e o app avisa. Use "Refazer" para pegar a contagem em guias já criadas.
-- Guia sintética: a fala encurtada em BPM alto não sobe mais de tom (a voz parecia outra) e o "Quatro" final não é mais cortado.
+- Guia sintética: a contagem não acelera nem corta mais as palavras: cada número começa no tempo e soa inteiro, e em BPM muito alto a contagem é falada em meio tempo (Um no tempo 1, Dois no 3). Os números são pedidos sem exclamação. Nomes de seção encurtados não sobem mais de tom.
 - Seção "Contagem": se a primeira seção da música se chama Contagem, a voz conta no último compasso dela e a música passa a tocar a partir do "Início do 1º compasso", pulando o áudio que vem antes (nada é apagado). Na Montagem, o botão "Contagem aqui" cria a seção no ponto ouvido e já recua o Início do 1º compasso, sem mexer no ponto das outras seções; "Tirar Contagem" desfaz.
 
 ## 0.24.0 – 01/01/2027

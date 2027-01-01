@@ -132,7 +132,7 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
         Future<Float64List> device(String t) => speakWithSystemVoice(t, tmpDir: _tmp);
         fb = FallbackVoice(
           site: _signedIn
-              ? (t) => _google('$t!')
+              ? (t) => _google(isCountWord(t) ? t : '$t!')
               : (t) async => throw SiteException('Entre na sua conta do site para usar a voz do Google.'),
           device: device,
         );

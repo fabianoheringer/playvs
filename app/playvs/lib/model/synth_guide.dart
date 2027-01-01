@@ -20,7 +20,8 @@ typedef SpeakFn = Future<Float64List> Function(String text);
 const double kMaxSpeedUp = 1.15;
 
 /// Quanto uma fala de contagem pode ser acelerada para caber num tempo.
-const double kMaxCountSpeedUp = 2.0;
+/// A contagem passa para meio tempo quando a palavra mais longa passa do tempo por esta razão.
+const double kHalfTimeRatio = 1.25;
 
 /// Ganho da guia sintética sobre a fala normalizada (pedido do Fabiano, 01/01/2027: +6 dB).
 const double kSynthGuideGainDb = 6;
@@ -58,7 +59,7 @@ class GuideCue {
   final bool clipped;
 
   /// Fala da contagem no início da música ("Um", "Dois"...): o começo fica fixo no tempo e a fala é
-  /// encurtada para não passar da [windowSeconds], em vez de recuar como a do nome da seção.
+  /// tocada inteira (sem acelerar nem cortar), somando a cauda ao número seguinte.
   final bool count;
 
   /// Quanto a fala de contagem pode durar (até o próximo tempo).
@@ -75,6 +76,9 @@ String spokenName(String name, int index) {
 const List<String> _numberWords = ['Um', 'Dois', 'Três', 'Quatro', 'Cinco', 'Seis', 'Sete', 'Oito'];
 
 /// Palavra falada do tempo [n] (1 a N) da contagem.
+/// [text] é uma das palavras da contagem (Um, Dois…)?
+bool isCountWord(String text) => _numberWords.contains(text);
+
 String countWord(int n) => n >= 1 && n <= _numberWords.length ? _numberWords[n - 1] : '$n';
 
 /// Quanto a última palavra da contagem pode passar do tempo em que a seção entra.
@@ -226,37 +230,49 @@ Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int fram
       throw SynthGuideError('Não consegui falar "${c.text}": $e');
     }
   }
+  // Contagem (R3a): nunca se acelera nem se corta a palavra. O começo cai no tempo e a cauda soa por
+  // cima do número seguinte (as falas se somam). Se as palavras são bem mais longas que o tempo (BPM
+  // alto), conta-se em meio tempo, como os músicos: "Um" no tempo 1 e "Dois" no 3, sem espremer nada.
+  final plan = <GuideCue>[];
+  var halfTime = false;
+  final numbers = [for (final c in cues) if (c.count && isCountWord(c.text)) c];
+  if (numbers.length >= 2) {
+    final beat = numbers[1].startSeconds - numbers[0].startSeconds;
+    final longest = numbers.map((c) => clips[c.text]!.length / kRate).reduce(math.max);
+    halfTime = beat > 0 && longest > beat * kHalfTimeRatio;
+  }
+  if (halfTime) {
+    var idx = 0;
+    for (final c in cues) {
+      if (!c.count) {
+        plan.add(c);
+        continue;
+      }
+      if (idx.isEven) {
+        final word = idx == 0 && !isCountWord(c.text) ? c.text : countWord(idx ~/ 2 + 1);
+        plan.add(GuideCue(word, c.startSeconds, c.sectionSeconds, false, count: true));
+      }
+      idx++;
+    }
+  } else {
+    plan.addAll(cues);
+  }
   final out = Float32List(frames);
   final placements = <Placement>[];
   final warnings = <String>[];
+  if (halfTime) warnings.add('A contagem é rápida para o BPM: as falas foram ditas em meio tempo (Um no tempo 1, Dois no 3).');
   var prevEnd = 0;
-  var warnedFast = false;
-  for (final c in cues) {
+  for (final c in plan) {
     var clip = clips[c.text]!;
     if (c.count) {
-      // Contagem: o começo fica no tempo; a fala é acelerada (até kMaxCountSpeedUp) e, se ainda for maior
-      // que a janela, cortada com um fade, sem passar por cima da próxima.
       final start0 = (c.startSeconds * kRate).round();
-      final window = math.max(1, (c.windowSeconds! * kRate).round());
-      if (clip.length > window) {
-        final speed = math.min(clip.length / window, kMaxCountSpeedUp);
-        clip = _timeCompress(clip, (clip.length / speed).round());
-      }
-      var n = math.min(clip.length, window);
-      if (start0 + n > frames) n = math.max(0, frames - start0);
+      final n = math.min(clip.length, math.max(0, frames - start0));
       if (n <= 0) continue;
-      if (n < clip.length) {
-        if (!warnedFast) warnings.add('A contagem é rápida demais para o BPM: algumas falas foram encurtadas.');
-        warnedFast = true;
-      }
-      final fade = math.min(n, 1200);
       for (var i = 0; i < n; i++) {
-        var v = clip[i];
-        if (n < clip.length && i >= n - fade) v *= (n - i) / fade;
-        out[start0 + i] += v;
+        out[start0 + i] += clip[i];
       }
       placements.add(Placement(c.text, start0, start0 + n));
-      prevEnd = start0 + n;
+      prevEnd = math.max(prevEnd, start0 + n);
       continue;
     }
     final sectionFrame = (c.sectionSeconds * kRate).round();

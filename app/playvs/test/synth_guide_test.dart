@@ -178,19 +178,32 @@ void main() {
       expect(at(planGuideCues(c))[2], ('Dois', 6.5));
     });
 
-    test('o ataque de cada número cai no tempo e a fala longa é encurtada sem passar por cima do próximo', () async {
-      // 240 BPM: tempo de 0,25 s; a fala dura 0,5 s. Acelera 1,6x (0,3125 s) e corta na janela de 0,22 s.
+    test('BPM alto: conta em meio tempo, sem acelerar nem cortar a palavra', () async {
+      // 240 BPM: tempo de 0,25 s; a fala dura 0,5 s (2x o tempo) → "Um" no tempo 1 e "Dois" no 3.
       final c = ChordChart.parse('bpm: 240\ncompasso: 4/4\ninicio: 4\n[Intro]\n| G | D |\n');
       final r = await renderSynthGuide(planGuideCues(c), FakeVoice(seconds: 0.5).speak, frameOf(10));
       final counts = r.placements.where((p) => ['Um', 'Dois', 'Três', 'Quatro'].contains(p.text)).toList();
-      expect(counts, hasLength(4));
-      // Bar 0 às 4 s, compasso de 1 s: a contagem começa em 3 s, tempos a cada 0,25 s.
-      for (var k = 0; k < 4; k++) {
-        expect(counts[k].startFrame, frameOf(3 + 0.25 * k));
-        if (k > 0) expect(counts[k - 1].endFrame <= counts[k].startFrame, isTrue);
+      expect([for (final p in counts) p.text], ['Um', 'Dois']);
+      expect(counts[0].startFrame, frameOf(3.0)); // compasso de 1 s: contagem em 3 s
+      expect(counts[1].startFrame, frameOf(3.5)); // tempo 3
+      for (final p in counts) {
+        expect(p.endFrame - p.startFrame, frameOf(0.5)); // inteira
       }
-      expect(r.warnings.any((w) => w.contains('rápida demais')), isTrue);
-      expect(r.samples[frameOf(3) - 1], 0); // nada antes do 1º tempo
+      expect(r.warnings.any((w) => w.contains('meio tempo')), isTrue);
+      expect(r.samples[frameOf(3) - 1], 0);
+    });
+
+    test('fala um pouco maior que o tempo: cada número inteiro, no tempo, com a cauda por cima do seguinte', () async {
+      // 120 BPM: tempo de 0,5 s; fala de 0,6 s (< 1,25x): sem meio tempo, as caudas se somam.
+      final r = await renderSynthGuide(planGuideCues(chart(inicio: '8')), FakeVoice(seconds: 0.6).speak, frameOf(20));
+      final counts = r.placements.where((p) => ['Um', 'Dois', 'Três', 'Quatro'].contains(p.text)).toList();
+      expect(counts, hasLength(4));
+      for (var k = 0; k < 4; k++) {
+        expect(counts[k].startFrame, frameOf(6 + 0.5 * k));
+        expect(counts[k].endFrame - counts[k].startFrame, frameOf(0.6));
+      }
+      expect(r.samples[frameOf(6.55)], closeTo(1.0, 0.02)); // 0,5 + 0,5 somados (antes do limitador: >0,7)
+      expect(r.warnings, isEmpty);
     });
 
     test('BPM lento: a fala de contagem sai inteira, sem corte', () async {
@@ -236,13 +249,12 @@ void main() {
     });
   });
 
-  test('encurtar a fala não muda o tom: uma senoide de 440 Hz continua com 440 Hz', () async {
+  test('encurtar a fala do nome não muda o tom: uma senoide de 440 Hz continua com 440 Hz', () async {
     final sr = kRate.toDouble();
-    final sine = Float64List.fromList([for (var i = 0; i < 24000; i++) 0.5 * math.sin(2 * math.pi * 440 * i / sr)]);
-    // 240 BPM: o "Um" de 0,5 s cabe em 0,22 s (acelera 2x).
-    final c = ChordChart.parse('bpm: 240\ncompasso: 4/4\ninicio: 4\n[Intro]\n| G | D |\n');
-    final r = await renderSynthGuide(planGuideCues(c), (t) async => sine, frameOf(10));
-    final um = r.placements.firstWhere((p) => p.text == 'Um');
+    final sine = Float64List.fromList([for (var i = 0; i < 105600; i++) 0.5 * math.sin(2 * math.pi * 440 * i / sr)]);
+    // Compasso de 2 s e fala de 2,2 s: acelera 10% sem subir o tom.
+    final r = await renderSynthGuide(planGuideCues(chart(inicio: '4'), count: false), (t) async => sine, frameOf(20));
+    final um = r.placements.firstWhere((p) => p.text == 'Intro');
     var zc = 0;
     final a = um.startFrame + 1500, b = um.endFrame - 1500;
     for (var i = a + 1; i < b; i++) {
