@@ -1,4 +1,4 @@
-// Spec 0013: entrada de stems por .zip. Só .wav e .mp3 entram; o que é perigoso (caminho que sai da
+// Spec 0013: entrada de stems por .zip. Só .wav, .mp3 e .flac entram; o que é perigoso (caminho que sai da
 // pasta) ou grande demais é recusado com mensagem antes de gravar qualquer coisa.
 import 'dart:io';
 
@@ -34,7 +34,7 @@ class ZipScan {
 
 bool isAudioName(String name) {
   final e = p.extension(name).toLowerCase();
-  return e == '.wav' || e == '.mp3';
+  return e == '.wav' || e == '.mp3' || e == '.flac';
 }
 
 /// Tipo sugerido pelo nome do arquivo: click, guia ou banda.

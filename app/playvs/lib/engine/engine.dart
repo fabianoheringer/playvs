@@ -186,6 +186,9 @@ class ConvertStatus {
   List<String> get errors => [for (final e in (json['errors'] as List?) ?? const []) e as String];
 }
 
+/// Camadas de pad que o motor toca ao mesmo tempo.
+const int kPadLayers = 4;
+
 abstract class Engine {
   /// Verdadeiro no motor falso (sem DLL): a faixa de estado mostra "demonstração".
   bool get isDemo;
@@ -218,6 +221,12 @@ abstract class Engine {
 
   /// Pausa com fade: a saída cai a zero em [milliseconds] e o transporte para na posição.
   Future<EngineResult> fadeStop(int milliseconds);
+
+  /// Camadas de pad (spec 0018): até [kPadLayers] loops em RAM, somados ao bus do click, com a música
+  /// parada ou tocando. [padLoad] lê o WAV (48 kHz, 0,1 a 120 s); ligada, a troca faz crossfade.
+  Future<EngineResult> padLoad(int layer, String wavPath, {int fadeMs = 0});
+  Future<EngineResult> padSet(int layer, bool on, {int fadeMs = 0});
+  Future<EngineResult> padSetGain(int layer, double gainDb);
 
   /// Sem esperar: lê o cache.
   EngineStatus readStatus();

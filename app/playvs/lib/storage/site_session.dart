@@ -3,7 +3,9 @@
 // A senha nunca é guardada nem vai para o log.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:path/path.dart' as p;
 
 import 'secret_box.dart';
@@ -48,6 +50,9 @@ const Map<String, String> _msgs = {
   'cota_excedida': 'A cota de armazenamento da sua conta acabou.',
   'arquivo_grande': 'Arquivo acima de 1 GB.',
   'tamanho_diferente': 'O envio chegou incompleto ao site. Tente de novo.',
+  'limite_diario': 'O limite diário de vozes da sua conta acabou. Volta amanhã.',
+  'voz_nao_configurada': 'A voz do site ainda não foi ligada.',
+  'voz_falhou': 'A voz do site falhou. Tente de novo.',
   'envio_nao_encontrado': 'O envio não chegou ao armazenamento. Tente de novo.',
 };
 
@@ -88,6 +93,7 @@ class SiteSession {
     _token = d?['token'] as String?;
     email = d?['email'] as String?;
     name = d?['name'] as String?;
+    signedInNotifier = ValueNotifier<bool>(_token != null);
   }
   final SiteTokenStore store;
   final String api;
@@ -97,6 +103,9 @@ class SiteSession {
   String? _token;
   String? email;
   String? name;
+
+  /// Muda quando a sessão abre ou fecha (entrar, sair, token vencido): a tela de entrada escuta.
+  late final ValueNotifier<bool> signedInNotifier;
 
   bool get signedIn => _token != null;
 
@@ -115,6 +124,7 @@ class SiteSession {
       // token vencido ou revogado: esquece, a pessoa entra de novo (nada baixado é apagado)
       _token = null;
       store.clear();
+      signedInNotifier.value = false;
     }
     final code = (j['error'] ?? '') as String;
     return SiteException(_msgs[code] ?? 'O site respondeu ${res.statusCode}${code.isEmpty ? '' : ' ($code)'}.',
@@ -138,12 +148,14 @@ class SiteSession {
     this.email = (u['email'] ?? email.trim()) as String;
     name = (u['nome'] ?? u['name'] ?? '') as String;
     store.save({'token': _token, 'email': this.email, 'name': name});
+    signedInNotifier.value = true;
   }
 
   Future<void> signOut() async {
     final t = _token;
     _token = null;
     store.clear();
+    signedInNotifier.value = false;
     if (t == null) return;
     try {
       final r = await _http.postUrl(Uri.parse('$api/api/logout'));
@@ -190,6 +202,28 @@ class SiteSession {
     final j = await _json(res);
     if (res.statusCode < 200 || res.statusCode >= 300) throw _fail(res, j);
     return j;
+  }
+
+  /// POST autenticado com corpo JSON cuja resposta são bytes (a fala da guia sintética).
+  Future<Uint8List> postForBytes(String path, Object body) async {
+    final t = _token;
+    if (t == null) throw SiteException('Entre na sua conta do site.');
+    final HttpClientResponse res;
+    try {
+      final r = await _http.postUrl(Uri.parse('$api$path'));
+      r.headers.set('authorization', 'Bearer $t');
+      r.headers.contentType = ContentType.json;
+      r.write(jsonEncode(body));
+      res = await r.close();
+    } on SocketException {
+      throw SiteException('Sem conexão com o site.');
+    }
+    if (res.statusCode != 200) throw _fail(res, await _json(res));
+    final b = BytesBuilder(copy: false);
+    await for (final c in res) {
+      b.add(c);
+    }
+    return b.takeBytes();
   }
 
   /// Envia um arquivo ao link temporário de envio (sem o token da conta), em fluxo, com progresso.

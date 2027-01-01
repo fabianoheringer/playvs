@@ -1,5 +1,5 @@
 // Tela Palco no estilo de player (spec 0011, sobre a 0003 e a 0004): controles em cima (transporte,
-// loop, segurar, seguir, final e o tempo), a setlist em cartões na horizontal, o painel com abas
+// loop, ir para seção, continuar e o tempo), a setlist em cartões na horizontal, o painel com abas
 // Cifras, Vídeo e Lyrics (R24), uma só linha do tempo com compassos, seções, onda e acordes (R25) e
 // o mixer embaixo. Tudo cabe sem rolagem em 1180x820 e 1366x768.
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +10,8 @@ import '../engine/engine.dart';
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/song_info.dart';
+import '../model/tempo_map.dart';
+import 'pad_dialog.dart';
 import 'theme.dart';
 import 'widgets/chord_strip.dart';
 import 'widgets/hold_button.dart';
@@ -55,12 +57,17 @@ class StageScreen extends StatelessWidget {
             child: SectionTimeline(
               key: const Key('stage-sections'),
               chart: chart ?? _gridOnly(song),
-              positionSeconds: c.positionSeconds,
+              positionSeconds: ([DateTime? now]) {
+                c.sampleCursorLag();
+                return c.positionSeconds(now);
+              },
               playing: c.status.transport == Transport.playing,
               chordLabel: (ch) => chordLabel(ch, transpose, key),
               waveform: song == null ? null : c.waveformOf(song),
-              pendingSection: q.pendingTarget,
-              onSection: q.available && !q.fading ? q.jumpTo : null,
+              pendingSection: q.pendingTarget ?? q.soloTarget,
+              pendingStartBeat: q.targetBeat,
+              doubleTapToSelect: q.solo,
+              onSection: q.available && !q.fading ? (n, b) => q.jumpTo(n, startBeat: b) : null,
             ),
           ),
           const SizedBox(height: 8),
@@ -84,7 +91,7 @@ ChordChart _gridOnly(Song? song) {
     beatsPerBar: ts != null ? int.parse(ts.group(1)!) : a?.beatsPerBar ?? 4,
     beatUnit: ts == null ? 4 : int.parse(ts.group(2)!),
     startSeconds: a?.startSeconds ?? 0,
-  );
+  )..tempoChanges = normalizeTempoChanges(info?.tempoChanges ?? const [], info?.bpm?.toDouble() ?? a?.bpm ?? 120);
 }
 
 class _Panel extends StatelessWidget {
@@ -103,7 +110,7 @@ class _Panel extends StatelessWidget {
   );
 }
 
-/// Barra de cima: anterior, tocar, parar (segurar), próxima; loop, segurar, seguir, final e pausa
+/// Barra de cima: anterior, tocar, parar (segurar), próxima; loop, ir para seção, continuar e pausa
 /// com fade; nome, tom e BPM; tempo. Alvos de pelo menos 52 px, para toque.
 class _TopControls extends StatelessWidget {
   const _TopControls({required this.c});
@@ -122,26 +129,13 @@ class _TopControls extends StatelessWidget {
     final preparing = c.status.transport == Transport.preparing;
     final q = c.cues;
     final can = q.available;
-    final holding = q.mode == CueMode.hold;
-    final loopOn =
-        q.mode == CueMode.once || q.mode == CueMode.loop || q.loopPending;
-    final loopLabel = q.mode == CueMode.once
-        ? 'Loop 1x'
-        : q.mode == CueMode.loop
-        ? 'Loop ∞'
-        : 'Loop';
-    final loopTip = q.loopPending
-        ? 'Loop… toque de novo: sem parar'
-        : switch (q.mode) {
-            CueMode.once => 'Loop 1x: toque para sair',
-            CueMode.loop =>
-              'Loop sem parar, volta ${q.laps + 1}: toque para sair',
-            CueMode.hold => 'Segurando',
-            CueMode.off =>
-              'Loop: 1 toque repete a seção 1x; 2 toques repetem sempre',
-          };
-    final finalPending =
-        q.pendingTarget != null && q.pendingTarget == q.finalSection()?.name;
+    final loopOn = q.mode == CueMode.loop;
+    final continuing = q.mode == CueMode.continuing;
+    final loopLabel = loopOn ? 'Loop ∞' : 'Loop';
+    final loopTip = switch (q.mode) {
+      CueMode.loop => 'Loop sem parar, volta ${q.laps + 1}: toque para sair',
+      _ => 'Loop: repete a seção que toca, sem parar. Outro toque desliga',
+    };
     return _Panel(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       child: SizedBox(
@@ -189,11 +183,11 @@ class _TopControls extends StatelessWidget {
             const SizedBox(width: 8),
             HoldButton(
               key: const Key('btn-stop'),
-              semanticLabel: 'Parar (segure 1 s)',
+              semanticLabel: 'Parar com fade (segure 1 s)',
               width: 56,
               height: 56,
-              enabled: playing,
-              onHeld: c.stop,
+              enabled: playing && !q.fading,
+              onHeld: q.fadePause,
               child: const Icon(Icons.stop, size: 26),
             ),
             const SizedBox(width: 8),
@@ -215,62 +209,57 @@ class _TopControls extends StatelessWidget {
               onTap: q.loopPress,
             ),
             const SizedBox(width: 6),
-            _CueButton(
-              key: const Key('cue-hold'),
-              icon: Icons.pause_circle_outline,
-              label: 'Segurar',
-              tip: holding
-                  ? 'Segurando, volta ${q.laps + 1}: toque em Seguir'
-                  : 'Repete a seção até Seguir',
-              highlight: holding,
-              enabled: (can && !q.fading) || holding,
-              onTap: q.holdPress,
+            _GotoSectionButton(
+              key: const Key('cue-goto'),
+              names: q.names,
+              pending: q.pendingTarget ?? q.soloTarget,
+              enabled: can && !q.fading,
+              onSelected: (n) => n == null ? q.release() : q.jumpTo(n),
             ),
             const SizedBox(width: 6),
             _CueButton(
-              key: const Key('cue-release'),
-              icon: Icons.east,
-              label: 'Seguir',
-              tip: 'Sai do loop no fim da volta',
-              enabled: q.mode != CueMode.off || q.pendingTarget != null,
-              onTap: q.release,
+              key: const Key('cue-solo'),
+              icon: Icons.timer_outlined,
+              label: q.soloReturning ? 'Indo…' : 'Solo',
+              tip: q.soloReturning
+                  ? 'Indo para ${q.pendingTarget ?? q.soloTarget} no próximo compasso; a banda volta lá'
+                  : q.solo
+                  ? (q.soloTarget == null
+                      ? 'Só o click toca: toque para a banda voltar daqui'
+                      : 'Toque para pular para ${q.soloTarget} e a banda voltar')
+                  : 'Banda e guia saem com fade e só o click segue. Escolha uma seção em Ir p/ Seção e toque de novo para voltar',
+              highlight: q.solo && !q.soloReturning,
+              pulse: q.soloReturning,
+              enabled: (can && !q.fading) || (q.solo && !q.soloReturning),
+              onTap: q.soloPress,
             ),
             const SizedBox(width: 6),
             _CueButton(
-              key: const Key('cue-final'),
-              icon: Icons.flag,
-              label: 'Final',
-              tip: finalPending
-                  ? 'Indo para o final, no fim do compasso'
-                  : 'Vai para a seção de final no fim do compasso',
-              highlight: finalPending,
-              enabled: can && !q.fading && q.names.isNotEmpty,
-              onTap: q.jumpToFinal,
+              key: const Key('cue-continue'),
+              icon: Icons.all_inclusive,
+              label: 'Continuar',
+              tip: continuing
+                  ? (q.laps > 0
+                      ? 'Só o click e a guia seguem: toque para ir à próxima música'
+                      : 'Continuar armado: toque para desfazer')
+                  : 'No fim da música o click segue tocando. Toque de novo para ir à próxima',
+              highlight: continuing,
+              enabled: (can && !q.fading) || continuing,
+              onTap: q.continuePress,
             ),
             const SizedBox(width: 6),
-            HoldButton(
-              key: const Key('cue-fade'),
-              semanticLabel: 'Pausa com fade (segure)',
-              width: 76,
-              height: 56,
-              hold: const Duration(milliseconds: 700),
-              enabled: playing && !q.fading,
-              onHeld: q.fadePause,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    q.fading ? Icons.volume_down : Icons.volume_mute,
-                    size: 20,
-                  ),
-                  Text(
-                    q.fading ? 'Fade…' : 'Fade',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+            Builder(
+              builder: (bctx) => _CueButton(
+                key: const Key('cue-pad'),
+                icon: Icons.graphic_eq,
+                label: 'Pad',
+                tip: 'Pads por cima da música, no tom dela: escolha as camadas. Dois toques seguidos desligam todos',
+                highlight: c.padLayers.anyOn,
+                onTap: () {
+                  final box = bctx.findRenderObject() as RenderBox?;
+                  final rect = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+                  showPadDialog(context, c, button: rect);
+                },
               ),
             ),
             const SizedBox(width: 14),
@@ -453,21 +442,26 @@ class _SetlistStripState extends State<_SetlistStrip> {
         ),
       );
     }
-    return ListView.separated(
+    return ReorderableListView.builder(
       key: const Key('stage-setlist'),
-      controller: _scroll,
+      scrollController: _scroll,
       scrollDirection: Axis.horizontal,
+      buildDefaultDragHandles: false,
       itemCount: entries.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 8),
+      onReorderItem: (from, to) {
+        if (c.isPlaying) return;
+        c.moveEntry(from, to);
+      },
       itemBuilder: (context, i) {
         final song = c.songAt(i);
         final isCurrent = i == current;
         final isNext = i == current + 1;
         final key = c.dayKey(i);
         final bpm = song == null ? null : c.bpmOf(song);
-        return InkWell(
+        final card = InkWell(
           key: Key('stage-song-$i'),
           onTap: c.isPlaying ? null : () => c.selectSong(i),
+          onDoubleTap: () => c.switchTo(i),
           borderRadius: BorderRadius.circular(12),
           child: Container(
             width: cardWidth,
@@ -546,6 +540,9 @@ class _SetlistStripState extends State<_SetlistStrip> {
             ),
           ),
         );
+        final padded = Padding(padding: const EdgeInsets.only(right: 8), child: card);
+        if (c.isPlaying) return KeyedSubtree(key: ValueKey('card-${entries[i].songId}-$i'), child: padded);
+        return ReorderableDelayedDragStartListener(key: ValueKey('card-${entries[i].songId}-$i'), index: i, child: padded);
       },
     );
   }
@@ -583,7 +580,7 @@ class _StagePanel extends StatelessWidget {
   final int transpose;
   final String? dayKey;
 
-  static const openHeight = 132.0;
+  static const openHeight = 190.0; // a faixa de acordes precisa de ~90 px depois da barra e das linhas de texto
   static const barHeight = 50.0;
 
   @override
@@ -851,6 +848,68 @@ class _Lyrics extends StatelessWidget {
   }
 }
 
+/// "Ir para Seção": abre a lista das seções da música; a troca acontece quando a seção que toca
+/// termina. Com uma troca marcada, a lista oferece também cancelar.
+class _GotoSectionButton extends StatelessWidget {
+  const _GotoSectionButton({
+    super.key,
+    required this.names,
+    required this.pending,
+    required this.enabled,
+    required this.onSelected,
+  });
+  final List<String> names;
+  final String? pending;
+  final bool enabled;
+
+  /// null = cancelar a troca marcada.
+  final void Function(String? name) onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = pending != null;
+    final on2 = enabled || on;
+    return PopupMenuButton<String>(
+      enabled: on2 && names.isNotEmpty,
+      tooltip: 'Ir para Seção: a troca vem quando a seção atual terminar',
+      onSelected: (v) => onSelected(v == '\u0000cancel' ? null : v),
+      itemBuilder: (_) => [
+        if (on) const PopupMenuItem(value: '\u0000cancel', child: Text('Cancelar a troca')),
+        for (final n in names) PopupMenuItem(value: n, child: Text(n)),
+      ],
+      child: Container(
+        key: const Key('cue-goto-face'),
+        width: 76,
+        height: 56,
+        decoration: BoxDecoration(
+          color: on ? PvColors.accent.withValues(alpha: 0.22) : null,
+          border: Border.all(color: on ? PvColors.accent : PvColors.line),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Opacity(
+          opacity: on2 && names.isNotEmpty ? 1 : 0.4,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.arrow_drop_down_circle_outlined, size: 20, color: on ? PvColors.accent : PvColors.text),
+              Text(
+                on ? pending! : 'Ir p/ Seção',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: on ? PvColors.accent : PvColors.text,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CueButton extends StatelessWidget {
   const _CueButton({
     super.key,
@@ -859,12 +918,16 @@ class _CueButton extends StatelessWidget {
     required this.icon,
     this.tip,
     this.highlight = false,
+    this.pulse = false,
     this.enabled = true,
   });
   final String label;
   final String? tip;
   final IconData icon;
   final bool highlight;
+
+  /// Pisca devagar: o comando foi aceito e está a caminho (ex.: Solo indo para a seção marcada).
+  final bool pulse;
   final bool enabled;
   final VoidCallback onTap;
 
@@ -899,6 +962,32 @@ class _CueButton extends StatelessWidget {
         ),
       ),
     );
-    return tip == null ? b : Tooltip(message: tip!, child: b);
+    final shown = pulse ? _Pulse(child: b) : b;
+    return tip == null ? shown : Tooltip(message: tip!, child: shown);
   }
+}
+
+class _Pulse extends StatefulWidget {
+  const _Pulse({required this.child});
+  final Widget child;
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 600))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        key: const Key('cue-pulse'),
+        opacity: Tween<double>(begin: 0.35, end: 1).animate(_c),
+        child: widget.child,
+      );
 }

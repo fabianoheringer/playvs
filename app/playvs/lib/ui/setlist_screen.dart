@@ -195,6 +195,18 @@ class _Row extends StatelessWidget {
     final chart = song == null ? null : c.chartFor(song);
     final key = c.dayKey(i);
     final chartErr = song == null ? null : c.chartErrors[song.id];
+    final preparing = c.tonePreparingAt(i);
+    final toneOk = c.toneReadyAt(i);
+    final toneBad = e.transpose != 0 && !toneOk && !preparing;
+    final pct = song == null ? 0 : ((c.toneProgress[c.toneKey(song, e.transpose)] ?? 0) * 100).round();
+    final toneErr = song == null ? null : c.toneErrors[c.toneKey(song, e.transpose)];
+    final toneStatus = preparing
+        ? 'preparando o tom do áudio: $pct%'
+        : toneOk
+            ? 'áudio no tom'
+            : toneErr != null
+                ? 'tom não preparado: $toneErr'
+                : 'tom do áudio não preparado';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
@@ -212,14 +224,29 @@ class _Row extends StatelessWidget {
                   : [
                       '${song.stems.length} stems',
                       chart != null ? 'cifra ok' : (chartErr != null ? 'cifra com erro' : 'sem cifra'),
+                      if (e.transpose != 0 && song.stems.isNotEmpty) toneStatus,
                       if (song.error != null) 'erro: ${song.error}',
                     ].join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                   fontSize: 12,
-                  color: song?.error != null || chartErr != null ? PvColors.error : PvColors.textDim),
+                  color: song?.error != null || chartErr != null || toneBad ? PvColors.error : PvColors.textDim),
             ),
+            if (toneBad && !locked)
+              TextButton(
+                key: Key('prepare-tone-$i'),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero, minimumSize: const Size(0, 24)),
+                onPressed: () => c.prepareToneAt(i),
+                child: const Text('Preparar tom', style: TextStyle(fontSize: 12)),
+              ),
+            if (preparing)
+              TextButton(
+                key: Key('cancel-tone-$i'),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero, minimumSize: const Size(0, 24)),
+                onPressed: () => c.cancelTone(i),
+                child: const Text('Cancelar', style: TextStyle(fontSize: 12)),
+              ),
           ]),
         ),
         SizedBox(

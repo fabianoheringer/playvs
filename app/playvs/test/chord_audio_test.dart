@@ -128,6 +128,29 @@ void main() {
     expect(barsOf(pr), ['G', 'D', 'Em', 'C', 'G', 'D', 'Em', 'C']);
   });
 
+  test('último refrão um tom acima: a volta ganha compassos próprios e mantém a letra', () {
+    final verse = [for (final c in ['G', 'D', 'Em', 'C']) [ch(c, 4)]];
+    final chorus = [for (final c in ['C', 'G', 'D', 'G']) [ch(c, 4)]];
+    final up = [for (final c in ['D', 'A', 'E', 'A']) [ch(c, 4)]];
+    final s = synthSong([...verse, ...chorus, ...chorus, ...up], bpm: 90);
+    final chart = ChordChart.parse('''
+bpm: 90
+[Verso]
+| - | - | - | - |
+[Refrão x3]
+| - | - | - | - |
+> Letra do refrão
+''');
+    final pr = run(songWith(s), ChordGrid(bpm: 90, beatsPerBar: 4, startSeconds: 1.0), chart: chart);
+    expect([for (final x in pr.sections) x.name], ['Verso', 'Refrão', 'Refrão', 'Refrão (2)']);
+    expect(pr.sections[3].distinct, isTrue);
+    final again = ChordChart.parse(applyChordProposal(chart, pr).write());
+    expect([for (final x in again.sections) '${x.name}${x.repeat > 1 ? ' x${x.repeat}' : ''}'], ['Verso', 'Refrão x2', 'Refrão (2)']);
+    expect(again.sections[1].bars.map((b) => b.slots.single.chord), ['C', 'G', 'D', 'G']);
+    expect(again.sections[2].bars.map((b) => b.slots.single.chord), ['D', 'A', 'E', 'A']);
+    expect(again.sections[2].lines.first.lyric, 'Letra do refrão');
+  });
+
   test('A6: seções de mesmo nome juntas; a que destoa ganha sufixo', () {
     final verse = [for (final c in ['G', 'D', 'Em', 'C']) [ch(c, 4)]];
     final chorus = [for (final c in ['C', 'G', 'D', 'G']) [ch(c, 4)]];

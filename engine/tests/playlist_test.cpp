@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "engine_internal.h"
+#include "playlist.h"
 #include "playvs/engine.h"
 #include "test_songs.h"
 
@@ -441,4 +442,21 @@ TEST(Playlist, A36_FimMarcadoParaEFimDepoisDoAudioValeOArquivo) {
     }
     EXPECT_EQ(ended, 1);
   }
+}
+
+// Caminho longo do iPad: a mensagem não cabe nos 128 bytes do evento; o que fica é o fim (o motivo).
+TEST(DetailTail, KeepsTheEndWhenTooLong) {
+  const std::string path(200, 'a');
+  char d[128];
+  playvs::copyDetailTail(d, path + ": arquivo ausente");
+  const std::string got(d);
+  EXPECT_EQ(got.size(), 127u);
+  EXPECT_EQ(got.substr(0, 3), "...");
+  EXPECT_EQ(got.substr(got.size() - 17), ": arquivo ausente");
+}
+
+TEST(DetailTail, ShortTextIsUntouched) {
+  char d[128];
+  playvs::copyDetailTail(d, "curto");
+  EXPECT_STREQ(d, "curto");
 }

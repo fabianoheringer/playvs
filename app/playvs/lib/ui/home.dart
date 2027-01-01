@@ -6,10 +6,17 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
+import '../storage/cloud_storage.dart';
+import '../storage/pad_cloud.dart';
+import '../storage/site_session.dart';
+import 'site_dialog.dart' show SiteDeps;
 import '../update/update_controller.dart';
 import 'arrange_screen.dart';
+import 'login_gate.dart';
 import 'mixer_screen.dart';
 import 'outputs_screen.dart';
+import 'pad_click_screen.dart';
+import 'pad_download_banner.dart';
 import 'setlist_screen.dart';
 import 'stage_screen.dart';
 import 'theme.dart';
@@ -17,9 +24,12 @@ import 'update_dialog.dart';
 import 'widgets/status_strip.dart';
 
 class PlayvsApp extends StatelessWidget {
-  const PlayvsApp({super.key, required this.controller, this.updates});
+  const PlayvsApp({super.key, required this.controller, this.updates, this.session});
   final ShowController controller;
   final UpdateController? updates;
+
+  /// Conta do PlayTracks: com ela, o app só abre depois de entrar (sem ela, abre direto: testes).
+  final SiteSession? session;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -32,7 +42,9 @@ class PlayvsApp extends StatelessWidget {
           const SingleActivator(LogicalKeyboardKey.space): const DoNothingAndStopPropagationIntent(),
         },
         theme: buildTheme(),
-        home: HomeShell(controller: controller, updates: updates),
+        home: session == null
+            ? HomeShell(controller: controller, updates: updates)
+            : LoginGate(session: session!, child: HomeShell(controller: controller, updates: updates)),
       );
 }
 
@@ -45,7 +57,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class HomeShellState extends State<HomeShell> {
-  static const tabs = ['Palco', 'Mixer', 'Setlist', 'Saídas', 'Montagem'];
+  static const tabs = ['Palco', 'Mixer', 'Setlist', 'Saídas', 'Montagem', 'Pad e Click'];
   int tab = 0;
 
   ShowController get c => widget.controller;
@@ -55,6 +67,20 @@ class HomeShellState extends State<HomeShell> {
     super.initState();
     // Antes do foco: assim o espaço não ativa o botão que ficou focado depois de um clique.
     HardwareKeyboard.instance.addHandler(_onKey);
+    if (SiteDeps.instance.session.signedIn) {
+      Future<void>.delayed(const Duration(seconds: 3), () {
+        if (mounted) refreshChartsFromCloud();
+      });
+      // Pads da nuvem (spec 0018): ao abrir com internet, baixa os de outros aparelhos e envia os novos.
+      Future<void>.delayed(const Duration(seconds: 8), () async {
+        if (!mounted || c.isPlaying) return;
+        try {
+          await _syncPads();
+        } catch (_) {
+          // sem rede: segue com os pads do disco
+        }
+      });
+    }
     // "O que mudou" na primeira abertura depois de mudar de versão (spec 0005, R10).
     final u = widget.updates;
     if (u != null) {
@@ -65,11 +91,51 @@ class HomeShellState extends State<HomeShell> {
     }
   }
 
+  /// Baixa e envia os pads da nuvem (a janela de progresso mostra o andamento).
+  Future<void> _syncPads() async {
+    final session = SiteDeps.instance.session;
+    if (!session.signedIn) return;
+    await c.padSync.run(PadCloud(session, c.engine, c.store.dir));
+  }
+
   bool _asking = false;
 
   /// Troca de tela. Saindo da Montagem com alterações não salvas, pergunta antes (spec 0004, R26).
+  DateTime? _lastCloudRefresh;
+  bool _refreshing = false;
+
+  /// Traz da nuvem as cifras salvas depois em outro aparelho, sem botão: com internet, nunca com a
+  /// música tocando, no máximo a cada 2 minutos. Sem rede ou sem conta não faz nada (o app toca igual).
+  Future<void> refreshChartsFromCloud() async {
+    final session = SiteDeps.instance.session;
+    final now = DateTime.now();
+    if (_refreshing || !session.signedIn || c.isPlaying) return;
+    if (_lastCloudRefresh != null && now.difference(_lastCloudRefresh!) < const Duration(minutes: 2)) return;
+    _refreshing = true;
+    _lastCloudRefresh = now;
+    try {
+      final cloud = CloudStorage(session);
+      for (var i = 0; i < c.entries.length; i++) {
+        final song = c.songAt(i);
+        if (song == null || c.arrangeDrafts.containsKey(song.id) || c.isPlaying) continue;
+        final info = c.infoOf(song);
+        if (info == null) continue;
+        final r = await cloud.refreshChart(song.folder, info.id);
+        final timing = r != ChartSync.notInCloud && await cloud.refreshTiming(song.folder);
+        if ((r == ChartSync.pulled || timing) && mounted) c.reloadChart(song);
+      }
+    } on SiteException {
+      // sem rede ou sessão vencida: segue com o que já está no disco
+    } catch (_) {
+      // idem
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   Future<void> goTo(int i) async {
     if (i == tab) return;
+    if (i == 0 || i == 4) refreshChartsFromCloud();
     if (tab == 4 && c.arrangeDrafts.isNotEmpty) {
       if (_asking) return;
       _asking = true;
@@ -157,8 +223,12 @@ class HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    // No iPad a barra de estado (hora, bateria) não pode cobrir a barra de abas.
     return Scaffold(
-      body: ListenableBuilder(
+      body: Stack(children: [
+        SafeArea(
+        bottom: false,
+        child: ListenableBuilder(
         listenable: Listenable.merge([c, if (widget.updates != null) widget.updates!]),
         builder: (context, _) => Column(children: [
           _TopBar(tab: tab, onTab: goTo, c: c, u: widget.updates),
@@ -170,11 +240,15 @@ class HomeShellState extends State<HomeShell> {
               1 => MixerScreen(c: c),
               2 => SetlistScreen(c: c, onStage: () => goTo(0), onArrange: () => goTo(4)),
               3 => OutputsScreen(c: c),
+              5 => PadClickScreen(c: c),
               _ => ArrangeScreen(c: c),
             },
           ),
         ]),
-      ),
+        ),
+        ),
+        Positioned(left: 16, bottom: 16, child: PadDownloadBanner(sync: c.padSync, onRetry: _syncPads)),
+      ]),
     );
   }
 }
@@ -193,19 +267,26 @@ class _TopBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(children: [
           const Text('PlayTracks', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
-          const SizedBox(width: 24),
+          const SizedBox(width: 12),
           for (var i = 0; i < HomeShellState.tabs.length; i++)
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: TextButton(
                 key: Key('tab-${HomeShellState.tabs[i]}'),
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(88, 44),
+                  minimumSize: const Size(56, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   backgroundColor: i == tab ? PvColors.surfaceHigh : null,
-                  foregroundColor: i == tab ? PvColors.text : PvColors.textDim,
+                  foregroundColor: i == 5 && c.padClick.songId != null
+                      ? PvColors.accent
+                      : (i == tab ? PvColors.text : PvColors.textDim),
                 ),
                 onPressed: () => onTab(i),
-                child: Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (i == 5 && c.padClick.songId != null)
+                    const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.graphic_eq, size: 18, key: Key('tab-pad-tocando'))),
+                  Text(HomeShellState.tabs[i], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                ]),
               ),
             ),
           Expanded(

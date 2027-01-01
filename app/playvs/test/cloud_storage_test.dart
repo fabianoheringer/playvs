@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:playvs/engine/fake_engine.dart';
 import 'package:playvs/model/song_info.dart';
+import 'package:playvs/model/tempo_map.dart';
 import 'package:playvs/storage/cloud_storage.dart';
 import 'package:playvs/storage/secret_box.dart';
 import 'package:playvs/storage/site_session.dart';
@@ -24,6 +26,9 @@ class FakeSite {
   final created = <Map<String, dynamic>>[]; // músicas criadas pelo app
   final uploaded = <String, List<int>>{}; // nome -> bytes recebidos
   final ready = <String>{};
+  final deleted = <String>[]; // arquivos apagados da nuvem
+  Map<String, dynamic>? patched; // PATCH dos dados da música
+  Map<String, dynamic> songJson = {'id': 'm1', 'title': 'T'};
   String chartText = '';
   int chartRev = 0;
   String get base => 'http://localhost:${server.port}';
@@ -71,21 +76,35 @@ class FakeSite {
         created.add(jsonDecode(body) as Map<String, dynamic>);
         return json({'musica': {'id': (created.last['id'])}}, 201);
       }
+      if (RegExp(r'^/api/songs/(novo|m1)/files/[^/]+$').hasMatch(path) && r.method == 'DELETE') {
+        final n = Uri.decodeComponent(path.split('/')[5]).substring(2);
+        deleted.add(n);
+        files.remove(n);
+        ready.remove(n);
+        uploaded.remove(n);
+        return json({'ok': true});
+      }
       if (path == '/api/songs/novo/files' && r.method == 'GET') {
         return json({'arquivos': [for (final n in ready) {'id': 'f-$n', 'name': n, 'size': uploaded[n]!.length, 'ready': true}]});
       }
-      if (path == '/api/songs/novo/files' && r.method == 'POST') {
+      if ((path == '/api/songs/novo/files' || path == '/api/songs/m1/files') && r.method == 'POST') {
         final b = jsonDecode(body) as Map<String, dynamic>;
         return json({'arquivo': {'id': 'f-${b['name']}'}, 'uploadUrl': '$base/upload/${Uri.encodeComponent(b['name'] as String)}'}, 201);
       }
-      if (path.startsWith('/api/songs/novo/files/') && r.method == 'POST') {
+      if ((path.startsWith('/api/songs/novo/files/') || path.startsWith('/api/songs/m1/files/')) && r.method == 'POST') {
         ready.add(Uri.decodeComponent(path.split('/')[5]).substring(2));
         return json({'ok': true});
       }
-      if (path.startsWith('/api/songs/novo/files/') && r.method == 'PATCH') {
+      if ((path.startsWith('/api/songs/novo/files/') || path.startsWith('/api/songs/m1/files/')) && r.method == 'PATCH') {
         kinds[Uri.decodeComponent(path.split('/')[5]).substring(2)] = (jsonDecode(body) as Map)['kind'] as String;
         return json({'ok': true});
       }
+      if (path == '/api/songs/m1/song-json') return json(songJson);
+      if (path == '/api/songs/m1' && r.method == 'PATCH') {
+        patched = jsonDecode(body) as Map<String, dynamic>;
+        return json({'musica': {'id': 'm1'}});
+      }
+      if (path == '/api/songs/fora' && r.method == 'PATCH') return json({'error': 'nao_encontrada'}, 404);
       if (path == '/api/songs') {
         return json({
           'musicas': [
@@ -111,6 +130,8 @@ class FakeSite {
           'files': [
             for (final e in files.entries)
               {
+                'id': 'f-${e.key}',
+                'ready': true,
                 'name': e.key == 'ok' ? badName : e.key,
                 'size': e.value.length,
                 'contentHash': dbxHash(e.value),
@@ -271,8 +292,110 @@ void main() {
     });
   });
 
+  group('FLAC na nuvem (spec 0016)', () {
+    FakeEngine engineWithBridge() => FakeEngine()..folders['x'] = const [];
+
+    Directory twoStems(String name) {
+      final dir = Directory(p.join(tmp.path, name))..createSync();
+      File(p.join(dir.path, 'Bateria.wav')).writeAsBytesSync(List.generate(50, (i) => i));
+      File(p.join(dir.path, 'Baixo.mp3.wav')).writeAsBytesSync(List.generate(20, (i) => 200 + i));
+      File(p.join(dir.path, 'playvs-manifest.json')).writeAsStringSync(
+        jsonEncode({
+          'stems': [
+            {'file': 'Bateria.wav', 'role': 'bateria'},
+            {'file': 'Baixo.mp3.wav', 'role': 'click'},
+          ],
+        }),
+      );
+      writeSongInfo(dir.path, SongInfo(id: 'novo', title: 'Nova'));
+      return dir;
+    }
+
+    test('A1: o envio sobe FLAC (Baixo.mp3.wav vira Baixo.flac), com o tipo, e limpa a pasta de trabalho', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = twoStems('musica');
+      final e = engineWithBridge();
+      await CloudStorage(session, engine: e).upload(dir.path);
+      expect(site.uploaded.keys.toSet(), {'Bateria.flac', 'Baixo.flac'});
+      expect(site.uploaded['Bateria.flac'], List.generate(50, (i) => i)); // o motor falso copia
+      expect(site.kinds['Baixo.flac'], 'click');
+      expect(e.convertJobs.every((j) => j.$2.endsWith('.flac')), isTrue);
+      expect(Directory(p.join(dir.path, kFlacDir)).existsSync(), isFalse);
+      expect(site.log.where((l) => l.startsWith('DELETE')), isEmpty);
+    });
+
+    test('sem o motor o envio continua em WAV, como antes', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = twoStems('musica2');
+      await CloudStorage(session).upload(dir.path);
+      expect(site.uploaded.keys.toSet(), {'Bateria.wav', 'Baixo.mp3.wav'});
+    });
+
+    test('reenviar depois de um envio em WAV troca o WAV pelo FLAC, só depois de subir o FLAC', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = twoStems('musica3');
+      await CloudStorage(session).upload(dir.path); // envio antigo, em WAV
+      await CloudStorage(session, engine: engineWithBridge()).upload(dir.path);
+      expect(site.ready, {'Bateria.flac', 'Baixo.flac'});
+      expect(site.deleted, containsAll(['Bateria.wav', 'Baixo.mp3.wav']));
+      final lastUpload = site.log.lastIndexWhere((l) => l.startsWith('POST /upload/'));
+      expect(site.log.indexWhere((l) => l.startsWith('DELETE')), greaterThan(lastUpload));
+    });
+
+    test('erro na compressão não envia nada nem apaga nada', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final dir = twoStems('musica4');
+      final e = engineWithBridge()..badConvert.add(p.join(dir.path, 'Bateria.wav'));
+      await expectLater(
+        CloudStorage(session, engine: e).upload(dir.path),
+        throwsA(isA<SiteException>().having((x) => x.message, 'message', contains('FLAC'))),
+      );
+      expect(site.uploaded, isEmpty);
+    });
+
+    test('A6: reduzir troca o WAV da nuvem por FLAC, mantém o tipo e deixa o mp3 e o que falhar', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final work = p.join(tmp.path, 'trabalho');
+      final r = await CloudStorage(session, engine: engineWithBridge()).reduceSong('m1', work);
+      expect(r.converted, 2);
+      expect(r.problems, isEmpty);
+      expect(site.uploaded.keys.toSet(), {'Bateria.flac', 'Click.flac'});
+      expect(site.kinds['Click.flac'], 'click');
+      expect(site.deleted.toSet(), {'Bateria.wav', 'Click.wav'});
+      expect(site.files.containsKey('Voz guia.mp3'), isTrue);
+      expect(Directory(work).existsSync(), isFalse);
+      // o WAV só é apagado depois do FLAC confirmado
+      final firstDelete = site.log.indexWhere((l) => l.startsWith('DELETE'));
+      expect(site.log.sublist(0, firstDelete).where((l) => l.contains('/confirm')), isNotEmpty);
+    });
+
+    test('reduzir de novo (depois de cancelar) continua contando o que já está em FLAC: a barra não volta a 0%', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      site.files['Bateria.flac'] = List.generate(60, (i) => i);
+      site.files.remove('Bateria.wav');
+      final prog = <int>[];
+      await CloudStorage(session, engine: engineWithBridge())
+          .reduceSong('m1', p.join(tmp.path, 'trabalho3'), onProgress: (d, t) => prog.add(d * 100 ~/ t));
+      expect(prog.first, greaterThan(0));
+      expect(prog.first, lessThan(100));
+      expect(prog.last, 100);
+    });
+
+    test('A6: se a conferência ou a conversão falha, o WAV fica na nuvem', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      final work = p.join(tmp.path, 'trabalho2');
+      final e = engineWithBridge()..badConvert.add(p.join(work, 'origem.wav'));
+      final r = await CloudStorage(session, engine: e).reduceSong('m1', work);
+      expect(r.converted, 0);
+      expect(r.problems.length, 2);
+      expect(r.problems.every((x) => x.contains('o WAV ficou')), isTrue);
+      expect(site.deleted, isEmpty);
+      expect(site.uploaded, isEmpty);
+    });
+  });
+
   group('cifra (seções, acordes, letras) e cancelar', () {
-    test('a cifra da nuvem vem junto do download; mudança só local sobe; conflito não sobrescreve', () async {
+    test('a cifra da nuvem vem junto do download; salvar sobe por cima (vale a salva por último)', () async {
       await session.signIn('a@b.com', 'senha-correta');
       site.chartText = 'bpm: 72\n[A]\n| G |';
       site.chartRev = 1;
@@ -282,44 +405,99 @@ void main() {
       expect(cloud.lastChart, ChartSync.pulled);
       expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), site.chartText);
 
-      // Nada mudou: em dia.
-      expect(await cloud.syncChart(dest, 'm1'), ChartSync.inSync);
-
-      // Só a local mudou: sobe com a versão.
+      // Salvar: a local sobe por cima, seja qual for a versão da nuvem (vale a salva por último).
       File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('bpm: 72\n[A]\n| G | D |');
-      expect(await cloud.syncChart(dest, 'm1'), ChartSync.pushed);
+      expect(await cloud.pushChart(dest, 'm1'), ChartSync.pushed);
       expect(site.chartText, contains('| G | D |'));
       expect(site.chartRev, 2);
+      site.chartText = 'salva na web depois';
+      site.chartRev = 7;
+      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('minha, salva por último');
+      expect(await cloud.pushChart(dest, 'm1'), ChartSync.pushed);
+      expect(site.chartText, 'minha, salva por último');
+      expect(site.chartRev, 8);
+    });
 
-      // Só a nuvem mudou: baixa.
-      site.chartText = 'da nuvem';
-      site.chartRev = 3;
-      expect(await cloud.syncChart(dest, 'm1'), ChartSync.pulled);
-      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'da nuvem');
+    test('BPM e mudanças de BPM editados no app vão para a nuvem (pushTiming)', () async {
+      await session.signIn('a@ex.com', 'senha-correta');
+      final dir = Directory(p.join(tmp.path, 'tempo'))..createSync();
+      writeSongInfo(dir.path, SongInfo(id: 'm1', title: 'T', bpm: 127.93, timeSignature: '4/4',
+          tempoChanges: [const TempoChange(16, 72)]));
+      expect(await CloudStorage(session).pushTiming(dir.path), isTrue);
+      expect(site.patched!['bpm'], 127.93);
+      expect(site.patched!['timeSignature'], '4/4');
+      expect((site.patched!['extra'] as Map)['tempoChanges'], [{'bar': 16, 'bpm': 72.0}]);
+      // Música que não está na conta: nada a fazer, sem erro.
+      writeSongInfo(dir.path, SongInfo(id: 'fora', title: 'T'));
+      expect(await CloudStorage(session).pushTiming(dir.path), isFalse);
+    });
 
-      // Mudou nos dois: conflito, nada trocado; escolher a nuvem guarda a local ao lado.
-      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('minha');
-      site.chartText = 'outra da nuvem';
-      site.chartRev = 4;
-      expect(await cloud.syncChart(dest, 'm1'), ChartSync.conflict);
-      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'minha');
-      expect(site.chartText, 'outra da nuvem');
-      await cloud.resolveChart(dest, 'm1', useCloud: true);
-      expect(File(p.join(dest, 'playvs.cifra.txt')).readAsStringSync(), 'outra da nuvem');
-      expect(File(p.join(dest, 'playvs.cifra.local-antes-da-nuvem.txt')).readAsStringSync(), 'minha');
+    test('abrir o app iguala BPM e mudanças de BPM com a nuvem: vale o salvo por último (refreshTiming)', () async {
+      await session.signIn('a@ex.com', 'senha-correta');
+      final dir = Directory(p.join(tmp.path, 'tempo2'))..createSync();
+      final cloud = CloudStorage(session);
+      writeSongInfo(dir.path, SongInfo(id: 'm1', title: 'T', bpm: 64, timeSignature: '4/4'), now: DateTime.utc(2026, 12, 1));
+      // Nuvem mais nova: os dados daqui recebem BPM e mudanças; o resto fica.
+      site.songJson = {'id': 'm1', 'title': 'Outro', 'bpm': 127.93, 'timeSignature': '4/4',
+        'tempoChanges': [{'bar': 16, 'bpm': 72}], 'updatedAt': '2026-12-30T10:00:00.000Z'};
+      expect(await cloud.refreshTiming(dir.path), isTrue);
+      var info = readSongInfo(dir.path)!;
+      expect(info.bpm, 127.93);
+      expect(info.tempoChanges.single.bar, 16);
+      expect(info.title, 'T');
+      expect(await cloud.refreshTiming(dir.path), isFalse); // já igual
+      expect(site.patched, isNull);
+      // Daqui mais novo (editado sem rede): sobe.
+      info.bpm = 100;
+      writeSongInfo(dir.path, info, now: DateTime.utc(2026, 12, 31));
+      expect(await cloud.refreshTiming(dir.path), isFalse);
+      expect(site.patched!['bpm'], 100);
+      expect(readSongInfo(dir.path)!.bpm, 100);
+      expect((site.patched!['extra'] as Map)['timingAt'], '2026-12-31T00:00:00.000Z');
+      // Outro aparelho enviou DEPOIS (servidor com data nova) algo salvo ANTES do daqui: o daqui vence.
+      site.patched = null;
+      site.songJson = {'id': 'm1', 'title': 'T', 'bpm': 64, 'timeSignature': '4/4',
+        'timingAt': '2026-12-20T00:00:00.000Z', 'updatedAt': '2027-01-05T00:00:00.000Z'};
+      expect(await cloud.refreshTiming(dir.path), isFalse);
+      expect(readSongInfo(dir.path)!.bpm, 100);
+      expect(site.patched!['bpm'], 100);
+    });
 
-      // Escolher a minha manda a local por cima.
-      File(p.join(dest, 'playvs.cifra.txt')).writeAsStringSync('minha 2');
-      site.chartText = 'mais uma da nuvem';
-      site.chartRev = 5;
-      await cloud.resolveChart(dest, 'm1', useCloud: false);
+    test('abrir o app puxa a cifra salva depois em outro aparelho, sem perder salvamento local não enviado', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      site.chartText = 'v1';
+      site.chartRev = 1;
+      final dest = p.join(tmp.path, 'musica');
+      final cloud = CloudStorage(session);
+      await cloud.sync('m1', dest);
+      final f = File(p.join(dest, 'playvs.cifra.txt'));
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.inSync);
+
+      // Salva na web depois: chega sozinha.
+      site.chartText = 'v2 da web';
+      site.chartRev = 2;
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pulled);
+      expect(f.readAsStringSync(), 'v2 da web');
+
+      // Salvei aqui sem rede (não subiu): não é sobrescrito, vai para a nuvem.
+      f.writeAsStringSync('minha sem rede');
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pushed);
+      expect(f.readAsStringSync(), 'minha sem rede');
+      expect(site.chartText, 'minha sem rede');
+
+      // Mudou nos dois lados antes de sincronizar: o salvamento daqui não se perde.
+      f.writeAsStringSync('minha 2');
+      site.chartText = 'web 2';
+      site.chartRev = 9;
+      expect(await cloud.refreshChart(dest, 'm1'), ChartSync.pushed);
       expect(site.chartText, 'minha 2');
     });
 
     test('música que não está na nuvem não dá erro', () async {
       await session.signIn('a@b.com', 'senha-correta');
       final dir = Directory(p.join(tmp.path, 'solta'))..createSync();
-      expect(await CloudStorage(session).syncChart(dir.path, 'inexistente'), ChartSync.notInCloud);
+      File(p.join(dir.path, 'playvs.cifra.txt')).writeAsStringSync('[A]\n| G |');
+      expect(await CloudStorage(session).pushChart(dir.path, 'inexistente'), ChartSync.notInCloud);
     });
 
     test('cancelar para o download no meio e continuar depois não repete o que veio', () async {

@@ -58,8 +58,11 @@ class Song {
     this.chartPath,
     this.analysis,
     this.error,
+    List<String>? padLayers,
+    this.syntheticGuideActive = true,
   })  : stems = stems ?? [],
-        mix = mix ?? {};
+        mix = mix ?? {},
+        padLayers = padLayers ?? [];
   factory Song.fromJson(Map<String, dynamic> j) => Song(
         id: j['id'] as String,
         title: j['title'] as String,
@@ -72,6 +75,8 @@ class Song {
           for (final e in (j['mix'] as Map<String, dynamic>? ?? const {}).entries)
             e.key: MixSetting.fromJson(e.value as Map<String, dynamic>)
         },
+        syntheticGuideActive: j['syntheticGuideActive'] != false,
+        padLayers: [for (final x in (j['padLayers'] as List? ?? const [])) x as String],
         chartPath: j['chartPath'] == null ? null : rebaseContainerPath(j['chartPath'] as String),
         analysis: j['analysis'] is Map<String, dynamic>
             ? SongAnalysis.fromJson(j['analysis'] as Map<String, dynamic>)
@@ -91,6 +96,13 @@ class Song {
   List<StemInfo> stems;
   final Map<String, MixSetting> mix;
   String? chartPath;
+
+  /// Camadas de pad ligadas nesta música (botão PAD do Palco, spec 0018): 'set:Nome' ou caminho de um pad.
+  final List<String> padLayers;
+
+  /// Guia sintética (spec 0020): com as duas guias na música, qual toca. Vale `true` quando só a
+  /// sintética foi criada; a original continua no pacote, só muda o ganho.
+  bool syntheticGuideActive;
 
   /// BPM, tom, compasso e início detectados nos WAVs (spec 0004, R19); nulo antes da análise.
   SongAnalysis? analysis;
@@ -122,6 +134,8 @@ class Song {
         'stems': [for (final s in stems) s.toJson()],
         'mix': {for (final e in mix.entries) e.key: e.value.toJson()},
         if (chartPath != null) 'chartPath': chartPath,
+        if (padLayers.isNotEmpty) 'padLayers': padLayers,
+        if (!syntheticGuideActive) 'syntheticGuideActive': false,
         if (analysis != null) 'analysis': analysis!.toJson(),
       };
 }

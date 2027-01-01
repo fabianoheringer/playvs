@@ -35,6 +35,7 @@ void main() {
 
         final panel = find.byKey(const Key('stage-panel'));
         expect(tester.getSize(panel).height, lessThanOrEqualTo(200), reason: 'expandido em $size');
+        expect(tester.getSize(panel).height, greaterThanOrEqualTo(180), reason: 'faixa de acordes alta em $size');
         // Na contagem ainda não há acorde atual; a faixa mostra o próximo.
         expect(find.byKey(const Key('chord-next')), findsOneWidget);
 
@@ -137,6 +138,51 @@ void main() {
       expect(l.current, isNull);
       expect(l.blocks.first.left, greaterThan(l.nowX));
       expect(l.barLines.first.bar, 1);
+    });
+
+    test('deslocar a visão move tudo e o cursor sai da linha do agora; zoom muda a largura do compasso', () {
+      final a = SectionTimelineLayout.compute(chart, t, 18.0, width);
+      final b = SectionTimelineLayout.compute(chart, t, 18.0, width, panBeats: 4);
+      expect(a.nowX - b.nowX, closeTo(4 * a.pxPerBeat, 1e-9));
+      final z = SectionTimelineLayout.compute(chart, t, 18.0, width, barsVisibleExact: 8);
+      expect(z.pxPerBar, closeTo(2 * a.pxPerBar, 1e-9));
+    });
+
+    testWidgets('botões de zoom e Seguir; com doubleTapToSelect só o duplo toque escolhe', (tester) async {
+      final picked = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: width,
+            height: 140,
+            child: SectionTimeline(
+                chart: chart,
+                positionSeconds: () => 11.0,
+                playing: false,
+                doubleTapToSelect: true,
+                onSection: (n, b) => picked.add(n)),
+          ),
+        ),
+      ));
+      expect(find.byKey(const Key('timeline-follow')), findsNothing);
+      await tester.drag(find.byKey(const Key('timeline-wave')).evaluate().isEmpty
+          ? find.byType(SectionTimeline)
+          : find.byKey(const Key('timeline-wave')), const Offset(-120, 0));
+      await tester.pump();
+      expect(find.byKey(const Key('timeline-follow')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('timeline-follow')));
+      await tester.pump();
+      expect(find.byKey(const Key('timeline-follow')), findsNothing);
+      await tester.tap(find.byKey(const Key('timeline-zoom-in')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('section-now')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(picked, isEmpty);
+      await tester.tap(find.byKey(const Key('section-now')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const Key('section-now')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(picked, hasLength(1));
     });
 
     testWidgets('na tela: seção atual destacada, com nome e compassos', (tester) async {

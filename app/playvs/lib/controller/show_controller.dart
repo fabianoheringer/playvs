@@ -15,10 +15,15 @@ import '../model/audio_analysis.dart';
 import '../model/chord_chart.dart';
 import '../model/importer.dart';
 import '../model/mix.dart';
+import '../model/pitch_shift.dart';
 import '../model/song_info.dart';
+import '../model/synth_guide.dart' show isCountSection;
 import '../model/store.dart';
 import '../model/tempo_map.dart';
 import '../model/waveform.dart';
+import '../storage/pad_cloud.dart' show PadSyncState;
+import 'pad_click_player.dart';
+import 'pad_layers.dart';
 import 'stage_cues.dart';
 
 enum AlertLevel { info, warning, error }
@@ -62,6 +67,7 @@ class ShowController extends ChangeNotifier {
       );
     }
     if (autoPoll) _timer = Timer.periodic(pollPeriod, (_) => poll());
+    padLayers.start();
   }
 
   static const int rate = 48000;
@@ -94,6 +100,9 @@ class ShowController extends ChangeNotifier {
   /// Progresso da importação para a tela (ex.: conversão para 48 kHz); nulo fora dela.
   String? importStatus;
 
+  /// Fração (0 a 1) da música que está sendo importada/convertida agora.
+  double importProgress = 0;
+
   int failures = 0;
   DateTime? firstFailureAt;
   String? lastFailure;
@@ -111,6 +120,15 @@ class ShowController extends ChangeNotifier {
 
   /// Controles de show do Palco: loop, pular seção, segurar, pausa com fade.
   late final StageCues cues = StageCues(this, onChanged: notifyListeners);
+
+  /// Camadas de pad do Palco (spec 0018): criadas ao primeiro uso.
+  late final PadLayers padLayers = PadLayers(this);
+
+  /// Pad e Click da aba: vive aqui para o estado (tocando ou não) não depender de a aba estar aberta.
+  /// Download dos pads da nuvem (janela de progresso e aviso "baixando").
+  final PadSyncState padSync = PadSyncState();
+
+  late final PadClickPlayer padClick = PadClickPlayer(this, onChanged: () => notifyListeners());
 
   bool get isOpen => status.open;
   bool get isPlaying => status.open && status.transport != Transport.stopped;
@@ -180,10 +198,87 @@ class ShowController extends ChangeNotifier {
     return (stems: {for (var i = 0; i < song.stems.length; i++) song.stems[i].id: l.stems[i]}, bus: l.bus);
   }
 
+  // Diagnóstico de velocidade (iPad): amostras que o motor contou contra o relógio real, desde que a
+  // interface abriu. Perto de 1,0000 é normal; abaixo de 1 a posição na tela atrasa em relação ao som.
+  DateTime? _clockWall0;
+  int _clockSample0 = 0;
+  double? clockRatio;
+  double clockSeconds = 0;
+
+  void _trackClock() {
+    if (!status.open) {
+      _clockWall0 = null;
+      clockRatio = null;
+      return;
+    }
+    final w0 = _clockWall0;
+    if (w0 == null) {
+      _clockWall0 = statusAt;
+      _clockSample0 = status.clockSample;
+      return;
+    }
+    clockSeconds = statusAt.difference(w0).inMicroseconds / 1e6;
+    clockRatio = clockSeconds >= 10 ? (status.clockSample - _clockSample0) / (clockSeconds * rate) : null;
+  }
+
+  // Diagnóstico da timeline: quanto a posição avança por segundo real, tocando sem parar. "motor" é a
+  // posição da música que o motor informa; "tela" é a que o cursor usa (com a interpolação).
+  DateTime? _posWall0;
+  int _pos0 = 0;
+  int _posLast = 0;
+  double _cur0 = 0;
+  double? posRatioEngine;
+  double? posRatioScreen;
+  double posSeconds = 0;
+
+  // Diagnóstico do cursor da timeline: o quanto ele fica atrás da posição que o motor tem agora
+  // (lida na hora), em segundos. Amostrado a cada ~200 ms pelo desenho da timeline, só tocando.
+  DateTime _lagAt = DateTime.fromMillisecondsSinceEpoch(0);
+  double lagLast = 0;
+  double lagMax = 0;
+  double lagAvg = 0;
+  int lagN = 0;
+
+  void sampleCursorLag() {
+    final now = DateTime.now();
+    if (!isPlaying || !loaded || now.difference(_lagAt).inMilliseconds < 200) return;
+    _lagAt = now;
+    final cursor = positionSeconds(now);
+    final fresh = engine.readStatus().songPositionSample / rate;
+    lagLast = fresh - cursor;
+    lagN++;
+    lagAvg += (lagLast - lagAvg) / (lagN < 50 ? lagN : 50);
+    if (lagLast.abs() > lagMax.abs()) lagMax = lagLast;
+  }
+
+  void _trackPos() {
+    if (!status.open || status.transport != Transport.playing || !loaded) {
+      _posWall0 = null;
+      return;
+    }
+    final p = status.songPositionSample;
+    final w0 = _posWall0;
+    if (w0 == null || p < _posLast) {
+      _posWall0 = statusAt;
+      _pos0 = p;
+      _posLast = p;
+      _cur0 = positionSeconds(statusAt);
+      posRatioEngine = posRatioScreen = null;
+      return;
+    }
+    _posLast = p;
+    posSeconds = statusAt.difference(w0).inMicroseconds / 1e6;
+    if (posSeconds < 10) return;
+    posRatioEngine = (p - _pos0) / (posSeconds * rate);
+    posRatioScreen = (positionSeconds(statusAt) - _cur0) / posSeconds;
+  }
+
   void poll() {
     final before = status;
     status = engine.readStatus();
     statusAt = DateTime.now();
+    _trackClock();
+    _trackPos();
     for (final e in engine.pollEvents()) {
       _handleEvent(e);
       cues.onEvent(e);
@@ -387,7 +482,20 @@ class ShowController extends ChangeNotifier {
     return _load(i);
   }
 
-  Future<bool> _load(int i, {int startFrame = 0}) async {
+  /// Quadro onde a música começa a tocar: se a 1ª seção da cifra é a "Contagem" (spec 0020, R3b), é o
+  /// "Início do 1º compasso" dela (a mesma marca `inicio:` de sempre); o áudio antes fica sem tocar e
+  /// nada é apagado. Sem a seção, é o começo dos arquivos.
+  int beginFrame(Song song) {
+    final chart = chartFor(song);
+    if (chart == null) return 0;
+    final spans = chart.timeline().sections;
+    if (spans.length < 2 || !isCountSection(spans.first.name)) return 0;
+    final f = (chart.beatToSeconds(spans.first.startBeat) * rate).round();
+    return f.clamp(0, song.playFrames > 1 ? song.playFrames - 1 : 0);
+  }
+
+  Future<bool> _load(int i, {int? startFrame}) async {
+    startFrame ??= songAt(i) == null ? 0 : beginFrame(songAt(i)!);
     loaded = false;
     cues.reset();
     if (!status.open || entries.isEmpty || i < 0 || i >= entries.length) {
@@ -396,6 +504,7 @@ class ShowController extends ChangeNotifier {
     }
     final seg = segmentFrom(i);
     final paths = <String>[];
+    final loadedIds = <String>{};
     for (final k in seg) {
       final song = songAt(k);
       if (song == null) {
@@ -403,12 +512,30 @@ class ShowController extends ChangeNotifier {
         notifyListeners();
         return false;
       }
+      final tone = entries[k].transpose;
+      if (!toneReady(song, tone)) {
+        alert = StatusAlert(AlertLevel.error,
+            'Tom ${tone > 0 ? '+' : ''}$tone de "${song.title}" não está preparado. Na Setlist, toque em Preparar tom antes do show');
+        notifyListeners();
+        return false;
+      }
+      final over = toneFileOverrides(song, tone);
       try {
         writeManifest(song);
+        if (over.isNotEmpty) writeManifest(song, path: toneManifestPath(song, tone), fileOverrides: over);
       } catch (e) {
-        song.error = 'não consegui gravar o manifesto: $e';
+        // Sem o manifesto o motor só devolveria "manifesto ausente": diz já o que houve de verdade.
+        final gone = !Directory(song.folder).existsSync();
+        final why = gone
+            ? 'a pasta da música sumiu do aparelho (${song.folder}). Tire a música da setlist e adicione de novo em Adicionar música'
+            : 'não consegui gravar o manifesto: $e';
+        song.error = gone ? 'arquivos sumiram do aparelho' : why;
+        alert = StatusAlert(AlertLevel.error, 'Não deu para carregar "${song.title}": $why');
+        notifyListeners();
+        return false;
       }
-      paths.add(song.manifestPath);
+      paths.add(over.isEmpty ? song.manifestPath : toneManifestPath(song, tone));
+      loadedIds.add(song.id);
     }
     final r = await engine.setPlaylist(paths, startFrame: startFrame);
     if (!r.ok) {
@@ -424,6 +551,9 @@ class ShowController extends ChangeNotifier {
     segmentStart = i;
     segmentLength = seg.length;
     _segmentEnded = false;
+    _loadedPaths = paths;
+    _loadedSongIds = loadedIds;
+    _sentGains.clear(); // o motor recomeça com a mix do manifesto: nada do que foi mandado antes vale
     loaded = true;
     poll();
     return true;
@@ -638,6 +768,19 @@ class ShowController extends ChangeNotifier {
     _mixChanged(song);
   }
 
+  /// Guia sintética ou original (spec 0020): só uma das duas toca; a outra continua no pacote.
+  void setSyntheticGuideActive(Song song, bool synthetic) {
+    if (mixLocked || song.syntheticGuideActive == synthetic) return;
+    song.syntheticGuideActive = synthetic;
+    _mixChanged(song);
+  }
+
+  /// Tira uma stem da música (para "Refazer" a guia sintética), sem apagar o arquivo.
+  void removeStem(Song song, String stemId) {
+    song.stems.removeWhere((x) => x.id == stemId);
+    song.mix.remove(stemId);
+  }
+
   void toggleSolo(Song song, String stemId) {
     if (mixLocked) return;
     final m = song.mixOf(stemId);
@@ -663,8 +806,8 @@ class ShowController extends ChangeNotifier {
   /// Mudo rápido da banda toda: todos os stems que saem no bus da banda (tudo menos click e guia).
   /// Só muta ou desmuta o que é da banda; o mudo de cada stem em separado continua o mesmo para
   /// quem não foi tocado quando todos já estavam mudos.
-  void toggleBandMute(Song song) {
-    if (mixLocked) return;
+  void toggleBandMute(Song song, {bool force = false}) {
+    if (mixLocked && !force) return;
     final ids = _bandIds(song);
     if (ids.isEmpty) return;
     final mute = !ids.every((id) => song.mixOf(id).mute);
@@ -726,8 +869,86 @@ class ShowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Queda de ganho do Solo Click (0 = normal), aplicada à banda e à guia sem mexer no mix salvo.
+  double duckDb = 0;
+
+  void setDuck(double db) {
+    duckDb = db;
+    final song = currentSong;
+    if (song != null && loaded && status.open) _sendMix(song);
+  }
+
+  /// Queda geral de ganho (fade de entrada e saída do Pad e Click), 0 = normal.
+  double allDb = 0;
+
+  void setAllDuck(double db) {
+    allDb = db;
+    final song = currentSong;
+    if (song != null && loaded && status.open) _sendMix(song);
+  }
+
+  /// Troca de música tocando (duplo toque no cartão): a atual sai com fade até o fim do compasso e a
+  /// escolhida entra com fade de entrada. Parado, só escolhe.
+  bool switching = false;
+  Timer? _switchRamp;
+
+  Future<void> switchTo(int i) async {
+    if (switching || i < 0 || i >= entries.length) return;
+    if (!isPlaying) {
+      await selectSong(i);
+      return;
+    }
+    if (i == currentIndex) return;
+    switching = true;
+    try {
+      final song = currentSong;
+      final chart = song == null ? null : chartFor(song);
+      var ms = 1500;
+      if (chart != null) {
+        final pos = positionSeconds();
+        final bar = (chart.secondsToBeat(pos) / chart.beatsPerBar).floor() + 1;
+        ms = ((chart.beatToSeconds(bar * chart.beatsPerBar.toDouble()) - pos) * 1000).round().clamp(300, 10000);
+      }
+      await engine.clearJump();
+      cues.reset();
+      final r = await engine.fadeStop(ms);
+      if (!r.ok) {
+        showAlert(StatusAlert(AlertLevel.warning, 'Não consegui trocar de música: ${r.error}'));
+        return;
+      }
+      for (var t = 0; t < (ms + 1500) ~/ 25 && isPlaying; t++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        poll();
+      }
+      if (isPlaying || !await selectSong(i)) return;
+      _switchRamp?.cancel();
+      var db = -60.0;
+      setAllDuck(db);
+      await play();
+      const stepMs = 40, fadeInMs = 900;
+      _switchRamp = Timer.periodic(const Duration(milliseconds: stepMs), (t) {
+        db += 60.0 / (fadeInMs / stepMs);
+        if (db >= 0) {
+          db = 0;
+          t.cancel();
+        }
+        setAllDuck(db);
+      });
+    } finally {
+      switching = false;
+      notifyListeners();
+    }
+  }
+
+  /// Manifestos que estão na playlist do motor agora (a última carga que deu certo).
+  List<String> _loadedPaths = const [];
+  Set<String> _loadedSongIds = const {};
+
   void _sendMix(Song song) {
-    final gains = effectiveGains(song);
+    // O motor só aceita ganho de canal da música que ele tem carregada: de outra música dá
+    // PV_ERR_INVALID_ARG. Se ela não está na playlist dele, não manda nada (a mix vai na próxima carga).
+    if (!_loadedSongIds.contains(song.id)) return;
+    final gains = effectiveGains(song, duckDb: duckDb, allDb: allDb);
     for (final e in gains.entries) {
       final key = '${song.id}/${e.key}';
       if (_sentGains[key] == e.value) continue;
@@ -737,7 +958,8 @@ class ShowController extends ChangeNotifier {
           _sentGains[key] = e.value;
         } else {
           _sentGains.remove(key);
-          alert = StatusAlert(AlertLevel.warning, 'Ganho de ${e.key} não aplicado: ${r.error}');
+          alert = StatusAlert(AlertLevel.warning,
+              'Ganho de ${e.key} não aplicado em "${song.title}": ${r.error} (motor com ${_loadedPaths.length} música(s) carregada(s), tocando a ${status.songIndex + 1}ª)');
           notifyListeners();
         }
       });
@@ -817,8 +1039,12 @@ class ShowController extends ChangeNotifier {
   /// A música já está na setlist atual?
   bool isInSetlist(Song song) => setlist?.entries.any((e) => e.songId == song.id) ?? false;
 
+  /// Quantas vezes a cifra de cada música foi relida do disco: a Montagem aberta troca o que mostra.
+  final Map<String, int> chartReloads = {};
+
   /// Relê a cifra do disco (mudou por fora, ex.: veio da nuvem).
   void reloadChart(Song song) {
+    chartReloads[song.id] = (chartReloads[song.id] ?? 0) + 1;
     _charts.remove(song.id);
     chartErrors.remove(song.id);
     notifyListeners();
@@ -833,6 +1059,26 @@ class ShowController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Acrescenta canais prontos (WAV de 48 kHz já gravados em [Song.folder]/playvs-48k) a uma música que
+  /// já está no app: entram no manifesto e na mix com o ganho padrão. Parado; recarrega a música.
+  Future<bool> addStems(Song song, List<StemInfo> stems) async {
+    if (isPlaying || stems.isEmpty) return false;
+    final ids = song.stems.map((x) => x.id).toSet();
+    for (final st in stems) {
+      if (ids.add(st.id)) song.stems.add(st);
+    }
+    try {
+      writeManifest(song);
+    } catch (e) {
+      alert = StatusAlert(AlertLevel.warning, 'Não consegui gravar o manifesto: $e');
+    }
+    save();
+    loaded = false;
+    notifyListeners();
+    if (status.open && entries.isNotEmpty) await _load(selected);
+    return true;
+  }
+
   /// Importa pastas de WAVs e põe as músicas no fim da setlist atual. Devolve os problemas.
   Future<List<String>> addFolders(List<String> folders, {bool discardOriginals = false}) async {
     final problems = <String>[];
@@ -840,6 +1086,7 @@ class ShowController extends ChangeNotifier {
     for (final f in folders) {
       final existing = data.songs.values.where((x) => p.equals(x.folder, f)).toList();
       importStatus = 'Lendo ${p.basename(f)}...';
+      importProgress = 0;
       notifyListeners();
       ImportResult r;
       try {
@@ -850,6 +1097,7 @@ class ShowController extends ChangeNotifier {
           discardOriginals: discardOriginals,
           onProgress: (done, total) {
             importStatus = 'Convertendo ${p.basename(f)} para 48 kHz: $done de $total';
+            importProgress = total == 0 ? 1 : done / total;
             notifyListeners();
           },
         );
@@ -879,14 +1127,26 @@ class ShowController extends ChangeNotifier {
     return problems;
   }
 
-  void removeEntry(int i) {
+  void removeEntry(int i, {bool reload = true}) {
     if (isPlaying || i < 0 || i >= entries.length) return;
     entries.removeAt(i);
+    try {
+      pruneUnusedTones();
+    } catch (_) {}
     if (selected >= entries.length) selected = entries.isEmpty ? 0 : entries.length - 1;
     loaded = false;
     save();
-    if (status.open && entries.isNotEmpty) _load(selected);
+    if (reload && status.open && entries.isNotEmpty) _load(selected);
     notifyListeners();
+  }
+
+  /// Volta a carregar no motor a música escolhida (depois de um loop temporário, por exemplo). Parado.
+  Future<void> reselect(int i) async {
+    if (isPlaying || entries.isEmpty) return;
+    selected = i.clamp(0, entries.length - 1);
+    loaded = false;
+    notifyListeners();
+    if (status.open) await _load(selected);
   }
 
   void moveEntry(int from, int to) {
@@ -901,9 +1161,96 @@ class ShowController extends ChangeNotifier {
   }
 
   void setTranspose(int i, int semitones) {
-    entries[i].transpose = semitones.clamp(-11, 11);
+    entries[i].transpose = semitones.clamp(-kMaxToneShift, kMaxToneShift);
+    final song = songAt(i);
+    if (!isPlaying && song != null && songNeedsTone(song)) loaded = false; // o motor precisa do manifesto do tom novo
     save();
+    _scheduleTone(i);
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------ tom do áudio (spec 0019)
+
+  /// Progresso (0 a 1) do preparo do tom, por "música/semitons"; ausente = não está preparando.
+  final Map<String, double> toneProgress = {};
+  final Map<String, String> toneErrors = {};
+  final Map<String, Completer<void>> _toneCancel = {};
+  Timer? _toneTimer;
+
+  String toneKey(Song song, int semitones) => '${song.id}/$semitones';
+
+  /// O item da setlist [i] está pronto para tocar no tom escolhido?
+  bool toneReadyAt(int i) {
+    final song = songAt(i);
+    return song == null || toneReady(song, entries[i].transpose);
+  }
+
+  bool tonePreparingAt(int i) {
+    final song = songAt(i);
+    return song != null && toneProgress.containsKey(toneKey(song, entries[i].transpose));
+  }
+
+  /// Prepara o tom do item [i] logo depois que o usuário parar de mexer (1,5 s).
+  void _scheduleTone(int i) {
+    _toneTimer?.cancel();
+    final song = songAt(i);
+    if (song == null) return;
+    final n = entries[i].transpose;
+    // Só o que está sendo preparado e não vale mais é cancelado: o tom antigo desse item.
+    for (final k in _toneCancel.keys.toList()) {
+      if (k.startsWith('${song.id}/') && k != toneKey(song, n)) _toneCancel[k]?.complete();
+    }
+    if (n == 0 || !songNeedsTone(song) || toneReady(song, n)) return;
+    _toneTimer = Timer(const Duration(milliseconds: 1500), () => prepareToneAt(i));
+  }
+
+  /// Converte o áudio do item [i] para o tom escolhido (fora do show; não roda tocando).
+  Future<void> prepareToneAt(int i) async {
+    final song = songAt(i);
+    if (song == null || i >= entries.length || isPlaying) return;
+    final n = entries[i].transpose;
+    final key = toneKey(song, n);
+    if (n == 0 || toneProgress.containsKey(key) || toneReady(song, n)) return;
+    final cancel = Completer<void>();
+    _toneCancel[key] = cancel;
+    toneProgress[key] = 0;
+    toneErrors.remove(key);
+    notifyListeners();
+    try {
+      await prepareTone(song, n, cancel: cancel.future, onProgress: (v) {
+        toneProgress[key] = v;
+        notifyListeners();
+      });
+    } on ToneCancelled {
+      // o usuário mudou o tom ou cancelou
+    } catch (e) {
+      toneErrors[key] = '$e';
+    } finally {
+      toneProgress.remove(key);
+      _toneCancel.remove(key);
+      if (!isPlaying) loaded = false;
+      try {
+        pruneUnusedTones();
+      } catch (_) {}
+      notifyListeners();
+    }
+  }
+
+  void cancelTone(int i) {
+    final song = songAt(i);
+    if (song != null) _toneCancel[toneKey(song, entries[i].transpose)]?.complete();
+  }
+
+  /// Apaga as versões de tom que nenhum item da setlist usa mais.
+  void pruneUnusedTones() {
+    for (final song in data.songs.values) {
+      final keep = <int>{
+        for (final sl in data.setlists)
+          for (final e in sl.entries)
+            if (e.songId == song.id) e.transpose,
+      };
+      pruneTones(song, keep);
+    }
   }
 
   void setTransition(int i, String transition) {
@@ -1075,9 +1422,18 @@ class ShowController extends ChangeNotifier {
     _charts[song.id] = chart;
     chartErrors.remove(song.id);
     save();
+    // Criou ou tirou a seção "Contagem": o ponto onde a música começa mudou; parado, volta a carregar.
+    final begin = beginFrame(song);
+    final changed = (_beginOf[song.id] ?? 0) != begin;
+    _beginOf[song.id] = begin;
+    if (changed && !isPlaying && status.open && entries.isNotEmpty && currentSong?.id == song.id) {
+      _load(selected);
+    }
     notifyListeners();
     return null;
   }
+
+  final Map<String, int> _beginOf = {};
 
   /// Transposição do dia em semitons para a música [i].
   int transposeOf(int i) => i >= 0 && i < entries.length ? entries[i].transpose : 0;
@@ -1271,6 +1627,9 @@ class ShowController extends ChangeNotifier {
     _timer?.cancel();
     _genTimer?.cancel();
     cues.dispose();
+    padLayers.dispose();
+    padClick.dispose();
+    padSync.dispose();
     _cancelAnalysis();
     if (_saveTimer?.isActive ?? false) {
       _saveTimer!.cancel();

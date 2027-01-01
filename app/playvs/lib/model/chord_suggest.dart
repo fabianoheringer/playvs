@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'chord_audio.dart';
 import 'chord_chart.dart';
 import 'chord_model.dart' show kBtcClasses;
+import 'tempo_map.dart';
 
 // ------------------------------------------------------------------ vocabulário do BTC
 
@@ -60,20 +61,47 @@ const List<String> _sharp = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A
 // ------------------------------------------------------------------ grade e proposta
 
 class ChordGrid {
-  ChordGrid({required this.bpm, required this.beatsPerBar, required this.startSeconds});
+  ChordGrid({required this.bpm, required this.beatsPerBar, required this.startSeconds, this.tempoChanges = const []});
   final double bpm;
   final int beatsPerBar;
   final double startSeconds;
+
+  /// Mudanças de BPM (spec 0014), por compasso. Sem elas, a grade seguia o BPM inicial e, depois
+  /// da primeira mudança, os compassos caíam fora do áudio e as seções ficavam sem acordes.
+  final List<TempoChange> tempoChanges;
   double get beatSeconds => 60.0 / bpm;
   double get barSeconds => beatSeconds * beatsPerBar;
-  double beatTime(int beat) => startSeconds + beat * beatSeconds;
+  double beatTime(int beat) {
+    var t = startSeconds;
+    var from = 0.0;
+    var spb = beatSeconds;
+    for (final c in tempoChanges) {
+      final at = c.bar * beatsPerBar.toDouble();
+      if (beat <= at) break;
+      t += (at - from) * spb;
+      from = at;
+      spb = 60.0 / c.bpm;
+    }
+    return t + (beat - from) * spb;
+  }
+
+  /// Duração em segundos do tempo [beat] (conta o BPM em vigor ali).
+  double beatLength(int beat) => beatTime(beat + 1) - beatTime(beat);
 
   /// Compassos inteiros entre o início e [durationSeconds]; sobra de menos de 1/4 não conta.
   int barsUntil(double durationSeconds) {
-    final x = (durationSeconds - startSeconds) / barSeconds;
-    if (x <= 0) return 0;
-    final whole = x.floor();
-    return whole + (x - whole >= 0.25 ? 1 : 0);
+    if (tempoChanges.isEmpty) {
+      final x = (durationSeconds - startSeconds) / barSeconds;
+      if (x <= 0) return 0;
+      final whole = x.floor();
+      return whole + (x - whole >= 0.25 ? 1 : 0);
+    }
+    var bar = 0;
+    while (beatTime((bar + 1) * beatsPerBar) <= durationSeconds && bar < 100000) {
+      bar++;
+    }
+    final a = beatTime(bar * beatsPerBar), b = beatTime((bar + 1) * beatsPerBar);
+    return bar + ((durationSeconds - a) / (b - a) >= 0.25 ? 1 : 0);
   }
 }
 
@@ -133,10 +161,10 @@ class ChordProposal {
 /// de cada ponta (spec 0008, "Por tempo"). Sem quadro nenhum, "sem acorde".
 List<Float64List> beatProbs(ChordFrames fr, ChordGrid grid, int firstBeat, int beats) {
   final out = <Float64List>[];
-  final d = grid.beatSeconds;
   const fs = 10.0 / 108;
   for (var j = 0; j < beats; j++) {
     final t0 = grid.beatTime(firstBeat + j);
+    final d = grid.beatLength(firstBeat + j);
     final a = t0 + 0.1 * d, b = t0 + 0.9 * d;
     final v = Float64List(kBtcClasses);
     var g0 = (a / fs).ceil(), g1 = (b / fs).floor();
@@ -164,9 +192,9 @@ List<Float64List> beatProbs(ChordFrames fr, ChordGrid grid, int firstBeat, int b
 /// com nota clara; -1 sem nota.
 List<int> beatBass(ChordFrames fr, ChordGrid grid, int firstBeat, int beats) {
   final out = <int>[];
-  final d = grid.beatSeconds;
   for (var j = 0; j < beats; j++) {
     final t0 = grid.beatTime(firstBeat + j);
+    final d = grid.beatLength(firstBeat + j);
     final votes = List<int>.filled(12, 0);
     final hop = fr.bassHopSeconds;
     // Centro do quadro f: f × hop + 42,7 ms (meia janela).
@@ -404,15 +432,24 @@ ChordProposal suggestChords(ChordFrames fr, ChordGrid grid, {ChordChart? chart, 
   for (final grp in groups.values) {
     final first = grp.first;
     final n = first.nBars * bpb;
+    // Cada volta é ouvida por si (o tom pode mudar no meio da música). As que concordam com a
+    // primeira (metade ou mais dos compassos com a mesma fundamental) somam seus quadros para
+    // decidir os acordes da definição; as que destoam, como um refrão um tom acima, ficam com
+    // compassos próprios (R7). Pequenas variações não separam a volta.
+    final own = {for (final o in grp) o: decideBars(probs[o]!, bass[o]!, bpb, key: key)};
+    final cluster = <_Occurrence>[first];
+    for (final o in grp.skip(1)) {
+      if (_sameEnough(own[o]!, own[first]!)) cluster.add(o);
+    }
     final List<ProposedBar> shared;
-    if (grp.length == 1) {
-      shared = decideBars(probs[first]!, bass[first]!, bpb, key: key);
+    if (cluster.length == 1) {
+      shared = own[first]!;
     } else {
       final sum = [
         for (var j = 0; j < n; j++)
-          Float64List.fromList([for (var c = 0; c < kBtcClasses; c++) grp.fold(0.0, (a, o) => a + probs[o]![j][c]) / grp.length]),
+          Float64List.fromList([for (var c = 0; c < kBtcClasses; c++) cluster.fold(0.0, (a, o) => a + probs[o]![j][c]) / cluster.length]),
       ];
-      final bsum = [for (var j = 0; j < n; j++) _mostCommon([for (final o in grp) bass[o]![j]])];
+      final bsum = [for (var j = 0; j < n; j++) _mostCommon([for (final o in cluster) bass[o]![j]])];
       shared = decideBars(sum, bsum, bpb, key: key);
     }
     for (final o in grp) {
@@ -420,16 +457,9 @@ ChordProposal suggestChords(ChordFrames fr, ChordGrid grid, {ChordChart? chart, 
       var distinct = false;
       // A primeira vez é a definição da seção: ela nunca "destoa", para as outras continuarem
       // repetindo pelo nome.
-      if (grp.length > 1 && o != first) {
-        final own = decideBars(probs[o]!, bass[o]!, bpb, key: key);
-        var same = 0;
-        for (var b = 0; b < own.length; b++) {
-          if (_rootClass(own[b]) == _rootClass(shared[b])) same++;
-        }
-        if (same * 2 < own.length) {
-          bars = own;
-          distinct = true;
-        }
+      if (o != first && !cluster.contains(o)) {
+        bars = own[o]!;
+        distinct = true;
       }
       var name = o.name;
       if (distinct) {
@@ -455,6 +485,15 @@ ChordProposal suggestChords(ChordFrames fr, ChordGrid grid, {ChordChart? chart, 
     warnings: fr.warnings,
     newChart: chart == null,
   );
+}
+
+/// Metade ou mais dos compassos com a mesma fundamental e maior/menor.
+bool _sameEnough(List<ProposedBar> a, List<ProposedBar> b) {
+  var same = 0;
+  for (var i = 0; i < a.length; i++) {
+    if (_rootClass(a[i]) == _rootClass(b[i])) same++;
+  }
+  return same * 2 >= a.length;
 }
 
 int _mostCommon(List<int> v) {
@@ -543,30 +582,32 @@ ChordChart applyChordProposal(ChordChart? chart, ChordProposal proposal, {bool r
   for (final s in proposal.sections) {
     if (s.entryIndex >= 0) byEntry.putIfAbsent(s.entryIndex, () => []).add(s);
   }
-  final done = <String>{}; // definições já preenchidas (pelo nome)
+  // Definições já preenchidas. Pela própria seção, não pelo nome: duas seções de mesmo nome com
+  // compassos próprios (ex.: dois "Refrão") são definições diferentes, e a 2ª ficava sem acordes.
+  final done = <Section>{};
   final created = <Section>{}; // referências criadas ao separar uma seção que destoa
   final newSections = <Section>[];
   final original = out.sections;
   // Vazia ou não, decidido antes de preencher: a 1ª entrada preenche a definição das seguintes.
-  final emptyByName = <String, bool>{
-    for (final s in original) out.definitionOf(s).name: _sectionEmpty(out.definitionOf(s)),
+  final emptyByDef = <Section, bool>{
+    for (final s in original) out.definitionOf(s): _sectionEmpty(out.definitionOf(s)),
   };
   for (var i = 0; i < original.length; i++) {
     final entry = original[i];
     final props = byEntry[i] ?? const [];
     final def = out.definitionOf(entry);
-    final fill = replaceAll || (emptyByName[def.name] ?? true);
+    final fill = replaceAll || (emptyByDef[def] ?? true);
     // A R7 (seção que destoa) só vale onde os acordes podem mudar (R10).
     final distinct = fill ? props.where((p) => p.distinct).toList() : const <ProposedSection>[];
     void fillDef(ProposedSection p) {
-      if (done.contains(def.name)) return;
+      if (done.contains(def)) return;
       final bars = _barsOf(p, previous: replaceAll ? def.bars : null);
       if (def.lines.isEmpty) {
         def.lines = _linesOf(bars);
       } else {
         _fillInPlace(def, bars);
       }
-      done.add(def.name);
+      done.add(def);
     }
 
     if (distinct.isEmpty) {

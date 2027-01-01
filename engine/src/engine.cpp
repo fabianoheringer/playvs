@@ -58,7 +58,17 @@ constexpr std::size_t kEventQueueSize = 1024;
 
 constexpr uint32_t kMaxBlockFrames = 4096;  // maior buffer_frames aceito em pv_engine_create
 
-enum class CommandType : int32_t { Play, Stop, NextSong, SetStemGain, SetProfile, SetJump, ClearJump, FadeStop };
+enum class CommandType : int32_t {
+  Play, Stop, NextSong, SetStemGain, SetProfile, SetJump, ClearJump, FadeStop, PadLoad, PadSet, PadGain
+};
+
+constexpr int32_t kMaxPadLayers = PV_MAX_PAD_LAYERS;
+
+// Loop de uma camada de pad: criado e liberado só pela linha do cliente; o callback só lê.
+struct PadBuffer {
+  std::vector<float> data;
+  uint64_t id = 0;
+};
 
 struct Command {
   CommandType type;
@@ -71,7 +81,10 @@ struct Command {
   int64_t jump_from;              // SetJump
   int64_t jump_to;
   int32_t jump_repeat;
-  uint32_t fade_frames;           // FadeStop
+  uint32_t fade_frames;           // FadeStop, PadLoad, PadSet
+  int32_t layer;                  // Pad*
+  int32_t on;                     // PadSet
+  const PadBuffer* pad;           // PadLoad
 };
 
 // Ganho de um stem no callback (R9): rampa linear de kRampFrames que começa no carimbo.
@@ -109,9 +122,7 @@ using playvs::SlotState;
 using playvs::SongSlot;
 
 void copyDetail(char (&dst)[128], const std::string& text) {
-  const std::size_t n = std::min(text.size(), sizeof(dst) - 1);
-  std::memcpy(dst, text.data(), n);
-  dst[n] = '\0';
+  playvs::copyDetailTail(dst, text);
 }
 
 pv_output_profile defaultProfile() {
@@ -285,6 +296,26 @@ struct pv_engine final : playvs::DeviceCallback {
   playvs::Seqlock<LevelsSnapshot> levels;
   std::unique_ptr<float[]> stemScratch;  // um stem, um trecho
   std::unique_ptr<double[]> busAcc;      // soma por bus, um trecho
+
+  // Camadas de pad (spec 0018). Estado do lado do áudio; a linha do cliente só mexe em padClient.
+  struct PadLayerState {
+    const PadBuffer* cur = nullptr;
+    const PadBuffer* old = nullptr;
+    int64_t curPos = 0, oldPos = 0;
+    double level = 0.0, levelTarget = 0.0, levelStep = 0.0;  // fade de entrada e saída (0..1)
+    double xfade = 1.0, xfadeStep = 0.0;                      // 1 = só o loop atual
+    double gain = 1.0, gainTarget = 1.0, gainStep = 0.0;
+    bool active() const noexcept { return cur != nullptr && (level > 0.0 || levelTarget > 0.0); }
+  };
+  std::array<PadLayerState, PV_MAX_PAD_LAYERS> pads{};
+  std::array<std::atomic<uint64_t>, PV_MAX_PAD_LAYERS> padCurId{}, padOldId{}, padApplied{};
+  struct PadClient {
+    std::vector<std::unique_ptr<PadBuffer>> owned;
+    uint64_t latest = 0, sent = 0;
+    bool loaded = false;
+  };
+  std::array<PadClient, PV_MAX_PAD_LAYERS> padClient{};
+  uint64_t nextPadId = 1;
 
   // Espelhos para a linha do cliente (o callback escreve no fim de cada bloco).
   std::atomic<int32_t> transportMirror{PV_TRANSPORT_STOPPED};
@@ -531,11 +562,122 @@ struct pv_engine final : playvs::DeviceCallback {
           audioPlaylist->jump.store(jp);
         }
         break;
+      case CommandType::PadLoad:
+      case CommandType::PadSet:
+      case CommandType::PadGain:
+        applyPad(c);  // (chega por aqui só se vier de pending; hoje o callback aplica direto)
+        break;
       case CommandType::SetProfile:
         profile = c.profile;
         busGain = {c.bus_gain[PV_BUS_CLICK], c.bus_gain[PV_BUS_BAND]};
         break;
     }
+  }
+
+  void applyPad(const Command& c) noexcept {
+    PadLayerState& p = pads[static_cast<std::size_t>(c.layer)];
+    const auto li = static_cast<std::size_t>(c.layer);
+    switch (c.type) {
+      case CommandType::PadLoad: {
+        const bool running = p.cur != nullptr && p.level > 0.0 && c.fade_frames > 0;
+        if (running) {
+          // O que ainda estava em crossfade é descartado: o loop atual vira o antigo.
+          p.old = p.cur;
+          p.oldPos = p.curPos;
+          p.xfade = 0.0;
+          p.xfadeStep = 1.0 / static_cast<double>(c.fade_frames);
+          p.curPos = p.oldPos % static_cast<int64_t>(c.pad->data.size());
+          padOldId[li].store(p.old->id, std::memory_order_release);
+        } else {
+          p.old = nullptr;
+          p.xfade = 1.0;
+          p.curPos = 0;
+          padOldId[li].store(0, std::memory_order_release);
+        }
+        p.cur = c.pad;
+        padCurId[li].store(c.pad->id, std::memory_order_release);
+        padApplied[li].fetch_add(1, std::memory_order_release);
+        break;
+      }
+      case CommandType::PadSet:
+        if (p.cur == nullptr) break;
+        p.levelTarget = c.on != 0 ? 1.0 : 0.0;
+        if (c.fade_frames == 0) {
+          p.level = p.levelTarget;
+          p.levelStep = 0.0;
+        } else {
+          p.levelStep = (p.levelTarget - p.level) / static_cast<double>(c.fade_frames);
+        }
+        break;
+      case CommandType::PadGain:
+        p.gainTarget = c.gain;
+        p.gainStep = (c.gain - p.gain) / static_cast<double>(kRampFrames);
+        break;
+      default:
+        break;
+    }
+  }
+
+  // Soma as camadas de pad ao bus do click, depois de a música ser mixada no bloco todo. O pad não
+  // segue a pausa com fade da música. Sem alocação: usa o acumulador de bus (livre neste ponto).
+  void mixPads(float* const* out, uint32_t numChannels, uint32_t offset, uint32_t frames) noexcept {
+    bool any = false;
+    for (const auto& p : pads) any = any || p.active();
+    if (!any) return;
+    double* acc = busAcc.get();
+    std::fill_n(acc, frames, 0.0);
+    for (std::size_t li = 0; li < pads.size(); ++li) {
+      PadLayerState& p = pads[li];
+      if (!p.active()) continue;
+      const float* cur = p.cur->data.data();
+      const auto curLen = static_cast<int64_t>(p.cur->data.size());
+      for (uint32_t k = 0; k < frames; ++k) {
+        if (p.level != p.levelTarget) {
+          p.level += p.levelStep;
+          if ((p.levelStep >= 0.0 && p.level >= p.levelTarget) || (p.levelStep < 0.0 && p.level <= p.levelTarget) ||
+              p.levelStep == 0.0)
+            p.level = p.levelTarget;
+        }
+        if (p.gain != p.gainTarget) {
+          p.gain += p.gainStep;
+          if ((p.gainStep >= 0.0 && p.gain >= p.gainTarget) || (p.gainStep < 0.0 && p.gain <= p.gainTarget))
+            p.gain = p.gainTarget;
+        }
+        double sample = static_cast<double>(cur[p.curPos]);
+        if (++p.curPos >= curLen) p.curPos = 0;
+        if (p.old != nullptr) {
+          const double w = p.xfade;
+          const double o = static_cast<double>(p.old->data[static_cast<std::size_t>(p.oldPos)]);
+          if (++p.oldPos >= static_cast<int64_t>(p.old->data.size())) p.oldPos = 0;
+          constexpr double kHalfPi = 1.57079632679489661923;
+          sample = sample * std::sin(w * kHalfPi) + o * std::cos(w * kHalfPi);
+          p.xfade += p.xfadeStep;
+          if (p.xfade >= 1.0) {
+            p.xfade = 1.0;
+            p.old = nullptr;
+            padOldId[li].store(0, std::memory_order_release);
+          }
+        }
+        acc[k] += sample * p.level * p.gain;
+      }
+    }
+    const int32_t ch = profile.channel_for_bus[PV_BUS_CLICK];
+    if (ch < 0 || static_cast<uint32_t>(ch) >= numChannels) return;
+    float* dst = out[ch] + offset;
+    double peak = busBlockPeak[PV_BUS_CLICK], sq = busBlockSq[PV_BUS_CLICK];
+    for (uint32_t k = 0; k < frames; ++k) {
+      const double v = acc[k] * busGain[PV_BUS_CLICK];
+      peak = std::max(peak, std::abs(v));
+      sq += v * v;
+      double sum = static_cast<double>(dst[k]) + v;
+      if (sum > 1.0 || sum < -1.0) {
+        ++clipped[PV_BUS_CLICK];
+        sum = std::clamp(sum, -1.0, 1.0);
+      }
+      dst[k] = static_cast<float>(sum);
+    }
+    busBlockPeak[PV_BUS_CLICK] = peak;
+    busBlockSq[PV_BUS_CLICK] = sq;
   }
 
   int64_t nextDue() const noexcept {
@@ -624,6 +766,10 @@ struct pv_engine final : playvs::DeviceCallback {
 
     Command c{};
     while (commands.pop(c)) {
+      if (c.type == CommandType::PadLoad || c.type == CommandType::PadSet || c.type == CommandType::PadGain) {
+        applyPad(c);  // sem carimbo: vale já no começo do bloco
+        continue;
+      }
       if (c.at_sample == PV_NOW) c.at_sample = blockStart;
       if (c.at_sample < blockStart) {
         ++lateCommands;
@@ -677,6 +823,7 @@ struct pv_engine final : playvs::DeviceCallback {
       i += n;
       if (transport == PV_TRANSPORT_PLAYING && songPosition >= currentSlot()->frames) endOfSong(blockStart + i);
     }
+    mixPads(out, numChannels, offset, frames);
     clock += frames;
     if (SongSlot* cur = currentSlot()) {
       cur->playPosition.store(songPosition, std::memory_order_release);
@@ -1455,6 +1602,78 @@ pv_result pv_engine_set_stem_gain(pv_engine* engine, const char* stem_id, float 
   c.at_sample = at_sample;
   c.song = song;
   c.stem = index;
+  c.gain = std::pow(10.0, static_cast<double>(gain_db) / 20.0);
+  return enqueue(engine, c);
+}
+
+pv_result pv_engine_pad_load(pv_engine* engine, int32_t layer, const char* utf8_wav_path, uint32_t fade_frames) {
+  if (engine == nullptr || utf8_wav_path == nullptr || layer < 0 || layer >= kMaxPadLayers) return PV_ERR_INVALID_ARG;
+  playvs::WavReader reader;
+  pv_result rc = reader.open(utf8_wav_path);
+  if (rc != PV_OK) return rc;
+  const playvs::WavInfo info = reader.info();
+  constexpr int64_t kMinFrames = 4800, kMaxFrames = 120LL * 48000;
+  if (info.frames < kMinFrames) return PV_ERR_INVALID_ARG;
+  if (info.frames > kMaxFrames) return PV_ERR_FORMAT;
+  auto buf = std::make_unique<PadBuffer>();
+  buf->data.resize(static_cast<std::size_t>(info.frames));
+  std::vector<float> chunk(static_cast<std::size_t>(playvs::WavReader::kChunkFrames) * info.channels);
+  int64_t done = 0;
+  while (done < info.frames) {
+    const auto want = static_cast<uint32_t>(std::min<int64_t>(playvs::WavReader::kChunkFrames, info.frames - done));
+    uint32_t got = 0;
+    rc = reader.read(chunk.data(), want, &got);
+    if (rc != PV_OK) return rc;
+    if (got == 0) break;
+    for (uint32_t k = 0; k < got; ++k) {
+      float v = chunk[static_cast<std::size_t>(k) * info.channels];
+      if (info.channels == 2) v = 0.5f * (v + chunk[static_cast<std::size_t>(k) * 2 + 1]);
+      buf->data[static_cast<std::size_t>(done) + k] = v;
+    }
+    done += got;
+  }
+  const auto li = static_cast<std::size_t>(layer);
+  pv_engine::PadClient& pc = engine->padClient[li];
+  // Libera os loops que o callback já largou: só quando ele aplicou tudo o que foi enviado.
+  if (pc.sent == engine->padApplied[li].load(std::memory_order_acquire)) {
+    const uint64_t cur = engine->padCurId[li].load(std::memory_order_acquire);
+    const uint64_t old = engine->padOldId[li].load(std::memory_order_acquire);
+    std::erase_if(pc.owned, [&](const std::unique_ptr<PadBuffer>& b) { return b->id != cur && b->id != old && b->id != pc.latest; });
+  }
+  buf->id = engine->nextPadId++;
+  Command c{};
+  c.type = CommandType::PadLoad;
+  c.at_sample = PV_NOW;
+  c.layer = layer;
+  c.fade_frames = fade_frames;
+  c.pad = buf.get();
+  const pv_result q = enqueue(engine, c);
+  if (q != PV_OK) return q;
+  pc.latest = buf->id;
+  ++pc.sent;
+  pc.loaded = true;
+  pc.owned.push_back(std::move(buf));
+  return PV_OK;
+}
+
+pv_result pv_engine_pad_set(pv_engine* engine, int32_t layer, int32_t on, uint32_t fade_frames) {
+  if (engine == nullptr || layer < 0 || layer >= kMaxPadLayers) return PV_ERR_INVALID_ARG;
+  if (!engine->padClient[static_cast<std::size_t>(layer)].loaded) return PV_ERR_STATE;
+  Command c{};
+  c.type = CommandType::PadSet;
+  c.at_sample = PV_NOW;
+  c.layer = layer;
+  c.on = on;
+  c.fade_frames = fade_frames;
+  return enqueue(engine, c);
+}
+
+pv_result pv_engine_pad_set_gain(pv_engine* engine, int32_t layer, float gain_db) {
+  if (engine == nullptr || layer < 0 || layer >= kMaxPadLayers || !std::isfinite(gain_db)) return PV_ERR_INVALID_ARG;
+  Command c{};
+  c.type = CommandType::PadGain;
+  c.at_sample = PV_NOW;
+  c.layer = layer;
   c.gain = std::pow(10.0, static_cast<double>(gain_db) / 20.0);
   return enqueue(engine, c);
 }

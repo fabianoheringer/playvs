@@ -46,4 +46,4 @@ runs-on: ${{ vars.IOS_RUNNER && fromJSON(vars.IOS_RUNNER) || 'macos-15' }}   # I
 if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
 ```
 
-Obs.: o job de TestFlight procura `/Applications/Xcode_26*.app`; o script aceita também `Xcode.app`, então o workflow precisará aceitar os dois nomes no mesmo PR.
+Aplicado em 29/12/2026 (ios.yml): `IOS_RUNNER` escolhe o runner; o workflow aceita `Xcode.app` ou `Xcode_26*.app`.

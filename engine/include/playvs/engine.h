@@ -160,6 +160,21 @@ pv_result pv_engine_clear_jump(pv_engine* engine, int64_t at_sample);
  * 150 ms). Rampa linear de ganho na soma final, igual em qualquer tamanho de bloco. */
 pv_result pv_engine_fade_stop(pv_engine* engine, uint32_t duration_frames, int64_t at_sample);
 
+/* Camadas de pad (spec 0018): até PV_MAX_PAD_LAYERS loops independentes da playlist, somados ao bus
+ * do click (fora do mudo da banda e da pausa com fade). Tocam com a música parada, tocando ou
+ * trocando de música. Cada camada é um WAV 48 kHz (mono, ou estéreo mixado em mono) de 0,1 a 120 s,
+ * que o motor carrega inteiro na RAM aqui, na linha do cliente, e repete em loop sem emenda (o
+ * arquivo já vem costurado). Os comandos de pad valem no começo do próximo bloco (não têm carimbo). */
+#define PV_MAX_PAD_LAYERS 4
+/* Carrega (ou troca) o loop da camada. Camada ligada: crossfade de fade_frames para o novo, que
+ * entra na mesma posição relativa. Desligada: só deixa pronto. PV_ERR_IO / PV_ERR_FORMAT no arquivo. */
+pv_result pv_engine_pad_load(pv_engine* engine, int32_t layer, const char* utf8_wav_path, uint32_t fade_frames);
+/* Liga (on != 0) ou desliga a camada com fade linear de fade_frames (0 = na hora). Sem loop
+ * carregado: PV_ERR_STATE. */
+pv_result pv_engine_pad_set(pv_engine* engine, int32_t layer, int32_t on, uint32_t fade_frames);
+/* Ganho da camada em dB, com rampa de 64 amostras. */
+pv_result pv_engine_pad_set_gain(pv_engine* engine, int32_t layer, float gain_db);
+
 pv_result pv_engine_get_stats(const pv_engine* engine, pv_stats* out_stats);
 /* Instantâneo consistente dos medidores (seqlock), como get_stats. */
 pv_result pv_engine_get_levels(const pv_engine* engine, pv_levels* out_levels);

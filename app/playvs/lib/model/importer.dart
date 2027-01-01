@@ -1,7 +1,7 @@
-// Importação de uma pasta de WAVs e MP3 (spec 0004, Dados do app): confere os arquivos pela ponte,
+// Importação de uma pasta de WAVs, MP3 e FLAC (spec 0004, Dados do app): confere os arquivos pela ponte,
 // escolhe o papel pelo nome e grava o manifesto da spec 0002 em playvs-manifest.json. WAV em outra
 // taxa (44,1 kHz, 96 kHz...) é convertido uma vez para 48 kHz em playvs-48k/ (R18); MP3 vira WAV
-// de 48 kHz ali também (R33), em `<nome>.mp3.wav`.
+// de 48 kHz ali também (R33), em `<nome>.mp3.wav`; FLAC (stems da nuvem, spec 0016) idem, em `<nome>.flac.wav`.
 import 'dart:convert';
 import 'dart:io';
 
@@ -30,10 +30,11 @@ String roleForFile(String fileName) {
   final n = p.basenameWithoutExtension(fileName).toLowerCase();
   if (RegExp(r'click|clique|metr[oô]nomo|metronome').hasMatch(n)) return 'click';
   if (RegExp(r'guia|guide|\bcue|cues|vozguia').hasMatch(n)) return 'guide';
+  if (RegExp(r'^pad($|[\s_-])').hasMatch(n)) return 'pad';
   return n;
 }
 
-int busForRole(String role) => role == 'click' || role == 'guide' ? 0 : 1;
+int busForRole(String role) => role == 'click' || role == 'guide' || role == 'pad' ? 0 : 1;
 
 class ImportResult {
   ImportResult(this.song, this.problems);
@@ -58,7 +59,9 @@ Map<String, String> _rolesFromPocManifest(String folder) {
 }
 
 /// Grava o manifesto da música com a mix atual em gainDb (spec 0004, Mix).
-void writeManifest(Song song) {
+/// Com [path] e [fileOverrides] (stem → arquivo) grava a versão em outro tom (spec 0019) sem tocar no manifesto da música.
+void writeManifest(Song song, {String? path, Map<String, String> fileOverrides = const {}}) {
+  final target = path ?? song.manifestPath;
   final gains = effectiveGains(song);
   final j = {
     'format': 0,
@@ -67,17 +70,17 @@ void writeManifest(Song song) {
     // Fim marcado na Montagem (spec 0004, R37); o motor toca até ele.
     if (song.endFrame != null) 'endSample': song.endFrame,
     'stems': [
-      for (final s in song.stems) {'id': s.id, 'file': s.file, 'role': s.role, 'gainDb': gains[s.id] ?? 0},
+      for (final s in song.stems) {'id': s.id, 'file': fileOverrides[s.id] ?? s.file, 'role': s.role, 'gainDb': gains[s.id] ?? 0},
     ],
   };
-  final f = File(song.manifestPath);
-  final tmp = File('${song.manifestPath}.tmp');
+  final f = File(target);
+  final tmp = File('$target.tmp');
   tmp.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(j), flush: true);
   // rename troca o arquivo de uma vez (no Windows, MoveFileEx com substituição).
   tmp.renameSync(f.path);
 }
 
-/// Importa os WAV/MP3 da pasta: o que não está em 48 kHz é convertido para `playvs-48k/`.
+/// Importa os WAV/MP3/FLAC da pasta: o que não está em 48 kHz é convertido para `playvs-48k/`.
 /// Com [discardOriginals] (pastas que o próprio app administra: cache da biblioteca na nuvem), o original
 /// convertido é apagado no fim: fica só o áudio no padrão do motor, o que poupa espaço e leitura.
 /// Nunca use em pasta do usuário: o original dele não pode ser apagado.
@@ -95,7 +98,7 @@ Future<ImportResult> importFolder(Engine engine, String folder,
   }
   final good = <Map<String, dynamic>>[];
   final toConvert = <Map<String, dynamic>>[];
-  // baixo.wav e baixo.mp3 na mesma pasta são quase sempre o mesmo stem: fica o WAV (R33).
+  // baixo.wav e baixo.mp3 (ou .flac) na mesma pasta são quase sempre o mesmo stem: fica o WAV (R33).
   final wavNames = {
     for (final f in files)
       if (p.extension(f['file'] as String).toLowerCase() == '.wav')
@@ -103,7 +106,7 @@ Future<ImportResult> importFolder(Engine engine, String folder,
   };
   for (final f in files) {
     final name = f['file'] as String;
-    if (p.extension(name).toLowerCase() == '.mp3' &&
+    if ((p.extension(name).toLowerCase() == '.mp3' || p.extension(name).toLowerCase() == '.flac') &&
         wavNames.contains(p.basenameWithoutExtension(name).toLowerCase())) {
       problems.add('$name: a pasta já tem ${p.basenameWithoutExtension(name)}.wav com o mesmo nome; fica o WAV');
       continue;
@@ -128,7 +131,7 @@ Future<ImportResult> importFolder(Engine engine, String folder,
     good.sort((a, b) => order(a).compareTo(order(b)));
   }
   if (good.isEmpty) {
-    return ImportResult(null, [...problems, if (files.isEmpty) 'nenhum WAV ou MP3 na pasta $folder']);
+    return ImportResult(null, [...problems, if (files.isEmpty) 'nenhum WAV, MP3 ou FLAC na pasta $folder']);
   }
   final pocRoles = _rolesFromPocManifest(folder);
   final used = <String>{};

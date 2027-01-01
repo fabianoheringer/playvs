@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:playvs/controller/show_controller.dart';
 import 'package:playvs/ui/home.dart';
 
 import 'helpers.dart';
@@ -30,6 +31,7 @@ Future<void> _fonts() async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
+  saidasAvisoInteiro();
   for (final tab in ['Palco', 'Mixer', 'Setlist', 'Saídas', 'Montagem']) {
     testWidgets('iPad 1024x768: $tab sem estourar', (tester) async {
       final r = makeRig(songs: 4);
@@ -54,4 +56,26 @@ void main() {
       }
     });
   }
+}
+
+void saidasAvisoInteiro() {
+  testWidgets('Saídas: tocar no aviso cortado abre a mensagem inteira', (tester) async {
+    final r = makeRig(songs: 2);
+    addTearDown(r.dispose);
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(PlayvsApp(controller: r.c));
+    await tester.pump();
+    await tester.tap(find.text('Saídas').first);
+    await tester.pump(const Duration(milliseconds: 600));
+    final longo = 'Não deu para carregar "Música 1": ${'caminho/muito/longo/' * 8}motivo-final';
+    r.c.alert = StatusAlert(AlertLevel.error, longo);
+    r.c.poll();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('status-alert')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(longo), findsWidgets);
+    expect(find.byKey(const Key('status-alert-full')), findsOneWidget);
+  });
 }
