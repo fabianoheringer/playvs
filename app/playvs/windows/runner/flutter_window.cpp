@@ -48,31 +48,54 @@ bool FlutterWindow::OnCreate() {
   voice_channel_->SetMethodCallHandler(
       [](const flutter::MethodCall<flutter::EncodableValue>& call,
          std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-        if (call.method_name() != "falar") {
-          result->NotImplemented();
-          return;
-        }
-        const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
-        if (!args) {
-          result->Error("argumentos", "faltam os argumentos");
-          return;
-        }
-        auto text = args->find(flutter::EncodableValue("texto"));
-        auto path = args->find(flutter::EncodableValue("caminho"));
-        if (text == args->end() || path == args->end() ||
-            !std::holds_alternative<std::string>(text->second) ||
-            !std::holds_alternative<std::string>(path->second)) {
-          result->Error("argumentos", "texto e caminho sao obrigatorios");
-          return;
-        }
         auto widen = [](const std::string& u8) {
           int n = ::MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, nullptr, 0);
           std::wstring w(n > 0 ? n - 1 : 0, L'\0');
           if (n > 1) ::MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, &w[0], n);
           return w;
         };
-        const std::string err = SpeakToWav(widen(std::get<std::string>(text->second)),
-                                           widen(std::get<std::string>(path->second)));
+        auto narrow = [](const std::wstring& w) {
+          int n = ::WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
+          std::string s(n > 0 ? n - 1 : 0, '\0');
+          if (n > 1) ::WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, &s[0], n, nullptr, nullptr);
+          return s;
+        };
+        if (call.method_name() == "vozes") {
+          flutter::EncodableList list;
+          for (const auto& v : ListVoices()) {
+            list.push_back(flutter::EncodableValue(flutter::EncodableMap{
+                {flutter::EncodableValue("id"), flutter::EncodableValue(narrow(v.first))},
+                {flutter::EncodableValue("nome"), flutter::EncodableValue(narrow(v.second))}}));
+          }
+          result->Success(flutter::EncodableValue(list));
+          return;
+        }
+        if (call.method_name() != "falar" && call.method_name() != "ouvir") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+        auto str = [&](const char* key) -> const std::string* {
+          if (!args) return nullptr;
+          auto it = args->find(flutter::EncodableValue(key));
+          return it == args->end() ? nullptr : std::get_if<std::string>(&it->second);
+        };
+        const std::string* text = str("texto");
+        const std::string* path = str("caminho");
+        const std::string* voice = str("voz");
+        bool excited = true;
+        if (args) {
+          auto it = args->find(flutter::EncodableValue("animada"));
+          if (it != args->end()) if (const bool* b = std::get_if<bool>(&it->second)) excited = *b;
+        }
+        const bool aloud = call.method_name() == "ouvir";
+        if (!text || (!aloud && !path)) {
+          result->Error("argumentos", "texto e caminho sao obrigatorios");
+          return;
+        }
+        const std::wstring v = voice ? widen(*voice) : L"";
+        const std::string err = aloud ? SpeakAloud(widen(*text), v, excited)
+                                      : SpeakToWav(widen(*text), widen(*path), v, excited);
         if (err.empty()) {
           result->Success();
         } else if (err == "sem_voz") {

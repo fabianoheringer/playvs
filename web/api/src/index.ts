@@ -2,6 +2,7 @@ import { cors, corpo, erro, json, texto } from './http';
 import { dropboxReal, type Dropbox } from './dropbox';
 import { handleFiles, usoDe } from './files';
 import { handlePads } from './pads';
+import { handleVoz, vozGoogle, type Voz } from './voz';
 import { handleSongs } from './songs';
 import { confereSenha, hashSenha, hashToken, iguais, novoToken } from './auth';
 
@@ -12,8 +13,11 @@ export interface Env {
   DROPBOX_ACCESS_CODE?: string;
   /** "desligado" suspende o bloqueio por senhas erradas (só para testes; ver wrangler.toml). Qualquer outro valor mantém o bloqueio. */
   BLOQUEIO_LOGIN?: string;
+  /** Chave do Google Cloud Text-to-Speech (segredo; spec 0020). */
+  GOOGLE_TTS_KEY?: string;
   /** Só para testes. */
   dropbox?: Dropbox;
+  voz?: Voz;
 }
 
 const dropboxDe = (env: Env): Dropbox | null => env.dropbox ?? (env.DROPBOX_ACCESS_CODE ? dropboxReal(env.DROPBOX_ACCESS_CODE) : null);
@@ -192,6 +196,7 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     return json({ ok: true });
   }
   if (pathname.startsWith('/api/admin/')) return admin(request, db, pathname, eu);
+  if (pathname === '/api/voz') return handleVoz(request, db, env.voz ?? (env.GOOGLE_TTS_KEY ? vozGoogle(env.GOOGLE_TTS_KEY) : null), eu);
   if (pathname === '/api/pads' || pathname.startsWith('/api/pads/')) return handlePads(request, db, dropboxDe(env), pathname, eu);
   if (/^\/api\/songs\/[^/]+\/(files(\/|$)|bundle$)/.test(pathname)) return handleFiles(request, db, dropboxDe(env), pathname, eu);
   if (pathname === '/api/songs' || pathname.startsWith('/api/songs/')) return handleSongs(request, db, pathname, eu, dropboxDe(env));

@@ -17,24 +17,59 @@ Future<Float64List> speakWithSystemVoice(
   String text, {
   MethodChannel channel = kVoiceChannel,
   required String tmpDir,
+  String? voiceId,
+  bool excited = true,
 }) async {
   Directory(tmpDir).createSync(recursive: true);
   final path = p.join(tmpDir, 'fala-${text.hashCode.toUnsigned(32)}.wav');
   try {
-    await channel.invokeMethod<void>('falar', {'texto': text, 'caminho': path, 'idioma': 'pt-BR'});
+    await channel.invokeMethod<void>('falar', {'texto': text, 'caminho': path, 'idioma': 'pt-BR', 'voz': voiceId, 'animada': excited});
     return trimAndNormalize(readWavMono48k(path, maxSeconds: 20));
   } on PlatformException catch (e) {
-    if (e.code == 'sem_voz') {
-      throw const SynthGuideError(
-          'este aparelho não tem voz em português do Brasil. Windows: Configurações > Hora e idioma > Fala > Adicionar vozes. iPad: Ajustes > Acessibilidade > Conteúdo Falado > Vozes.');
-    }
-    throw SynthGuideError(e.message ?? e.code);
+    throw _voiceError(e);
   } on MissingPluginException {
     throw const SynthGuideError('a voz do sistema não existe nesta plataforma.');
   } finally {
     try {
       File(path).deleteSync();
     } catch (_) {}
+  }
+}
+
+SynthGuideError _voiceError(PlatformException e) => e.code == 'sem_voz'
+    ? const SynthGuideError(
+        'este aparelho não tem voz em português do Brasil. Windows: Configurações > Hora e idioma > Fala > Adicionar vozes. iPad: Ajustes > Acessibilidade > Conteúdo Falado > Vozes.')
+    : SynthGuideError(e.message ?? e.code);
+
+class SystemVoice {
+  const SystemVoice(this.id, this.name);
+  final String id;
+  final String name;
+}
+
+/// Vozes em português do Brasil instaladas no aparelho (vazio se a plataforma não tem voz do sistema).
+Future<List<SystemVoice>> listSystemVoices({MethodChannel channel = kVoiceChannel}) async {
+  try {
+    final raw = await channel.invokeMethod<List<Object?>>('vozes') ?? const [];
+    return [
+      for (final v in raw)
+        if (v is Map) SystemVoice('${v['id']}', '${v['nome']}'),
+    ];
+  } on PlatformException {
+    return const [];
+  } on MissingPluginException {
+    return const [];
+  }
+}
+
+/// Fala [text] no alto, para a pessoa ouvir a voz antes de gerar a guia.
+Future<void> listenSystemVoice(String text, {String? voiceId, bool excited = true, MethodChannel channel = kVoiceChannel}) async {
+  try {
+    await channel.invokeMethod<void>('ouvir', {'texto': text, 'voz': voiceId, 'animada': excited});
+  } on PlatformException catch (e) {
+    throw _voiceError(e);
+  } on MissingPluginException {
+    throw const SynthGuideError('a voz do sistema não existe nesta plataforma.');
   }
 }
 

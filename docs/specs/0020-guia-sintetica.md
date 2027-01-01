@@ -12,8 +12,9 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - **R4 (stem).** O resultado é uma stem nova (papel `guide`, nome "Guia sintética"), 48 kHz, FLAC 24 bits como as demais (spec 0016), alinhada ao início da música. Vai para a biblioteca na nuvem como qualquer stem (sem cópia local duplicada).
 - **R5 (ativa).** Cada música guarda qual guia está ativa (`guideActive`: original ou sintética). A inativa fica muda no motor (ganho 0), sem sair do pacote. A troca aparece no Palco/Mixer e na Montagem; vale para a música toda.
 - **R6 (refazer).** Mudou seção, nome, BPM ou compasso: a guia sintética fica marcada "desatualizada" e "Refazer" substitui a stem anterior (nunca acumula versões). Vozes já geradas são reaproveitadas quando o texto não mudou.
-- **R7 (offline).** A voz é gerada no aparelho, sem internet (decisão do Fabiano em 01/01/2027: "pode ser offline, não precisa ser tão natural, contanto que fique bem inteligível"). Idioma: português do Brasil. A stem fica em disco como qualquer outra.
-- **R8 (erros).** Voz indisponível no aparelho: erro claro, nada é gravado e a guia atual continua ativa. Falha em uma fala: lista qual e não cria a stem pela metade.
+- **R7 (voz).** A voz é gerada **na hora, para qualquer nome de seção**, pelo Google Cloud Text-to-Speech (Chirp 3 HD, pt-BR), chamado pelo site (`POST /api/voz`): a chave do Google fica como segredo no servidor, nunca no app nem no repositório. A internet só é usada ao gerar; a stem fica em disco e o show não depende dela. Sem internet, sem conta ou com o site fora, a geração inteira usa a **voz do aparelho** (SAPI no Windows, AVSpeech no iOS), nunca misturando as duas (decisão do Fabiano em 01/01/2027: o pacote de falas prontas e a voz offline foram trocados por esta).
+- **R7a (site).** `/api/voz` exige login, aceita texto de até 60 letras e vozes `pt-BR-Chirp3-HD-*`, guarda a fala em cache compartilhado (texto, voz e velocidade iguais não chamam o Google de novo) e limita a **300 falas novas por conta por dia** (erro `limite_diario`). Sem chave configurada responde `voz_nao_configurada`.
+- **R8 (erros).** Sem voz nenhuma (site e aparelho): erro claro, nada é gravado e a guia atual continua ativa. Falha em uma fala: lista qual e não cria a stem pela metade.
 - **R9 (motor).** Nenhuma mudança no callback: a guia sintética é só mais uma stem. Manifesto novo campo sobe `format`; pacotes antigos abrem sem o campo (guia original ativa).
 
 ## Critérios de aceite (viram testes antes do código)
@@ -23,6 +24,8 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - A4. Dois nomes iguais geram a voz uma vez só (contador do gerador falso).
 - A5. Trocar a guia ativa muda só o ganho das duas stems; as duas continuam no pacote; pacote antigo abre com a original ativa.
 - A6. Refazer substitui a stem anterior (uma só guia sintética); editar seção marca "desatualizada".
+- A9. Site: cache (2ª fala igual não chama o Google), limite diário por conta, texto e voz inválidos recusados, Google fora do ar devolve 502 sem guardar nada.
+- A10. App: o pedido leva o token da conta; sem o site, a geração usa a voz do aparelho inteira; falha do site no meio da geração é erro.
 - A7. Gerador falso com erro: nada gravado, guia ativa inalterada.
 - A8. Checklist de tempo real sem mudança; ABI e cabeçalho C passam.
 
@@ -33,8 +36,11 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - Gerar em tempo real durante o show.
 
 ## Decisões
-- Voz **offline** e idioma **português do Brasil** (Fabiano, 01/01/2027). Inteligível vale mais que natural.
-- Motor: **vozes do sistema** (Windows SAPI, iOS AVSpeechSynthesizer), escolha do Fabiano em 01/01/2027. Descartados: eSpeak NG embutido (GPL) e falas pré-gravadas (só nomes padrão). Sem voz pt-BR instalada, o app explica onde instalar.
-- Guia ativa: campo `syntheticGuideActive` em `Song` (dados do app, não no manifesto). A guia que não está ativa fica no pacote com ganho mudo no mix; pacote sem o campo abre com a sintética ativa, se existir.
+- **Voz do Google pelo site** (Fabiano, 01/01/2027), com a voz do aparelho como reserva. As vozes do sistema soaram desanimadas e Piper, Kokoro e espeak-ng foram descartados (voz fraca; espeak-ng é GPL).
+- Custo: Chirp 3 HD sai a US$ 30 por milhão de caracteres, com 1 milhão grátis por mês; uma música leva umas 100 letras. Cache e limite diário seguram o gasto.
+- **A conferir antes de publicar:** os termos do Google para embutir o áudio gerado num app vendido (não consegui ler a cláusula) e o nome exato das vozes pt-BR do Chirp 3 HD (a página só lista nomes, o padrão `pt-BR-Chirp3-HD-Aoede` é o formato documentado).
+- Animação: o Chirp 3 HD não tem controle de emoção; o app acrescenta "!" ao nome ("Refrão!") e usa velocidade 1,1.
+- Guia ativa: campo `syntheticGuideActive` em `Song` (dados do app, não no manifesto). A que não está ativa fica no pacote com ganho mudo no mix; pacote sem o campo abre com a sintética ativa, se existir.
 - Desatualizada: assinatura (sha1) das falas e tempos gravada em `playvs-48k/guia-sintetica.assinatura`.
-- Testes de voz real (SAPI, AVSpeech) só em aparelho; a CI testa com voz falsa.
+- Testes com voz real só em aparelho e no site publicado; a CI usa voz falsa.
+- Para ligar: criar o projeto no Google Cloud, ativar a Cloud Text-to-Speech API, criar uma chave de API restrita a essa API e cadastrá-la como segredo `GOOGLE_TTS_KEY` do Worker (`wrangler secret put GOOGLE_TTS_KEY`), nunca no chat nem no repositório; rodar a migração 0007 (o fluxo "Web publicar" já aplica).

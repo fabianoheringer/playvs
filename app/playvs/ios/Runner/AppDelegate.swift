@@ -17,13 +17,25 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "playvs/voz") {
       let channel = FlutterMethodChannel(name: "playvs/voz", binaryMessenger: registrar.messenger())
       channel.setMethodCallHandler { [weak self] call, result in
-        guard call.method == "falar" else { result(FlutterMethodNotImplemented); return }
-        guard let args = call.arguments as? [String: Any], let text = args["texto"] as? String,
-              let path = args["caminho"] as? String else {
-          result(FlutterError(code: "argumentos", message: "texto e caminho são obrigatórios", details: nil))
+        if call.method == "vozes" {
+          let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "pt-BR" }
+          result(voices.map { ["id": $0.identifier, "nome": $0.name] })
           return
         }
-        self?.speak(text: text, path: path, result: result)
+        guard call.method == "falar" || call.method == "ouvir" else { result(FlutterMethodNotImplemented); return }
+        guard let args = call.arguments as? [String: Any], let text = args["texto"] as? String else {
+          result(FlutterError(code: "argumentos", message: "texto é obrigatório", details: nil))
+          return
+        }
+        let voiceId = args["voz"] as? String
+        let excited = (args["animada"] as? Bool) ?? true
+        if call.method == "ouvir" {
+          self?.speakAloud(text: text, voiceId: voiceId, excited: excited, result: result)
+        } else if let path = args["caminho"] as? String {
+          self?.speak(text: text, path: path, voiceId: voiceId, excited: excited, result: result)
+        } else {
+          result(FlutterError(code: "argumentos", message: "caminho é obrigatório", details: nil))
+        }
       }
     }
   }
@@ -31,13 +43,32 @@ import UIKit
   // Voz pt-BR do iPad (AVSpeechSynthesizer), sem internet (spec 0020): grava a fala num arquivo.
   private let synthesizer = AVSpeechSynthesizer()
 
-  private func speak(text: String, path: String, result: @escaping FlutterResult) {
-    guard let voice = AVSpeechSynthesisVoice(language: "pt-BR") else {
+  private func makeUtterance(text: String, voiceId: String?, excited: Bool) -> AVSpeechUtterance? {
+    let voice = voiceId.flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? AVSpeechSynthesisVoice(language: "pt-BR")
+    guard let voice = voice else { return nil }
+    let u = AVSpeechUtterance(string: text)
+    u.voice = voice
+    if excited {  // mais agudo e um pouco mais rápido
+      u.pitchMultiplier = 1.25
+      u.rate = min(AVSpeechUtteranceDefaultSpeechRate * 1.1, AVSpeechUtteranceMaximumSpeechRate)
+    }
+    return u
+  }
+
+  private func speakAloud(text: String, voiceId: String?, excited: Bool, result: @escaping FlutterResult) {
+    guard let u = makeUtterance(text: text, voiceId: voiceId, excited: excited) else {
       result(FlutterError(code: "sem_voz", message: "sem voz pt-BR", details: nil))
       return
     }
-    let utterance = AVSpeechUtterance(string: text)
-    utterance.voice = voice
+    synthesizer.speak(u)
+    result(nil)
+  }
+
+  private func speak(text: String, path: String, voiceId: String?, excited: Bool, result: @escaping FlutterResult) {
+    guard let utterance = makeUtterance(text: text, voiceId: voiceId, excited: excited) else {
+      result(FlutterError(code: "sem_voz", message: "sem voz pt-BR", details: nil))
+      return
+    }
     var file: AVAudioFile?
     var finished = false
     synthesizer.write(utterance) { buffer in
