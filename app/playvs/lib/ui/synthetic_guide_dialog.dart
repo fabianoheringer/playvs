@@ -73,8 +73,8 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
   bool get _signedIn => widget.deps.signedIn?.call() ?? SiteDeps.instance.session.signedIn;
   String get _tmp => p.join(Directory.systemTemp.path, 'playvs-voz');
 
-  Future<Float64List> _google(String text) =>
-      (widget.deps.speakSite ?? (t) => speakViaSite(SiteDeps.instance.session, t, tmpDir: _tmp, voice: kGuideVoice))(text);
+  Future<Float64List> _google(String text, {double? rate}) => (widget.deps.speakSite ??
+      (t) => speakViaSite(SiteDeps.instance.session, t, tmpDir: _tmp, voice: kGuideVoice, rate: rate ?? 1.1))(text);
 
   @override
   void initState() {
@@ -125,6 +125,7 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
     try {
       FallbackVoice? fb;
       final SpeakFn speak;
+      SpeakFn? speakCount;
       if (widget.deps.speak != null) {
         speak = widget.deps.speak!;
       } else {
@@ -132,13 +133,15 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
         Future<Float64List> device(String t) => speakWithSystemVoice(t, tmpDir: _tmp);
         fb = FallbackVoice(
           site: _signedIn
-              ? (t) => _google(isCountWord(t) ? t : '$t!')
+              ? (t) => _google('$t!')
               : (t) async => throw SiteException('Entre na sua conta do site para usar a voz do Google.'),
+          siteCount: _signedIn ? (t) => _google(t, rate: kCountSpeechRate) : null,
           device: device,
         );
         speak = fb.speak;
+        speakCount = fb.speakCount;
       }
-      final r = await createSyntheticGuide(widget.c, widget.song, widget.chart, speak);
+      final r = await createSyntheticGuide(widget.c, widget.song, widget.chart, speak, speakCount: speakCount);
       final fell = fb?.fallbackReason;
       voiceStatus = fell == null ? 'Guia criada com a voz do Google ($kGuideVoiceName).' : 'Guia criada com a voz do aparelho: $fell';
       voiceStatusIsError = fell != null;

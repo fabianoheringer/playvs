@@ -46,6 +46,8 @@ Future<SynthGuideResult> createSyntheticGuide(
   Song song,
   ChordChart chart,
   SpeakFn speak, {
+  /// Voz dos números da contagem (mais rápida na origem); sem ela, vale [speak].
+  SpeakFn? speakCount,
   /// Grava o WAV; trocável nos testes para simular disco cheio ou arquivo travado.
   void Function(File file, Uint8List bytes)? writeFile,
 }) async {
@@ -56,7 +58,7 @@ Future<SynthGuideResult> createSyntheticGuide(
   if (cues.isEmpty) throw const SynthGuideError('A música não tem seções. Crie as seções na Montagem primeiro.');
   final frames = song.frames;
   if (frames <= 0) throw const SynthGuideError('A música ainda não foi carregada.');
-  final r = await renderSynthGuide(cues, speak, frames);
+  final r = await renderSynthGuide(cues, speak, frames, speakCount: speakCount);
   final dir = Directory(p.join(song.folder, kConvertedDir))..createSync(recursive: true);
   // Arquivo novo a cada vez: no Windows o motor mantém o arquivo da guia atual aberto e não deixa trocá-lo
   // por cima. A guia atual só sai depois que a nova está gravada e carregada; se gravar falhar, nada muda.

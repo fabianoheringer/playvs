@@ -20,8 +20,16 @@ typedef SpeakFn = Future<Float64List> Function(String text);
 const double kMaxSpeedUp = 1.15;
 
 /// Quanto uma fala de contagem pode ser acelerada para caber num tempo.
-/// A contagem passa para meio tempo quando a palavra mais longa passa do tempo por esta razão.
-const double kHalfTimeRatio = 1.25;
+/// Velocidade de fala (Google) pedida para os números da contagem: falados mais rápido na origem,
+/// sem mexer no áudio. Medido no áudio real a 1,1: "Um" 0,40 s e "Dois" 0,64 s.
+const double kCountSpeechRate = 1.35;
+
+/// A palavra mais longa da contagem pode passar do tempo por esta razão (o resto vira cauda por cima
+/// do número seguinte); mais que isso é comprimido (sem mudar o tom) até [kCountMaxSqueeze].
+const double kCountTailRatio = 1.15;
+
+/// Compressão máxima de um número da contagem; se ainda não cabe, a contagem passa para meio tempo.
+const double kCountMaxSqueeze = 1.3;
 
 /// Ganho da guia sintética sobre a fala normalizada (pedido do Fabiano, 01/01/2027: +6 dB).
 const double kSynthGuideGainDb = 6;
@@ -216,14 +224,16 @@ Float64List _timeCompress(Float64List x, int outLen) {
 
 /// Monta a stem de [frames] amostras com as falas de [cues]. A voz é pedida uma vez por texto.
 /// Lança [SynthGuideError] (nomeando a seção) se a voz falhar: nunca devolve a stem pela metade.
-Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int frames) async {
+Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int frames, {SpeakFn? speakCount}) async {
   final clips = <String, Float64List>{};
+  String keyOf(GuideCue c) => c.count && isCountWord(c.text) ? '#${c.text}' : c.text;
   for (final c in cues) {
-    if (clips.containsKey(c.text)) continue;
+    final key = keyOf(c);
+    if (clips.containsKey(key)) continue;
     try {
-      final x = await speak(c.text);
+      final x = await (key.startsWith('#') ? (speakCount ?? speak) : speak)(c.text);
       if (x.isEmpty) throw const SynthGuideError('voz devolveu áudio vazio');
-      clips[c.text] = x;
+      clips[key] = x;
     } on SynthGuideError catch (e) {
       throw SynthGuideError('Não consegui falar "${c.text}": ${e.message}');
     } catch (e) {
@@ -235,11 +245,13 @@ Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int fram
   // alto), conta-se em meio tempo, como os músicos: "Um" no tempo 1 e "Dois" no 3, sem espremer nada.
   final plan = <GuideCue>[];
   var halfTime = false;
+  var countCap = 0;
   final numbers = [for (final c in cues) if (c.count && isCountWord(c.text)) c];
   if (numbers.length >= 2) {
     final beat = numbers[1].startSeconds - numbers[0].startSeconds;
-    final longest = numbers.map((c) => clips[c.text]!.length / kRate).reduce(math.max);
-    halfTime = beat > 0 && longest > beat * kHalfTimeRatio;
+    final longest = numbers.map((c) => clips[keyOf(c)]!.length / kRate).reduce(math.max);
+    halfTime = beat > 0 && longest / (beat * kCountTailRatio) > kCountMaxSqueeze;
+    if (beat > 0) countCap = (beat * kCountTailRatio * kRate).round();
   }
   if (halfTime) {
     var idx = 0;
@@ -263,8 +275,11 @@ Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int fram
   if (halfTime) warnings.add('A contagem é rápida para o BPM: as falas foram ditas em meio tempo (Um no tempo 1, Dois no 3).');
   var prevEnd = 0;
   for (final c in plan) {
-    var clip = clips[c.text]!;
+    var clip = clips[keyOf(c)]!;
     if (c.count) {
+      if (!halfTime && countCap > 0 && isCountWord(c.text) && clip.length > countCap) {
+        clip = _timeCompress(clip, countCap);
+      }
       final start0 = (c.startSeconds * kRate).round();
       final n = math.min(clip.length, math.max(0, frames - start0));
       if (n <= 0) continue;

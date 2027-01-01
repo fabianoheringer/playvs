@@ -109,4 +109,27 @@ void main() {
       ..error = 'voz_falhou';
     await expectLater(v.speak('Verso 1'), throwsA(isA<SynthGuideError>()));
   });
+
+  test('os números da contagem seguem a mesma escolha de voz: nunca misturam site e aparelho', () async {
+    var siteCalls = 0;
+    final aparelho = <String>[];
+    final v = FallbackVoice(
+      site: (t) async {
+        siteCalls++;
+        throw SiteException('sem internet');
+      },
+      siteCount: (t) async {
+        siteCalls++;
+        return Float64List(10)..fillRange(0, 10, 0.5);
+      },
+      device: (t) async {
+        aparelho.add(t);
+        return Float64List(10)..fillRange(0, 10, 0.5);
+      },
+    );
+    await v.speak('Intro'); // o site falhou: a geração toda vai para o aparelho
+    await v.speakCount('Um');
+    expect(aparelho, ['Intro', 'Um']);
+    expect(siteCalls, 1);
+  });
 }

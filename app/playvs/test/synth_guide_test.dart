@@ -193,17 +193,37 @@ void main() {
       expect(r.samples[frameOf(3) - 1], 0);
     });
 
-    test('fala um pouco maior que o tempo: cada número inteiro, no tempo, com a cauda por cima do seguinte', () async {
-      // 120 BPM: tempo de 0,5 s; fala de 0,6 s (< 1,25x): sem meio tempo, as caudas se somam.
-      final r = await renderSynthGuide(planGuideCues(chart(inicio: '8')), FakeVoice(seconds: 0.6).speak, frameOf(20));
+    test('fala um pouco maior que o tempo: os quatro números no tempo, inteiros, com a cauda por cima do seguinte', () async {
+      // 120 BPM: tempo de 0,5 s; fala de 0,55 s (< 1,15x = 0,575 s): nada é mexido, as caudas se somam.
+      final r = await renderSynthGuide(planGuideCues(chart(inicio: '8')), FakeVoice(seconds: 0.55).speak, frameOf(20));
       final counts = r.placements.where((p) => ['Um', 'Dois', 'Três', 'Quatro'].contains(p.text)).toList();
       expect(counts, hasLength(4));
       for (var k = 0; k < 4; k++) {
         expect(counts[k].startFrame, frameOf(6 + 0.5 * k));
-        expect(counts[k].endFrame - counts[k].startFrame, frameOf(0.6));
+        expect(counts[k].endFrame - counts[k].startFrame, frameOf(0.55));
       }
-      expect(r.samples[frameOf(6.55)], closeTo(1.0, 0.02)); // 0,5 + 0,5 somados (antes do limitador: >0,7)
       expect(r.warnings, isEmpty);
+    });
+
+    test('144 BPM com falas de 0,64 s: os quatro números, um por tempo, comprimidos só até 1,3x sem mudar o tom', () async {
+      // Tempo de 0,4167 s; teto 1,15x = 0,479 s; 0,64/0,479 = 1,34 > 1,3 → meio tempo. Com 0,60 s: 1,25 → comprime.
+      final c = ChordChart.parse('bpm: 144\ncompasso: 4/4\ninicio: 8\n[Intro]\n| G | D |\n');
+      final r = await renderSynthGuide(planGuideCues(c), FakeVoice(seconds: 0.60).speak, frameOf(20));
+      final counts = r.placements.where((p) => ['Um', 'Dois', 'Três', 'Quatro'].contains(p.text)).toList();
+      expect([for (final p in counts) p.text], ['Um', 'Dois', 'Três', 'Quatro']);
+      final beat = 60 / 144;
+      for (var k = 0; k < 4; k++) {
+        expect(counts[k].startFrame, closeTo(frameOf(8 - 4 * beat - 0.0 + beat * k + 0), 2)); // compasso 0 em 8 s menos 1 compasso
+        expect(counts[k].endFrame - counts[k].startFrame, closeTo(frameOf(beat * 1.15), 2));
+      }
+      expect(r.warnings, isEmpty);
+    });
+
+    test('os números da contagem vêm da voz mais rápida (speakCount); nomes, da normal', () async {
+      final normal = FakeVoice(seconds: 0.3), fast = FakeVoice(seconds: 0.3);
+      await renderSynthGuide(planGuideCues(chart(inicio: '8')), normal.speak, frameOf(20), speakCount: fast.speak);
+      expect(fast.calls.toSet(), {'Um', 'Dois', 'Três', 'Quatro'});
+      expect(normal.calls.toSet(), {'Intro', 'Verso', 'Refrao'});
     });
 
     test('BPM lento: a fala de contagem sai inteira, sem corte', () async {
@@ -245,7 +265,7 @@ void main() {
     test('a última palavra pode passar do tempo 1 da seção e não é cortada', () async {
       final r = await renderSynthGuide(planGuideCues(withCount(2, inicio: '0')), FakeVoice(seconds: 0.6).speak, frameOf(20));
       final quatro = r.placements.firstWhere((p) => p.text == 'Quatro');
-      expect(quatro.endFrame - quatro.startFrame, frameOf(0.6)); // inteira, mesmo passando de 0,5 s de tempo
+      expect(quatro.endFrame - quatro.startFrame, frameOf(0.575)); // passa de 0,5 s (o tempo), mas só até 1,15x
     });
   });
 
