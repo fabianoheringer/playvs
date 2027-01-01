@@ -12,7 +12,7 @@ da biblioteca, pronta para a Montagem. O player continua offline: a separação 
 - **R1 (entrada por arquivo).** Em "Criar nova música" (0013) há a opção "Gerar stems de uma música": aceita WAV, MP3, FLAC, M4A e vídeo (MP4, MKV, MOV, WebM; só o áudio é usado). Até 20 min e 500 MB.
 - **R2 (entrada por link, fase 2).** Colar um link do YouTube. Roda **só no app Windows, na máquina do usuário** (nunca no servidor do PlayTracks), com aviso de que o usuário responde pelo direito de uso. Aprovado pelo Fabiano em 28/12 ("por enquanto no app Windows"). Riscos no anexo.
 - **R3 (modelos).** Perfis: *Rápido* (4 stems: voz, bateria, baixo, outros) e *Completo* (6 stems: + guitarra e piano). O Completo é o padrão. Modelo e licença registrados no ADR-010; só modelos de licença que permita uso comercial (MIT).
-- **R4 (onde roda).** v1: na nuvem, em GPU sob demanda, por fila (um trabalho por vez por usuário), decisão do Fabiano em 28/12. Fase 3 (opcional): no app Windows, localmente, para quem não quer enviar áudio. A API é a mesma nos dois casos.
+- **R4 (onde roda).** v1: em GPU, por fila (um trabalho por vez por usuário), decisão do Fabiano em 28/12, **revista no mesmo dia**: a GPU da v1 é a máquina dele (RTX 5060 Ti, sempre ligada), onde roda um trabalhador que busca pedidos na API do site (a máquina não recebe conexões de fora); o Modal fica como reserva (a mesma API). Fase 3 (opcional): no app Windows, localmente, para quem não quer enviar áudio. A API é a mesma nos dois casos.
 - **R5 (fluxo).** Escolher arquivo → escolher perfil → ver estimativa de tempo e de cota → enviar → acompanhar progresso (na fila, separando, convertendo, pronto) → rever os stems (nome, tipo e cor sugeridos) → "Criar música". Pode fechar o app e voltar; o trabalho continua.
 - **R6 (formato de saída).** WAV 48 kHz, 24 bits, estéreo, mesmo comprimento do original, alinhado ao amostra; entra pelo mesmo caminho do R6/R7 da 0013 (biblioteca única na nuvem, sem cópia do original). O original é apagado do servidor assim que a separação termina (máx. 24 h se falhar).
 - **R7 (stem de banda e click).** Além dos stems, o usuário pode pedir "banda sem a voz" (soma de tudo menos voz) e "sem bateria" para tocar junto. Click/guia não são gerados aqui (ficam com a Montagem: BPM e grade pela 0004/0006).
@@ -65,7 +65,7 @@ da biblioteca, pronta para a Montagem. O player continua offline: a separação 
 
 ## Decisões (Fabiano, 28/12/2026)
 1. YouTube: por enquanto só no app Windows (fase 2).
-2. GPU: nuvem sob demanda.
+2. GPU: máquina própria dele (RTX 5060 Ti) como trabalhador da API; Modal como reserva (revisto em 28/12 após a medição: ~13 s por música de 4 min).
 3. Limites: configuráveis, sem limite por enquanto.
 4. Mudar o tom original entra no escopo (R13).
 
