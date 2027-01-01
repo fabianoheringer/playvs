@@ -29,7 +29,7 @@ void main() {
       final originals = [for (final s in song.stems) if (s.role == 'guide') s.id];
       expect(originals, isNotEmpty);
       final res = await createSyntheticGuide(r.c, song, chart(), voice);
-      expect(res.cues, 2);
+      expect(res.cues, 6); // Intro, Um a Quatro e Verso
       expect(song.stems.length, before + 1);
       final s = song.stems.firstWhere((x) => x.id == kSyntheticGuideId);
       expect(s.role, 'guide');

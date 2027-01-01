@@ -10,6 +10,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
+import '../model/synth_guide.dart' show isCountSection;
 import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/song_info.dart';
@@ -462,6 +463,29 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
     }
   }
 
+  /// "Contagem aqui" / "Tirar Contagem" (spec 0020, R3b).
+  void _toggleCount(ChordChart d, double seconds) {
+    try {
+      if (d.hasCountSection) {
+        final n = d.removeCountSection();
+        _edit(() {
+          section = 0;
+          selectedBar = null;
+        });
+        _say('Tirei a Contagem ($n compassos): o início da música voltou para ${formatPrecise(d.startSeconds)}.');
+      } else {
+        final n = d.addCountSection(seconds);
+        _edit(() {
+          section = 0;
+          selectedBar = null;
+        });
+        _say('Contagem de $n compassos criada: a música começa em ${formatPrecise(d.startSeconds)} e as seções seguem no mesmo ponto do áudio. Salve para valer.');
+      }
+    } on ChordChartError catch (e) {
+      _say('Não mexi na Contagem: ${e.message}', error: true);
+    }
+  }
+
   /// "Tirar marca aqui": a seção que começa no compasso ouvido volta a ser parte da anterior.
   void _unmark(ChordChart d, double seconds) {
     final bar = d.barNearest(seconds);
@@ -696,6 +720,21 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                   ),
                 ),
               if (d != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Tooltip(
+                    message: d.hasCountSection
+                        ? 'Tira a seção Contagem e devolve o início da música para onde estava'
+                        : 'Cria a seção Contagem do ponto ouvido até o 1º compasso: a música passa a tocar dali e a guia sintética conta nela',
+                    child: OutlinedButton.icon(
+                      key: const Key('arrange-count-section'),
+                      onPressed: () => _toggleCount(d, c.heardSeconds()),
+                      icon: const Icon(Icons.timer_outlined),
+                      label: Text(d.hasCountSection ? 'Tirar Contagem' : 'Contagem aqui'),
+                    ),
+                  ),
+                ),
+              if (d != null)
                 Tooltip(
                   message: 'Tira a marca de início da seção que começa no compasso ouvido: ela volta para a anterior',
                   child: OutlinedButton.icon(
@@ -859,10 +898,13 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
             child: const Text('Renomear'),
           ),
           TextButton(
-            onPressed: () => _edit(() {
-              d.sections.removeAt(section);
-              selectedBar = null;
-            }),
+            onPressed: () {
+              if (section == 0 && d.hasCountSection) return _toggleCount(d, 0);
+              _edit(() {
+                d.sections.removeAt(section);
+                selectedBar = null;
+              });
+            },
             child: const Text('Tirar', style: TextStyle(color: PvColors.error)),
           ),
         ],
@@ -1141,7 +1183,11 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
           });
         }
       }),
-      row('Início do 1º compasso', '${d.startSeconds} s', () async {
+      row(
+          'Início do 1º compasso',
+          '${d.startSeconds} s'
+              '${t.sections.length > 1 && isCountSection(t.sections.first.name) ? '  ·  seção "Contagem": a música toca a partir daqui' : ''}',
+          () async {
         final v = double.tryParse((await _ask('Segundos até o primeiro compasso', '${d.startSeconds}') ?? '')
             .replaceAll(',', '.'));
         if (v != null && v >= 0) _edit(() => d.startSeconds = v);

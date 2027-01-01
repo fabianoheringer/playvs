@@ -37,18 +37,25 @@ Future<Float64List> speakViaSite(
 /// Voz usada numa geração: tenta o site na primeira fala; se ele não responde, a geração inteira usa a
 /// voz do aparelho (nunca mistura as duas). Depois de escolher o site, falha dele no meio é erro.
 class FallbackVoice {
-  FallbackVoice({required this.site, required this.device});
+  FallbackVoice({required this.site, required this.device, this.siteCount});
   final Future<Float64List> Function(String text) site;
+
+  /// Os números da contagem: o mesmo site, falando mais rápido. Sem ele, usa [site].
+  final Future<Float64List> Function(String text)? siteCount;
   final Future<Float64List> Function(String text) device;
 
   /// Preenchido quando a geração caiu para a voz do aparelho.
   String? fallbackReason;
   bool? _useSite;
 
-  Future<Float64List> speak(String text) async {
+  Future<Float64List> speakCount(String text) => _speak(text, siteCount ?? site);
+
+  Future<Float64List> speak(String text) => _speak(text, site);
+
+  Future<Float64List> _speak(String text, Future<Float64List> Function(String) via) async {
     if (_useSite == false) return device(text);
     try {
-      final r = await site(text);
+      final r = await via(text);
       _useSite = true;
       return r;
     } on SiteException catch (e) {
