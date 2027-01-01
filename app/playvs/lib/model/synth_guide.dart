@@ -236,6 +236,19 @@ Float64List _timeCompress(Float64List x, int outLen) {
   return res;
 }
 
+/// Amostras até o ataque forte da fala (primeira amostra acima de 25% do pico), no máximo 80 ms.
+int _onsetOffset(Float64List x) {
+  var peak = 0.0;
+  for (final v in x) {
+    if (v.abs() > peak) peak = v.abs();
+  }
+  final limit = math.min(x.length, (0.08 * kRate).round());
+  for (var i = 0; i < limit; i++) {
+    if (x[i].abs() >= 0.25 * peak) return i;
+  }
+  return limit;
+}
+
 /// Monta a stem de [frames] amostras com as falas de [cues]. A voz é pedida uma vez por texto.
 /// Lança [SynthGuideError] (nomeando a seção) se a voz falhar: nunca devolve a stem pela metade.
 Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int frames, {SpeakFn? speakCount}) async {
@@ -294,7 +307,10 @@ Future<SynthGuide> renderSynthGuide(List<GuideCue> cues, SpeakFn speak, int fram
       if (!halfTime && countCap > 0 && isCountWord(c.text) && clip.length > countCap) {
         clip = _timeCompress(clip, countCap);
       }
-      final start0 = (c.startSeconds * kRate).round();
+      // O ataque forte da palavra (não o primeiro ruído) é que cai no tempo: o começo do áudio é
+      // adiantado do que falta até ele, no máximo 80 ms.
+      final lead = _onsetOffset(clip);
+      final start0 = math.max(0, (c.startSeconds * kRate).round() - lead);
       final n = math.min(clip.length, math.max(0, frames - start0));
       if (n <= 0) continue;
       for (var i = 0; i < n; i++) {

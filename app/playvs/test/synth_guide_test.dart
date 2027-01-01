@@ -280,6 +280,29 @@ void main() {
     });
   });
 
+  test('contagem segue a grade da música: posições são tempos inteiros, mesmo com BPM mudando depois', () {
+    final c = ChordChart.parse('bpm: 150\ncompasso: 4/4\ninicio: 1.3\n[Contagem]\n| - | - | - |\n[Intro]\n| G | D |\n[Verso]\n| G |\n')
+      ..tempoChanges = const [TempoChange(5, 90)];
+    final cues = planGuideCues(c);
+    final nums = cues.where((x) => x.count).toList();
+    final beat = 60 / 150;
+    // Contagem: bar 0 = 1,3 s; 3 compassos; Intro no tempo 12; passo de 2 tempos; o Quatro em 12 - 2 = 10.
+    for (var k = 0; k < 4; k++) {
+      expect(nums[k].startSeconds, closeTo(c.beatToSeconds(4.0 + 2 * k), 1e-9));
+      expect(nums[k].startSeconds, closeTo(1.3 + beat * (4 + 2 * k), 1e-9));
+    }
+  });
+
+  test('o ataque forte da palavra cai no tempo, sem atraso por ruído ou silêncio no começo', () async {
+    // 0,05 s de sopro a 5% e depois a fala a 100%: o ataque (100%) é que fica no tempo.
+    final x = Float64List(frameOf(0.5))..fillRange(0, frameOf(0.5), 0.9);
+    x.fillRange(0, frameOf(0.05), 0.03);
+    final c = ChordChart.parse('bpm: 120\ncompasso: 4/4\ninicio: 8\n[Intro]\n| G | D |\n');
+    final r = await renderSynthGuide(planGuideCues(c), (t) async => x, frameOf(20));
+    final um = r.placements.firstWhere((p) => p.text == 'Um');
+    expect(um.startFrame + frameOf(0.05), frameOf(6.0)); // o ataque cai em 6,0 s
+  });
+
   test('encurtar a fala do nome não muda o tom: uma senoide de 440 Hz continua com 440 Hz', () async {
     final sr = kRate.toDouble();
     final sine = Float64List.fromList([for (var i = 0; i < 105600; i++) 0.5 * math.sin(2 * math.pi * 440 * i / sr)]);
