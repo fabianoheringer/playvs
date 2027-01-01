@@ -168,7 +168,7 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
       _cancel = cancel;
       _progress = null;
       _error = false;
-      _message = 'Preparando...';
+      _message = null;
     });
     try {
       await createSong(
@@ -179,9 +179,8 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
         stems: _stems,
         existing: widget.existing,
         cancel: cancel,
-        onStatus: (s) => _say(s),
-        onProgress: (d, t) {
-          if (mounted) setState(() => _progress = t == 0 ? 1 : d / t);
+        onPercent: (v) {
+          if (mounted) setState(() => _progress = v);
         },
       );
       if (mounted) Navigator.pop(context, info.title);
@@ -273,7 +272,15 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
                   icon: const Icon(Icons.close, size: 18),
                 ),
               ]),
-            if (_progress != null || _busy) Padding(padding: const EdgeInsets.only(top: 8), child: LinearProgressIndicator(key: const Key('create-progress'), value: _progress)),
+            if (_busy)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Criando a música... ${((_progress ?? 0) * 100).floor()}%', key: const Key('create-percent')),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(key: const Key('create-progress'), value: _progress ?? 0),
+                ]),
+              ),
             if (_message != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

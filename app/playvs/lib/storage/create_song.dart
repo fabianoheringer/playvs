@@ -86,7 +86,16 @@ Future<String> createSong({
   CancelToken? cancel,
   Progress? onProgress,
   void Function(String status)? onStatus,
+  /// Progresso geral de 0 a 1, que só cresce: copiar (até 25%), converter (até 40%), enviar (até 100%).
+  void Function(double fraction)? onPercent,
 }) async {
+  var best = 0.0;
+  void pct(double v) {
+    if (v > best) best = v > 1 ? 1 : v;
+    onPercent?.call(best);
+  }
+  double part(int d, int t, double from, double to) => t <= 0 ? to : from + (to - from) * (d / t).clamp(0.0, 1.0);
+  pct(0);
   if (info.title.trim().isEmpty) throw CreateSongException('Dê um título à música.');
   if (stems.isEmpty) throw CreateSongException('Escolha ao menos um stem (arquivos, pasta ou .zip).');
   final names = <String>{};
@@ -112,6 +121,7 @@ Future<String> createSong({
         await File(s.file!).copy(p.join(dest, s.name));
         done += s.size;
         onProgress?.call(done, total);
+        pct(part(done, total, 0, 0.25));
       }
     }
     for (final e in byZip.entries) {
@@ -120,7 +130,10 @@ Future<String> createSong({
         [for (final s in e.value) ZipStem(entry: s.entry!, name: s.name, size: s.size, kind: s.kind)],
         dest,
         cancel: cancel,
-        onProgress: (d, _) => onProgress?.call(done + d, total),
+        onProgress: (d, _) {
+          onProgress?.call(done + d, total);
+          pct(part(done + d, total, 0, 0.25));
+        },
       );
       done += e.value.fold<int>(0, (a, s) => a + s.size);
     }
@@ -141,6 +154,7 @@ Future<String> createSong({
     writeSongInfo(dest, info);
   }
 
+  pct(0.25);
   cancel?.check();
   if (c.songInFolder(dest) == null) {
     onStatus?.call('Convertendo para 48 kHz e descartando a cópia...');
@@ -149,13 +163,18 @@ Future<String> createSong({
       throw CreateSongException(problems.isEmpty ? 'Não consegui importar os stems.' : problems.join('; '));
     }
   }
+  pct(0.4);
   onStatus?.call('Enviando para a nuvem...');
   try {
-    await cloud.uploadWithChart(dest, cancel: cancel, onProgress: onProgress);
+    await cloud.uploadWithChart(dest, cancel: cancel, onProgress: (d, t) {
+      onProgress?.call(d, t);
+      pct(part(d, t, 0.4, 1));
+    });
   } on SiteException catch (e) {
     if (e.code == 'musica_duplicada') throw CreateSongException('Já existe uma música com esse título e artista na biblioteca.');
     rethrow;
   }
   c.addToSetlist(c.songInFolder(dest)!);
+  pct(1);
   return dest;
 }
