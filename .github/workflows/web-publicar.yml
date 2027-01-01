@@ -25,8 +25,19 @@ jobs:
         working-directory: web/api
         env:
           DROPBOX_ACCESS_CODE: ${{ secrets.DROPBOX_ACCESS_CODE }}
-      - run: npx wrangler deploy
+      # --keep-vars: variáveis cadastradas no painel da Cloudflare não somem a cada publicação.
+      - run: npx wrangler deploy --keep-vars
         working-directory: web/api
+      - name: Gravar a chave do Google (voz da guia sintética)
+        run: |
+          if [ -z "$GOOGLE_TTS_KEY" ]; then
+            echo "::error::Falta o segredo GOOGLE_TTS_KEY do GitHub (Settings > Secrets and variables > Actions). A voz do Google não será ligada."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_TTS_KEY" | npx wrangler secret put GOOGLE_TTS_KEY
+        working-directory: web/api
+        env:
+          GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_KEY }}
       - name: Criar o projeto Pages se ainda não existir
         run: npx wrangler pages project create playtracks --production-branch=main || echo "projeto já existe"
         working-directory: web/api

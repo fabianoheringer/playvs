@@ -106,6 +106,8 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
   @override
   void initState() {
     super.initState();
+    // BPM e compasso dos dados da música mandam: sem isso a assinatura de "desatualizada" usaria os da cifra.
+    widget.c.unifyTiming(widget.song, widget.chart);
     (widget.deps.listVoices ?? listSystemVoices)().then((v) {
       if (!mounted) return;
       setState(() {
@@ -206,8 +208,10 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
       warnings = r.warnings;
     } on SynthGuideError catch (e) {
       error = e.message;
+    } on FileSystemException {
+      error = 'Não consegui gravar a guia sintética (disco cheio ou arquivo em uso). A guia que já existe continua como estava.';
     } catch (e) {
-      error = 'Erro ao criar a guia sintética: $e';
+      error = 'Não consegui criar a guia sintética (${e.runtimeType}). Tente de novo.';
     }
     if (mounted) setState(() => busy = false);
   }

@@ -167,7 +167,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
         db = 'erro';
       }
     }
-    return json({ ok: true, servico: 'playtracks-api', db });
+    // Só diz se a voz está ligada (nunca a chave): ajuda a achar segredo cadastrado no lugar errado.
+    return json({ ok: true, servico: 'playtracks-api', db, voz: env.voz || env.GOOGLE_TTS_KEY ? 'configurada' : 'sem_chave' });
   }
   if (!pathname.startsWith('/api/')) return erro(404, 'not_found');
   const db = env.DB;

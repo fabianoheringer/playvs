@@ -2,6 +2,7 @@
 // `guia-sintetica` no pacote da música, ao lado da guia original, que não é apagada.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -44,8 +45,10 @@ Future<SynthGuideResult> createSyntheticGuide(
   ShowController c,
   Song song,
   ChordChart chart,
-  SpeakFn speak,
-) async {
+  SpeakFn speak, {
+  /// Grava o WAV; trocável nos testes para simular disco cheio ou arquivo travado.
+  void Function(File file, Uint8List bytes)? writeFile,
+}) async {
   if (c.isPlaying) throw const SynthGuideError('Pare a música antes de criar a guia sintética.');
   c.unifyTiming(song, chart);
   final cues = planGuideCues(chart);
@@ -54,15 +57,52 @@ Future<SynthGuideResult> createSyntheticGuide(
   if (frames <= 0) throw const SynthGuideError('A música ainda não foi carregada.');
   final r = await renderSynthGuide(cues, speak, frames);
   final dir = Directory(p.join(song.folder, kConvertedDir))..createSync(recursive: true);
-  final file = File(p.join(dir.path, '$kSyntheticGuideId.wav'));
-  final tmp = File('${file.path}.tmp')..writeAsBytesSync(wavFloat32(r.samples), flush: true);
-  tmp.renameSync(file.path);
-  _sigFile(song).writeAsStringSync(synthGuideSignature(chart));
+  // Arquivo novo a cada vez: no Windows o motor mantém o arquivo da guia atual aberto e não deixa trocá-lo
+  // por cima. A guia atual só sai depois que a nova está gravada e carregada; se gravar falhar, nada muda.
+  final name = _freeName(dir);
+  final file = File(p.join(dir.path, name));
+  try {
+    (writeFile ?? _atomicWrite)(file, wavFloat32(r.samples));
+    _sigFile(song).writeAsStringSync(synthGuideSignature(chart));
+  } on FileSystemException {
+    try {
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {}
+    throw const SynthGuideError(
+        'Não consegui gravar a guia sintética (disco cheio ou arquivo em uso). A guia que já existe continua como estava.');
+  }
   c.removeStem(song, kSyntheticGuideId); // refazer substitui; nunca acumula versões (R6)
   song.syntheticGuideActive = true;
   await c.addStems(song, [
-    StemInfo(id: kSyntheticGuideId, file: '$kConvertedDir/$kSyntheticGuideId.wav', role: 'guide', bus: 0, channels: 1),
+    StemInfo(id: kSyntheticGuideId, file: '$kConvertedDir/$name', role: 'guide', bus: 0, channels: 1),
   ]);
+  _removeOldFiles(dir, keep: name);
   return SynthGuideResult(r.warnings, cues.length);
 }
 
+/// `guia-sintetica.wav` se livre; senão `guia-sintetica-2.wav`, `-3`...
+String _freeName(Directory dir) {
+  var name = '$kSyntheticGuideId.wav';
+  for (var i = 2; File(p.join(dir.path, name)).existsSync(); i++) {
+    name = '$kSyntheticGuideId-$i.wav';
+  }
+  return name;
+}
+
+void _atomicWrite(File file, Uint8List bytes) {
+  final tmp = File('${file.path}.tmp')..writeAsBytesSync(bytes, flush: true);
+  tmp.renameSync(file.path);
+}
+
+/// Apaga as versões antigas da guia sintética. No Windows o motor pode ainda segurar a anterior: fica
+/// para a próxima vez (erro ignorado).
+void _removeOldFiles(Directory dir, {required String keep}) {
+  for (final f in dir.listSync().whereType<File>()) {
+    final n = p.basename(f.path);
+    if (n != keep && RegExp('^$kSyntheticGuideId(-\\d+)?\\.wav(\\.tmp)?\$').hasMatch(n)) {
+      try {
+        f.deleteSync();
+      } catch (_) {}
+    }
+  }
+}

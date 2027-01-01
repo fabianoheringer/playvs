@@ -97,4 +97,44 @@ void main() {
     expect(song.toJson().containsKey('syntheticGuideActive'), isFalse);
     expect(inactiveGuideIds(song), isEmpty);
   });
+
+  test('refazer grava um arquivo novo (o motor segura o atual no Windows) e apaga o antigo', () async {
+    final r = makeRig(songs: 1);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final song = r.c.songAt(0)!;
+    await createSyntheticGuide(r.c, song, chart(), voice);
+    final first = song.stems.firstWhere((x) => x.id == kSyntheticGuideId).file;
+    final firstFile = File(p.join(song.folder, first));
+    expect(firstFile.existsSync(), isTrue);
+    await createSyntheticGuide(r.c, song, chart('Refrao'), voice);
+    final second = song.stems.firstWhere((x) => x.id == kSyntheticGuideId).file;
+    expect(second, isNot(first));
+    expect(File(p.join(song.folder, second)).existsSync(), isTrue);
+    expect(firstFile.existsSync(), isFalse);
+    expect(song.stems.where((x) => x.id == kSyntheticGuideId), hasLength(1));
+  });
+
+  test('falha ao gravar: a guia atual continua, o arquivo parcial some e o erro não mostra caminho', () async {
+    final r = makeRig(songs: 1);
+    addTearDown(r.dispose);
+    await r.c.openDevice();
+    final song = r.c.songAt(0)!;
+    await createSyntheticGuide(r.c, song, chart(), voice);
+    final before = song.stems.firstWhere((x) => x.id == kSyntheticGuideId).file;
+    final n = song.stems.length;
+    await expectLater(
+      createSyntheticGuide(r.c, song, chart('Refrao'), voice, writeFile: (f, b) {
+        f.writeAsBytesSync(b.sublist(0, 10));
+        throw const FileSystemException('Cannot rename file', 'C:\\segredo\\guia.wav', OSError('Acesso negado', 5));
+      }),
+      throwsA(isA<SynthGuideError>().having((e) => e.message, 'mensagem', allOf(contains('continua como estava'), isNot(contains('segredo'))))),
+    );
+    expect(song.stems.length, n);
+    expect(song.stems.firstWhere((x) => x.id == kSyntheticGuideId).file, before);
+    expect(File(p.join(song.folder, before)).existsSync(), isTrue);
+    final dir = Directory(p.join(song.folder, 'playvs-48k'));
+    expect([for (final f in dir.listSync()) p.basename(f.path)].where((x) => x.startsWith('guia-sintetica') && x.endsWith('.wav')), [p.basename(before)]);
+    expect(song.syntheticGuideActive, isTrue);
+  });
 }
