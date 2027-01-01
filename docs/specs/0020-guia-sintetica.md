@@ -12,8 +12,8 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - **R4 (stem).** O resultado é uma stem nova (papel `guide`, nome "Guia sintética"), 48 kHz, FLAC 24 bits como as demais (spec 0016), alinhada ao início da música. Vai para a biblioteca na nuvem como qualquer stem (sem cópia local duplicada).
 - **R5 (ativa).** Cada música guarda qual guia está ativa (`guideActive`: original ou sintética). A inativa fica muda no motor (ganho 0), sem sair do pacote. A troca aparece no Palco/Mixer e na Montagem; vale para a música toda.
 - **R6 (refazer).** Mudou seção, nome, BPM ou compasso: a guia sintética fica marcada "desatualizada" e "Refazer" substitui a stem anterior (nunca acumula versões). Vozes já geradas são reaproveitadas quando o texto não mudou.
-- **R7 (offline no show).** Gerar exige o serviço de voz (ver Decisões), mas tocar não: a stem fica em disco como qualquer outra.
-- **R8 (erros).** Sem internet ou serviço fora: erro claro, nada é gravado e a guia atual continua ativa. Falha em uma fala: lista qual e não cria a stem pela metade.
+- **R7 (offline).** A voz é gerada no aparelho, sem internet (decisão do Fabiano em 01/01/2027: "pode ser offline, não precisa ser tão natural, contanto que fique bem inteligível"). Idioma: português do Brasil. A stem fica em disco como qualquer outra.
+- **R8 (erros).** Voz indisponível no aparelho: erro claro, nada é gravado e a guia atual continua ativa. Falha em uma fala: lista qual e não cria a stem pela metade.
 - **R9 (motor).** Nenhuma mudança no callback: a guia sintética é só mais uma stem. Manifesto novo campo sobe `format`; pacotes antigos abrem sem o campo (guia original ativa).
 
 ## Critérios de aceite (viram testes antes do código)
@@ -32,7 +32,6 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - Várias vozes ou idiomas por música (v1: um idioma por geração).
 - Gerar em tempo real durante o show.
 
-## Decisões a confirmar (recomendação em negrito)
-1. **Voz:** (a) **serviço de TTS na nuvem, chamado pela API do playvs** (mesmo padrão da geração de stems; custo de centavos por música, voz natural); (b) modelo offline no app (Piper, sem internet, voz mais robótica, +~60 MB por idioma).
-2. **Onde roda a mixagem da stem:** **no app/API, com o motor de stems já existente** (sem código novo no motor).
-3. **Idioma padrão:** **português**, opção de inglês no diálogo.
+## Decisões
+- Voz **offline** e idioma **português do Brasil** (Fabiano, 01/01/2027). Inteligível vale mais que natural.
+- Em aberto: qual motor offline (ver ADR-012 proposto): vozes do sistema (Windows SAPI, iOS AVSpeechSynthesizer), motor embutido (eSpeak NG, GPL) ou falas pré-gravadas para os nomes padrão.
