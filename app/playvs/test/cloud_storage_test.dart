@@ -369,6 +369,18 @@ void main() {
       expect(site.log.sublist(0, firstDelete).where((l) => l.contains('/confirm')), isNotEmpty);
     });
 
+    test('reduzir de novo (depois de cancelar) continua contando o que já está em FLAC: a barra não volta a 0%', () async {
+      await session.signIn('a@b.com', 'senha-correta');
+      site.files['Bateria.flac'] = List.generate(60, (i) => i);
+      site.files.remove('Bateria.wav');
+      final prog = <int>[];
+      await CloudStorage(session, engine: engineWithBridge())
+          .reduceSong('m1', p.join(tmp.path, 'trabalho3'), onProgress: (d, t) => prog.add(d * 100 ~/ t));
+      expect(prog.first, greaterThan(0));
+      expect(prog.first, lessThan(100));
+      expect(prog.last, 100);
+    });
+
     test('A6: se a conferência ou a conversão falha, o WAV fica na nuvem', () async {
       await session.signIn('a@b.com', 'senha-correta');
       final work = p.join(tmp.path, 'trabalho2');
