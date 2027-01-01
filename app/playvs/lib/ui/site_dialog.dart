@@ -371,10 +371,7 @@ class _SiteDialogState extends State<_SiteDialog> {
               Wrap(spacing: 10, runSpacing: 10, children: [for (final s in _filtered()) _card(s)]),
               const SizedBox(height: 8),
               for (final e in deps.downloads.active.entries)
-                Row(children: [
-                  Expanded(child: Text('Baixando "${e.value.title}"... ${(e.value.progress * 100).floor()}%', key: Key('site-percent-${e.key}'))),
-                  TextButton(key: Key('site-cancel-${e.key}'), onPressed: e.value.canCancel ? e.value.cancel.cancel : null, child: const Text('Cancelar')),
-                ]),
+                Text('Baixando "${e.value.title}"... ${(e.value.progress * 100).floor()}%', key: Key('site-percent-${e.key}')),
               if (_progress != null) LinearProgressIndicator(key: const Key('site-progress'), value: _progress),
               if (_busy && _cancel != null)
                 Align(
