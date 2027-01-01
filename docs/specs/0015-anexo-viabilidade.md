@@ -66,6 +66,18 @@ Premissa **a medir**: música de 4 min leva 20–60 s de GPU (L4/A10) mais 10–
 | 3 | Separação local no Windows (ONNX) | 2–3 semanas |
 | 4 | Perfil "melhor voz" (RoFormer), "sem voz/sem bateria" refinado | 1 semana |
 
+## 7b. Medição real na máquina do Fabiano (28/12/2026)
+RTX 5060 Ti 16 GB (Ryzen 5800X3D, 32 GB, Windows, sempre ligada), driver 621.24, torch 2.11.0+cu128, `audio-separator` 0.47.0, áudio **sintético** de 240 s (serve para tempo, não para qualidade):
+
+| Modelo | Execução | Separar 240 s | Pico VRAM | Stems |
+|---|---|---|---|---|
+| htdemucs | fria | 46,5 s (inclui aquecimento) | 781 MB | 4 |
+| htdemucs | quente | 12,4 s | 783 MB | 4 |
+| htdemucs_6s | fria | 12,7 s | 734 MB | 6 |
+| htdemucs_6s | quente | 13,1 s | 734 MB | 6 |
+
+Cerca de 13 s para 4 min de música (~18× tempo real) e < 1 GB de VRAM: **A1 (≤ 90 s) passa com folga**. Custo marginal: zero (energia). Armadilhas encontradas: (1) `pip install audio-separator[gpu]` troca o torch por uma versão **CPU**; o setup precisa reinstalar `torch==2.11.0+cu128` com `--force-reinstall --no-deps` (a causa provável da espera do bench no Modal); (2) `onnxruntime-gpu` pede CUDA 13, então modelos ONNX caem para CPU (não afeta Demucs, que roda no PyTorch); (3) a placa Blackwell exige PyTorch com CUDA ≥ 12.8; (4) o download do torch precisou de `--default-timeout 300 --retries 10`. Ainda falta a qualidade (escuta cega, A9/A13) com músicas reais.
+
 ## 8. Mudar o tom (R13)
 Viável no mesmo trabalho da GPU/CPU da nuvem. Bibliotecas: **Rubber Band** é GPL (só com licença comercial paga), então fora; **SoundTouch** é LGPL (aceitável ligada dinamicamente) e o **librosa/pyrubberband** dependem do Rubber Band. Opção a testar na fase 0: SoundTouch e reamostragem com compensação de tempo (`ffmpeg atempo` + `asetrate`), comparando em escuta cega. Gatilho de revisão do custo: se o crédito grátis do Modal acabar ou o preço da GPU subir mais de 50%, rever o ADR-010. Custo: segundos de CPU por stem, desprezível frente à separação. Melhor qualidade: mudar o tom por stem (voz separada soa melhor que a mixagem inteira), vantagem do fluxo de stems sobre o Moises em músicas já mixadas.
 
