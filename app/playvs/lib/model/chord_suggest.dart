@@ -571,30 +571,32 @@ ChordChart applyChordProposal(ChordChart? chart, ChordProposal proposal, {bool r
   for (final s in proposal.sections) {
     if (s.entryIndex >= 0) byEntry.putIfAbsent(s.entryIndex, () => []).add(s);
   }
-  final done = <String>{}; // definições já preenchidas (pelo nome)
+  // Definições já preenchidas. Pela própria seção, não pelo nome: duas seções de mesmo nome com
+  // compassos próprios (ex.: dois "Refrão") são definições diferentes, e a 2ª ficava sem acordes.
+  final done = <Section>{};
   final created = <Section>{}; // referências criadas ao separar uma seção que destoa
   final newSections = <Section>[];
   final original = out.sections;
   // Vazia ou não, decidido antes de preencher: a 1ª entrada preenche a definição das seguintes.
-  final emptyByName = <String, bool>{
-    for (final s in original) out.definitionOf(s).name: _sectionEmpty(out.definitionOf(s)),
+  final emptyByDef = <Section, bool>{
+    for (final s in original) out.definitionOf(s): _sectionEmpty(out.definitionOf(s)),
   };
   for (var i = 0; i < original.length; i++) {
     final entry = original[i];
     final props = byEntry[i] ?? const [];
     final def = out.definitionOf(entry);
-    final fill = replaceAll || (emptyByName[def.name] ?? true);
+    final fill = replaceAll || (emptyByDef[def] ?? true);
     // A R7 (seção que destoa) só vale onde os acordes podem mudar (R10).
     final distinct = fill ? props.where((p) => p.distinct).toList() : const <ProposedSection>[];
     void fillDef(ProposedSection p) {
-      if (done.contains(def.name)) return;
+      if (done.contains(def)) return;
       final bars = _barsOf(p, previous: replaceAll ? def.bars : null);
       if (def.lines.isEmpty) {
         def.lines = _linesOf(bars);
       } else {
         _fillInPlace(def, bars);
       }
-      done.add(def.name);
+      done.add(def);
     }
 
     if (distinct.isEmpty) {

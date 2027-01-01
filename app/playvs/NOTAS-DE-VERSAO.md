@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.24.1 – 01/01/2027
+- Acordes pelo áudio: corrigido o caso de seções de mesmo nome (ex.: dois "Refrão" com compassos próprios) em que só a primeira recebia acordes e as outras ficavam vazias.
+
 ## 0.24.0 – 01/01/2027
 - Guia sintética: na Montagem, o botão "Guia sintética" cria uma guia falada pelas suas seções. Uma voz animada em português do Brasil diz o nome de cada seção (Intro, Verso, Refrão...) um compasso antes dela, seguindo as mudanças de BPM, para qualquer nome que você tenha dado. A voz vem do site (precisa de internet e de conta só na hora de gerar); sem isso o app usa a voz do aparelho. A guia sintética sai 6 dB mais alta que a fala original, sem distorcer. A voz padrão é a Aoede. A guia original não é apagada: você escolhe qual das duas toca. Se mudar as seções ou o BPM, o diálogo avisa que está desatualizada e "Refazer" troca a guia. Precisa ser testada no Windows e no iPad.
 - Adicionar música: a biblioteca agora aparece em cartões compactos (com um quadro de capa no lugar da futura imagem do álbum). Música que já está na setlist fica desativada ("Na setlist"). Uma já baixada, mas fora da setlist, entra na hora sem baixar de novo.
