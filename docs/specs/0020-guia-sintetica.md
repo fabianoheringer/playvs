@@ -1,6 +1,6 @@
 # Spec 0020 — Guia sintética pelas seções
 
-Status: **Rascunho, aguardando aprovação do Fabiano** · Pedido do Fabiano em 01/01/2027 · Relacionadas: 0004 (Montagem), 0006 (seções pela guia), 0014 (multi-BPM), 0016 (stems FLAC na nuvem)
+Status: **Aguardando aprovação do Fabiano** (voz do sistema escolhida por ele em 01/01/2027) · Pedido do Fabiano em 01/01/2027 · Relacionadas: 0004 (Montagem), 0006 (seções pela guia), 0014 (multi-BPM), 0016 (stems FLAC na nuvem)
 
 ## Objetivo
 Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria uma **guia sintética** (voz gerada por IA) a partir das seções da música: cada nome de seção é falado **um compasso antes** de a seção começar. A guia original **não é apagada**: a música passa a ter duas guias e só uma fica ativa (trocar uma pela outra é ligar/desligar).
@@ -34,4 +34,7 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 
 ## Decisões
 - Voz **offline** e idioma **português do Brasil** (Fabiano, 01/01/2027). Inteligível vale mais que natural.
-- Em aberto: qual motor offline (ver ADR-012 proposto): vozes do sistema (Windows SAPI, iOS AVSpeechSynthesizer), motor embutido (eSpeak NG, GPL) ou falas pré-gravadas para os nomes padrão.
+- Motor: **vozes do sistema** (Windows SAPI, iOS AVSpeechSynthesizer), escolha do Fabiano em 01/01/2027. Descartados: eSpeak NG embutido (GPL) e falas pré-gravadas (só nomes padrão). Sem voz pt-BR instalada, o app explica onde instalar.
+- Guia ativa: campo `syntheticGuideActive` em `Song` (dados do app, não no manifesto). A guia que não está ativa fica no pacote com ganho mudo no mix; pacote sem o campo abre com a sintética ativa, se existir.
+- Desatualizada: assinatura (sha1) das falas e tempos gravada em `playvs-48k/guia-sintetica.assinatura`.
+- Testes de voz real (SAPI, AVSpeech) só em aparelho; a CI testa com voz falsa.

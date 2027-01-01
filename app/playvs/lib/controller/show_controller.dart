@@ -751,6 +751,19 @@ class ShowController extends ChangeNotifier {
     _mixChanged(song);
   }
 
+  /// Guia sintética ou original (spec 0020): só uma das duas toca; a outra continua no pacote.
+  void setSyntheticGuideActive(Song song, bool synthetic) {
+    if (mixLocked || song.syntheticGuideActive == synthetic) return;
+    song.syntheticGuideActive = synthetic;
+    _mixChanged(song);
+  }
+
+  /// Tira uma stem da música (para "Refazer" a guia sintética), sem apagar o arquivo.
+  void removeStem(Song song, String stemId) {
+    song.stems.removeWhere((x) => x.id == stemId);
+    song.mix.remove(stemId);
+  }
+
   void toggleSolo(Song song, String stemId) {
     if (mixLocked) return;
     final m = song.mixOf(stemId);

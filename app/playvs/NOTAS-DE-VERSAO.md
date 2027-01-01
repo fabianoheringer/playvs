@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.24.0 – 01/01/2027
+- Guia sintética: na Montagem, o botão "Guia sintética" cria uma guia falada pelas suas seções. Uma voz em português do Brasil diz o nome de cada seção (Intro, Verso, Refrão...) um compasso antes dela, seguindo as mudanças de BPM. A guia original não é apagada: você escolhe qual das duas toca. Se mudar as seções ou o BPM, o diálogo avisa que está desatualizada e "Refazer" troca a guia. A voz é a do aparelho e funciona sem internet; se o aparelho não tiver voz em português, o app diz onde instalar. Precisa ser testada no Windows e no iPad.
+
 ## 0.23.18 – 31/12/2026
 - Setlist: mudar o tom de uma música agora muda também o áudio. Depois de escolher o tom (de −6 a +6), o app prepara a versão no aparelho (mostra "preparando", com Cancelar) e no show toca o arquivo pronto. Voz e instrumentos mudam de tom; bateria, click, guia e pad ficam como estão. Se o tom não estiver preparado, o Palco avisa e não carrega a música: toque em "Preparar tom" na Setlist antes do show. Músicas que já estavam com tom mudado precisam ser preparadas uma vez.
 

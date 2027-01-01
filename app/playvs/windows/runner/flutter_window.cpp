@@ -6,6 +6,9 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "system_voice.h"
+#include <flutter/encodable_value.h>
+#include <string>
 
 namespace {
 
@@ -39,6 +42,45 @@ bool FlutterWindow::OnCreate() {
   window_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "playvs/janela",
       &flutter::StandardMethodCodec::GetInstance());
+  voice_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "playvs/voz",
+      &flutter::StandardMethodCodec::GetInstance());
+  voice_channel_->SetMethodCallHandler(
+      [](const flutter::MethodCall<flutter::EncodableValue>& call,
+         std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() != "falar") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+        if (!args) {
+          result->Error("argumentos", "faltam os argumentos");
+          return;
+        }
+        auto text = args->find(flutter::EncodableValue("texto"));
+        auto path = args->find(flutter::EncodableValue("caminho"));
+        if (text == args->end() || path == args->end() ||
+            !std::holds_alternative<std::string>(text->second) ||
+            !std::holds_alternative<std::string>(path->second)) {
+          result->Error("argumentos", "texto e caminho sao obrigatorios");
+          return;
+        }
+        auto widen = [](const std::string& u8) {
+          int n = ::MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, nullptr, 0);
+          std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+          if (n > 1) ::MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, &w[0], n);
+          return w;
+        };
+        const std::string err = SpeakToWav(widen(std::get<std::string>(text->second)),
+                                           widen(std::get<std::string>(path->second)));
+        if (err.empty()) {
+          result->Success();
+        } else if (err == "sem_voz") {
+          result->Error("sem_voz", "sem voz pt-BR");
+        } else {
+          result->Error("falha", err);
+        }
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -55,6 +97,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   window_channel_ = nullptr;
+  voice_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

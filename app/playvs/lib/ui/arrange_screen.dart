@@ -19,6 +19,7 @@ import '../model/guide_sections.dart';
 import 'chord_audio_dialog.dart';
 import 'chord_paste_dialog.dart';
 import 'guide_sections_dialog.dart';
+import 'synthetic_guide_dialog.dart';
 import 'lyrics_panel.dart';
 import '../storage/cloud_storage.dart';
 import '../storage/site_session.dart';
@@ -599,6 +600,17 @@ class _ArrangeScreenState extends State<ArrangeScreen> {
                 onPressed: guideStemOf(song) == null || c.isPlaying ? null : () => _suggestFromGuide(song, d ?? _fromAnalysis(song)),
                 icon: const Icon(Icons.record_voice_over),
                 label: const Text('Seções'),
+              ),
+            ),
+            Tooltip(
+              message: c.isPlaying
+                  ? 'Pare a música para criar a guia sintética'
+                  : 'Guia sintética: uma voz fala o nome de cada seção um compasso antes dela',
+              child: OutlinedButton.icon(
+                key: const Key('arrange-synthetic-guide'),
+                onPressed: () => showSyntheticGuideDialog(context, c, song, d ?? _fromAnalysis(song)),
+                icon: const Icon(Icons.campaign),
+                label: const Text('Guia sintética'),
               ),
             ),
             if (dirty) ...[
