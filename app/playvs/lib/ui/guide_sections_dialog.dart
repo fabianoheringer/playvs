@@ -12,6 +12,7 @@ import '../model/app_data.dart';
 import '../model/chord_chart.dart';
 import '../model/guide_audio.dart';
 import '../model/guide_sections.dart';
+import '../model/mix.dart' show kSyntheticGuideId;
 import '../model/speech_model.dart';
 import 'theme.dart';
 
@@ -44,7 +45,7 @@ class GuideAnalysisDeps {
 /// A stem guia da música, ou nula.
 StemInfo? guideStemOf(Song song) {
   for (final s in song.stems) {
-    if (s.role == 'guide') return s;
+    if (s.role == 'guide' && s.id != kSyntheticGuideId) return s; // a sintética fala o que já está nas seções
   }
   return null;
 }

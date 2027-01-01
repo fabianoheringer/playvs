@@ -3,9 +3,11 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
-## 0.23.19 – 01/01/2027
+## 0.24.0 – 01/01/2027
+- Guia sintética: na Montagem, o botão "Guia sintética" cria uma guia falada pelas suas seções. Uma voz animada em português do Brasil diz o nome de cada seção (Intro, Verso, Refrão...) um compasso antes dela, seguindo as mudanças de BPM, para qualquer nome que você tenha dado. A voz vem do site (precisa de internet e de conta só na hora de gerar); sem isso o app usa a voz do aparelho. A guia sintética sai 6 dB mais alta que a fala original, sem distorcer. A voz padrão é a Aoede. A guia original não é apagada: você escolhe qual das duas toca. Se mudar as seções ou o BPM, o diálogo avisa que está desatualizada e "Refazer" troca a guia. Precisa ser testada no Windows e no iPad.
 - Adicionar música: a biblioteca agora aparece em cartões compactos (com um quadro de capa no lugar da futura imagem do álbum). Música que já está na setlist fica desativada ("Na setlist"). Uma já baixada, mas fora da setlist, entra na hora sem baixar de novo.
 - Downloads em segundo plano, até 4 ao mesmo tempo: dá para adicionar várias músicas e até fechar a janela. Cada música mostra a porcentagem e uma barra fina no próprio cartão ("Baixando... 42%"). Os downloads seguem mesmo se você der play numa música.
+- Criar música: a barra de progresso agora é uma só, em porcentagem, e não volta a zero no meio.
 
 ## 0.23.18 – 31/12/2026
 - Setlist: mudar o tom de uma música agora muda também o áudio. Depois de escolher o tom (de −6 a +6), o app prepara a versão no aparelho (mostra "preparando", com Cancelar) e no show toca o arquivo pronto. Voz e instrumentos mudam de tom; bateria, click, guia e pad ficam como estão. Se o tom não estiver preparado, o Palco avisa e não carrega a música: toque em "Preparar tom" na Setlist antes do show. Músicas que já estavam com tom mudado precisam ser preparadas uma vez.
