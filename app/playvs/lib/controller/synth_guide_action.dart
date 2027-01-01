@@ -51,7 +51,8 @@ Future<SynthGuideResult> createSyntheticGuide(
 }) async {
   if (c.isPlaying) throw const SynthGuideError('Pare a música antes de criar a guia sintética.');
   c.unifyTiming(song, chart);
-  final cues = planGuideCues(chart);
+  final planWarnings = <String>[];
+  final cues = planGuideCues(chart, warnings: planWarnings);
   if (cues.isEmpty) throw const SynthGuideError('A música não tem seções. Crie as seções na Montagem primeiro.');
   final frames = song.frames;
   if (frames <= 0) throw const SynthGuideError('A música ainda não foi carregada.');
@@ -77,7 +78,7 @@ Future<SynthGuideResult> createSyntheticGuide(
     StemInfo(id: kSyntheticGuideId, file: '$kConvertedDir/$name', role: 'guide', bus: 0, channels: 1),
   ]);
   _removeOldFiles(dir, keep: name);
-  return SynthGuideResult(r.warnings, cues.length);
+  return SynthGuideResult([...planWarnings, ...r.warnings], cues.length);
 }
 
 /// `guia-sintetica.wav` se livre; senão `guia-sintetica-2.wav`, `-3`...

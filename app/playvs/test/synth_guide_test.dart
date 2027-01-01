@@ -36,7 +36,7 @@ class FakeVoice {
 
 void main() {
   test('A1: a fala começa um compasso antes de cada seção (120 BPM, 4/4: compasso de 2 s)', () {
-    final cues = planGuideCues(chart(inicio: '4'));
+    final cues = planGuideCues(chart(inicio: '4'), count: false);
     expect([for (final c in cues) c.text], ['Intro', 'Verso', 'Refrao']);
     // Intro no compasso 0 (4 s): um compasso antes é 2 s. Verso no compasso 2 (8 s): 6 s.
     expect([for (final c in cues) c.startSeconds], [2, 6, 14]);
@@ -45,7 +45,7 @@ void main() {
   });
 
   test('sem pré-contagem a 1ª fala começa em 0 e fica marcada', () {
-    final cues = planGuideCues(chart());
+    final cues = planGuideCues(chart(), count: false);
     expect(cues.first.startSeconds, 0);
     expect(cues.first.clipped, isTrue);
     expect(cues.first.sectionSeconds, 0);
@@ -53,7 +53,7 @@ void main() {
 
   test('A2: com mudança de BPM o compasso anterior segue o mapa de tempo', () {
     final c = chart(inicio: '4')..tempoChanges = const [TempoChange(2, 60)];
-    final cues = planGuideCues(c);
+    final cues = planGuideCues(c, count: false);
     // Verso começa no compasso 2 (8 s), onde passa a 60 BPM; o compasso anterior ainda é a 120.
     expect(cues[1].startSeconds, 6);
     // Refrão no compasso 6: 8 s + 4 compassos de 4 s = 24 s; a fala entra no compasso 5 (20 s).
@@ -63,13 +63,13 @@ void main() {
 
   test('repetição da seção vira "Verso 2"', () {
     final c = ChordChart.parse('bpm: 120\ncompasso: 4/4\ninicio: 4\n[Verso x2]\n| G | D |\n');
-    final cues = planGuideCues(c);
+    final cues = planGuideCues(c, count: false);
     expect([for (final x in cues) x.text], ['Verso', 'Verso 2']);
   });
 
   test('A1: a fala é posta na amostra certa da stem', () async {
     final v = FakeVoice();
-    final r = await renderSynthGuide(planGuideCues(chart(inicio: '4')), v.speak, frameOf(20));
+    final r = await renderSynthGuide(planGuideCues(chart(inicio: '4'), count: false), v.speak, frameOf(20));
     expect(r.samples.length, frameOf(20));
     expect(r.samples[frameOf(2) - 1], 0);
     expect(r.samples[frameOf(2)], greaterThan(0));
@@ -80,11 +80,11 @@ void main() {
 
   test('A3: fala maior que o compasso acelera até 15% e nunca invade a anterior', () async {
     // Compasso de 2 s; a fala dura 2,2 s: cabe acelerando 10%.
-    var r = await renderSynthGuide(planGuideCues(chart(inicio: '4')), FakeVoice(seconds: 2.2).speak, frameOf(20));
+    var r = await renderSynthGuide(planGuideCues(chart(inicio: '4'), count: false), FakeVoice(seconds: 2.2).speak, frameOf(20));
     expect(r.samples[frameOf(2)], greaterThan(0));
     expect(r.samples[frameOf(4) - 1], greaterThan(0)); // termina junto da seção
     // 3 s: nem com 15% cabe; termina na seção, começa antes, mas não passa da fala anterior.
-    r = await renderSynthGuide(planGuideCues(chart(inicio: '4')), FakeVoice(seconds: 3).speak, frameOf(20));
+    r = await renderSynthGuide(planGuideCues(chart(inicio: '4'), count: false), FakeVoice(seconds: 3).speak, frameOf(20));
     final intro = r.placements.first, verso = r.placements[1];
     expect(verso.endFrame <= frameOf(8), isTrue);
     expect(verso.startFrame >= intro.endFrame, isTrue);
@@ -94,16 +94,16 @@ void main() {
   test('A4: nomes iguais geram a voz uma vez só', () async {
     final c = ChordChart.parse('bpm: 120\ncompasso: 4/4\ninicio: 4\n[Verso x3]\n| G | D |\n');
     final v = FakeVoice(seconds: 0.3);
-    await renderSynthGuide(planGuideCues(c), v.speak, frameOf(30));
+    await renderSynthGuide(planGuideCues(c, count: false), v.speak, frameOf(30));
     expect(v.calls.toSet().length, v.calls.length);
     final again = FakeVoice();
-    await renderSynthGuide(planGuideCues(chart(inicio: '4')), again.speak, frameOf(20));
+    await renderSynthGuide(planGuideCues(chart(inicio: '4'), count: false), again.speak, frameOf(20));
     expect(again.calls, ['Intro', 'Verso', 'Refrao']);
   });
 
   test('A7: falha da voz não devolve stem pela metade', () async {
     final v = FakeVoice(failOn: 'Verso');
-    expect(renderSynthGuide(planGuideCues(chart(inicio: '4')), v.speak, frameOf(20)),
+    expect(renderSynthGuide(planGuideCues(chart(inicio: '4'), count: false), v.speak, frameOf(20)),
         throwsA(isA<SynthGuideError>().having((e) => e.message, 'mensagem', contains('Verso'))));
   });
 
@@ -111,7 +111,7 @@ void main() {
     final c = ChordChart.parse('bpm: 120\ncompasso: 4/4\ninicio: 4\n[---]\n| G |\n');
     expect(spokenName('---', 3), 'Seção 3');
     expect(spokenName('Pré-refrão', 1), 'Pré-refrão');
-    expect(planGuideCues(c).single.text, 'Seção 1');
+    expect(planGuideCues(c, count: false).single.text, 'Seção 1');
   });
 
   test('guia sintética sai +6 dB mais alta, sem passar de 1,0 nos picos', () {
@@ -133,8 +133,70 @@ void main() {
 
   test('o WAV da guia leva o ganho: fala de 0,2 sai em 0,4', () async {
     Future<Float64List> fala(String t) async => Float64List(frameOf(0.5))..fillRange(0, frameOf(0.5), 0.2);
-    final r = await renderSynthGuide(planGuideCues(chart(inicio: '4')), fala, frameOf(20));
+    final r = await renderSynthGuide(planGuideCues(chart(inicio: '4'), count: false), fala, frameOf(20));
     expect(r.samples[frameOf(2) + 100], closeTo(0.4, 0.005));
     expect(r.samples.reduce((a, b) => a > b ? a : b), lessThan(1.0));
+  });
+
+  group('contagem no início (spec 0020, R3a)', () {
+    // 120 BPM em 4/4: compasso de 2 s, tempo de 0,5 s.
+    List<(String, double)> at(List<GuideCue> cues) => [for (final c in cues) (c.text, c.startSeconds)];
+
+    test('com 2 ou mais compassos livres: nome da 1ª seção um compasso antes e "Um, Dois, Três, Quatro" no compasso da contagem', () {
+      final cues = planGuideCues(chart(inicio: '8')); // 4 compassos antes da música
+      expect(at(cues).take(6), [('Intro', 4.0), ('Um', 6.0), ('Dois', 6.5), ('Três', 7.0), ('Quatro', 7.5), ('Verso', 10.0)]);
+      expect(cues[1].count, isTrue);
+      expect(cues[5].count, isFalse);
+      expect(cues[1].windowSeconds, closeTo(0.47, 1e-9)); // até o próximo tempo, com 30 ms de folga
+    });
+
+    test('com só um compasso livre o nome toma o tempo 1: "Intro, Dois, Três, Quatro"', () {
+      final cues = planGuideCues(chart(inicio: '2'));
+      expect(at(cues).take(4), [('Intro', 0.0), ('Dois', 0.5), ('Três', 1.0), ('Quatro', 1.5)]);
+      expect(cues[0].count, isTrue);
+      expect(cues.length, 6); // + Verso e Refrão
+    });
+
+    test('3/4 conta três tempos; 6 pulsos contam até Seis', () {
+      final c3 = ChordChart.parse('bpm: 120\ncompasso: 3/4\ninicio: 6\n[Intro]\n| G | D |\n');
+      expect([for (final c in planGuideCues(c3)) c.text], ['Intro', 'Um', 'Dois', 'Três']);
+      final c6 = ChordChart.parse('bpm: 120\ncompasso: 6/4\ninicio: 6\n[Intro]\n| G | D |\n');
+      expect([for (final c in planGuideCues(c6)) c.text], ['Intro', 'Um', 'Dois', 'Três', 'Quatro', 'Cinco', 'Seis']);
+    });
+
+    test('música que começa direto no compasso 1: sem contagem, com aviso', () {
+      final w = <String>[];
+      final cues = planGuideCues(chart(inicio: '1'), warnings: w);
+      expect(cues.any((c) => c.count), isFalse);
+      expect(w.single, contains('não há espaço para a contagem'));
+    });
+
+    test('mudança de BPM antes da música: os tempos seguem o mapa', () {
+      final c = chart(inicio: '8')..tempoChanges = const [TempoChange(1, 60)];
+      // Nada muda antes do compasso 0, então a contagem continua a 120 BPM.
+      expect(at(planGuideCues(c))[2], ('Dois', 6.5));
+    });
+
+    test('o ataque de cada número cai no tempo e a fala longa é encurtada sem passar por cima do próximo', () async {
+      // 240 BPM: tempo de 0,25 s; a fala dura 0,5 s. Acelera 1,6x (0,3125 s) e corta na janela de 0,22 s.
+      final c = ChordChart.parse('bpm: 240\ncompasso: 4/4\ninicio: 4\n[Intro]\n| G | D |\n');
+      final r = await renderSynthGuide(planGuideCues(c), FakeVoice(seconds: 0.5).speak, frameOf(10));
+      final counts = r.placements.where((p) => ['Um', 'Dois', 'Três', 'Quatro'].contains(p.text)).toList();
+      expect(counts, hasLength(4));
+      // Bar 0 às 4 s, compasso de 1 s: a contagem começa em 3 s, tempos a cada 0,25 s.
+      for (var k = 0; k < 4; k++) {
+        expect(counts[k].startFrame, frameOf(3 + 0.25 * k));
+        if (k > 0) expect(counts[k - 1].endFrame <= counts[k].startFrame, isTrue);
+      }
+      expect(r.warnings.any((w) => w.contains('rápida demais')), isTrue);
+      expect(r.samples[frameOf(3) - 1], 0); // nada antes do 1º tempo
+    });
+
+    test('BPM lento: a fala de contagem sai inteira, sem corte', () async {
+      final r = await renderSynthGuide(planGuideCues(chart(inicio: '8')), FakeVoice(seconds: 0.3).speak, frameOf(20));
+      final um = r.placements.firstWhere((p) => p.text == 'Um');
+      expect(um.endFrame - um.startFrame, frameOf(0.3));
+      expect(r.warnings, isEmpty);
+    });
   });
 }

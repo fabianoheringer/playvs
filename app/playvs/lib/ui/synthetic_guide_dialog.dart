@@ -159,7 +159,7 @@ class _SyntheticGuideDialogState extends State<SyntheticGuideDialog> {
     final has = hasSyntheticGuide(song);
     final stale = syntheticGuideStale(song, widget.chart);
     final hasOriginal = song.stems.any((s) => s.role == 'guide' && s.id != 'guia-sintetica');
-    final nSections = planGuideCues(widget.chart).length;
+    final nSections = widget.chart.timeline().sections.length;
     return AlertDialog(
       title: const Text('Guia sintética'),
       content: SizedBox(

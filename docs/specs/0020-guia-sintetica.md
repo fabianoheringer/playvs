@@ -9,6 +9,7 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - **R1 (botão).** Montagem: "Criar guia sintética", ligado só com ao menos uma seção e BPM/compasso definidos. Sem seções, diz o motivo.
 - **R2 (fala).** Uma fala por seção, com o nome dela ("Verso 2", "Refrão", "Ponte"). O texto vem do nome da seção; o idioma vem de uma opção (português por padrão). Seções repetidas com o mesmo nome reutilizam a mesma fala gerada.
 - **R3 (tempo).** A fala começa no início do compasso anterior ao da seção (1ª seção no compasso 1: a fala entra na pré-contagem; sem pré-contagem, começa no tempo 0 e avisa). Usa o mapa de BPM da música (`tempoChanges`, spec 0014) para converter compasso em amostra. Fala mais longa que o compasso: acelera até 15%; se ainda não couber, termina junto com o início da seção, sem passar por cima da fala anterior.
+- **R3a (contagem).** No início da música a voz **conta os tempos** do compasso logo antes da 1ª seção, um número por tempo do click ("Um, Dois, Três, Quatro" em 4/4; "Um, Dois, Três" em 3/4; em compasso de 6 pulsos, até "Seis"). O nome da 1ª seção vai para o compasso anterior ao da contagem. Se só cabe um compasso antes da música, o nome toma o tempo 1 ("Intro, Dois, Três, Quatro"). O começo de cada número cai no tempo (silêncio inicial aparado); se a fala é maior que o tempo ela é acelerada até 1,6x e, se ainda for maior, cortada com um fade, nunca por cima da seguinte. Se nem um compasso cabe (a música começa direto no compasso 1), não há contagem e o app avisa. Pedido do Fabiano em 01/01/2027.
 - **R4 (stem).** O resultado é uma stem nova (papel `guide`, nome "Guia sintética"), 48 kHz, FLAC 24 bits como as demais (spec 0016), alinhada ao início da música. Vai para a biblioteca na nuvem como qualquer stem (sem cópia local duplicada).
 - **R4a (ganho).** A guia sintética sai **+6 dB** sobre a fala normalizada (pedido do Fabiano, 01/01/2027), gravada no próprio WAV com limitador de joelho suave (linear até 0,7, teto em 0,99), sem distorção nos picos. Guias já criadas precisam de "Refazer" para pegar o ganho.
 - **R5 (ativa).** Cada música guarda qual guia está ativa (`guideActive`: original ou sintética). A inativa fica muda no motor (ganho 0), sem sair do pacote. A troca aparece no Palco/Mixer e na Montagem; vale para a música toda.
@@ -25,6 +26,7 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - A4. Dois nomes iguais geram a voz uma vez só (contador do gerador falso).
 - A5. Trocar a guia ativa muda só o ganho das duas stems; as duas continuam no pacote; pacote antigo abre com a original ativa.
 - A11. Ganho: fala de 0,2 sai em ~0,4 (+6 dB) e nenhum pico passa de 1,0.
+- A12. Contagem: com 4 compassos livres a 120 BPM 4/4 os números caem em 6,0, 6,5, 7,0 e 7,5 s e o nome em 4,0 s; com 1 compasso livre o nome toma o tempo 1; em 3/4 são três números; sem espaço não há contagem e há aviso; a 240 BPM o ataque de cada número cai no tempo e nenhum passa da janela.
 - A6. Refazer substitui a stem anterior (uma só guia sintética); editar seção marca "desatualizada".
 - A9. Site: cache (2ª fala igual não chama o Google), limite diário por conta, texto e voz inválidos recusados, Google fora do ar devolve 502 sem guardar nada.
 - A10. App: o pedido leva o token da conta; sem o site, a geração usa a voz do aparelho inteira; falha do site no meio da geração é erro.
@@ -32,6 +34,7 @@ Algumas guias que vêm nas multitracks são ruins. Um botão na Montagem cria um
 - A8. Checklist de tempo real sem mudança; ABI e cabeçalho C passam.
 
 ## Fora do escopo
+- Dar um compasso de contagem a músicas que começam direto no compasso 1 (exige mexer em todas as stems ou no motor; ver a análise de custo na thread de 01/01/2027).
 - Contagem ("1, 2, 3, 4") e fala de troca de acorde ou letra.
 - Clonar a voz da guia original.
 - Várias vozes ou idiomas por música (v1: um idioma por geração).

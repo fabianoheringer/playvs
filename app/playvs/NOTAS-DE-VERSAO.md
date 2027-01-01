@@ -3,6 +3,9 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.24.2 – 01/01/2027
+- Guia sintética: agora ela também faz a contagem no início da música. No compasso logo antes da primeira seção a voz conta um número por tempo do click ("Um, Dois, Três, Quatro" em 4/4; "Um, Dois, Três" em 3/4), e o nome da primeira seção é falado no compasso anterior. Se só houver um compasso antes da música, o nome toma o lugar do "Um" ("Intro, Dois, Três, Quatro"). Em BPM muito alto as falas são encurtadas para caber no tempo. Músicas que começam direto no compasso 1 não têm espaço para a contagem, e o app avisa. Use "Refazer" para pegar a contagem em guias já criadas.
+
 ## 0.24.0 – 01/01/2027
 - Guia sintética: na Montagem, o botão "Guia sintética" cria uma guia falada pelas suas seções. Uma voz animada em português do Brasil diz o nome de cada seção (Intro, Verso, Refrão...) um compasso antes dela, seguindo as mudanças de BPM, para qualquer nome que você tenha dado. A voz vem do site (precisa de internet e de conta só na hora de gerar); sem isso o app usa a voz do aparelho. A guia sintética sai 6 dB mais alta que a fala original, sem distorcer. A voz padrão é a Aoede. A guia original não é apagada: você escolhe qual das duas toca. Se mudar as seções ou o BPM, o diálogo avisa que está desatualizada e "Refazer" troca a guia. Precisa ser testada no Windows e no iPad.
 - Adicionar música: a biblioteca agora aparece em cartões compactos (com um quadro de capa no lugar da futura imagem do álbum). Música que já está na setlist fica desativada ("Na setlist"). Uma já baixada, mas fora da setlist, entra na hora sem baixar de novo.
