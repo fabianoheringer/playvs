@@ -4,7 +4,7 @@ Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o ap
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
 ## 0.23.19 – 01/01/2027
-- Adicionar música: a biblioteca agora aparece em cartões compactos (com um quadro de capa no lugar da futura imagem do álbum). Música que já está no app fica desativada ("Já adicionada"), para não baixar de novo.
+- Adicionar música: a biblioteca agora aparece em cartões compactos (com um quadro de capa no lugar da futura imagem do álbum). Música que já está na setlist fica desativada ("Na setlist"). Uma já baixada, mas fora da setlist, entra na hora sem baixar de novo.
 - Downloads em segundo plano, até 4 ao mesmo tempo: dá para adicionar várias músicas e até fechar a janela. Cada música mostra a porcentagem e uma barra fina no próprio cartão ("Baixando... 42%"). Os downloads seguem mesmo se você der play numa música.
 
 ## 0.23.18 – 31/12/2026

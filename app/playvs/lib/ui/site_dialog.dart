@@ -280,8 +280,12 @@ class _SiteDialogState extends State<_SiteDialog> {
     if (title != null) _say('Criada e na setlist: "$title".');
   }
 
-  /// Já está no app (baixada antes): o cartão fica desativado para não baixar de novo.
-  bool _inApp(LibrarySong s) => widget.c.songWithCloudId(s.info.id) != null;
+  /// Já está na setlist aberta: o cartão fica desativado. Música baixada antes, mas fora da setlist,
+  /// continua ativa e entra na hora, sem baixar de novo.
+  bool _inSetlist(LibrarySong s) {
+    final have = widget.c.songWithCloudId(s.info.id);
+    return have != null && widget.c.isInSetlist(have);
+  }
 
   List<LibrarySong> _filtered() {
     final q = _search.text.trim().toLowerCase();
@@ -294,7 +298,7 @@ class _SiteDialogState extends State<_SiteDialog> {
   }
 
   Widget _card(LibrarySong s) {
-    final done = _inApp(s);
+    final done = _inSetlist(s);
     final dl = deps.downloads.active[s.info.id];
     final reducing = _reducingId == s.info.id;
     final off = done || s.bytes == 0 || dl != null;
@@ -304,7 +308,7 @@ class _SiteDialogState extends State<_SiteDialog> {
         : reducing
             ? 'Reduzindo...${p == null ? '' : ' ${(p * 100).floor()}%'}'
             : done
-                ? 'Já adicionada'
+                ? 'Na setlist'
                 : s.bytes == 0
                     ? 'Sem stems prontos no site'
                     : [
