@@ -1,6 +1,8 @@
 import { cors, corpo, erro, json, texto } from './http';
 import { dropboxReal, type Dropbox } from './dropbox';
 import { handleFiles, usoDe } from './files';
+import { handlePads } from './pads';
+import { handleVoz, vozGoogle, type Voz } from './voz';
 import { handleSongs } from './songs';
 import { confereSenha, hashSenha, hashToken, iguais, novoToken } from './auth';
 
@@ -11,8 +13,11 @@ export interface Env {
   DROPBOX_ACCESS_CODE?: string;
   /** "desligado" suspende o bloqueio por senhas erradas (só para testes; ver wrangler.toml). Qualquer outro valor mantém o bloqueio. */
   BLOQUEIO_LOGIN?: string;
+  /** Chave do Google Cloud Text-to-Speech (segredo; spec 0020). */
+  GOOGLE_TTS_KEY?: string;
   /** Só para testes. */
   dropbox?: Dropbox;
+  voz?: Voz;
 }
 
 const dropboxDe = (env: Env): Dropbox | null => env.dropbox ?? (env.DROPBOX_ACCESS_CODE ? dropboxReal(env.DROPBOX_ACCESS_CODE) : null);
@@ -105,8 +110,13 @@ async function admin(request: Request, db: D1Database, pathname: string, eu: Usu
   if (eu.papel !== 'admin') return erro(403, 'proibido');
   if (pathname === '/api/admin/users') {
     if (request.method === 'GET') {
-      const r = await db.prepare('SELECT id, email, nome, papel, ativo, criado_em FROM usuarios ORDER BY criado_em').all<Usuario>();
-      return json({ usuarios: r.results.map(publico) });
+      const r = await db.prepare('SELECT id, email, nome, papel, ativo, criado_em, quota_bytes FROM usuarios ORDER BY criado_em').all<Usuario & { quota_bytes: number }>();
+      const usuarios = await Promise.all(r.results.map(async (u) => ({
+        ...publico(u),
+        usadoBytes: await usoDe(db, u.id),
+        quotaBytes: u.papel === 'admin' ? null : u.quota_bytes,
+      })));
+      return json({ usuarios });
     }
     if (request.method === 'POST') {
       const b = await corpo(request);
@@ -157,7 +167,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
         db = 'erro';
       }
     }
-    return json({ ok: true, servico: 'playtracks-api', db });
+    // Só diz se a voz está ligada (nunca a chave): ajuda a achar segredo cadastrado no lugar errado.
+    return json({ ok: true, servico: 'playtracks-api', db, voz: env.voz || env.GOOGLE_TTS_KEY?.trim() ? 'configurada' : 'sem_chave' });
   }
   if (!pathname.startsWith('/api/')) return erro(404, 'not_found');
   const db = env.DB;
@@ -177,7 +188,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   if (!eu) return erro(401, 'nao_autenticado');
   if (pathname === '/api/me' && request.method === 'GET') {
     const q = await db.prepare('SELECT quota_bytes FROM usuarios WHERE id = ?').bind(eu.id).first<{ quota_bytes: number }>();
-    return json({ usuario: publico(eu), usadoBytes: await usoDe(db, eu.id), quotaBytes: q?.quota_bytes ?? 0 });
+    // quotaBytes null = sem limite (administrador).
+    return json({ usuario: publico(eu), usadoBytes: await usoDe(db, eu.id), quotaBytes: eu.papel === 'admin' ? null : (q?.quota_bytes ?? 0) });
   }
   if (pathname === '/api/logout' && request.method === 'POST') {
     const th = await hashToken((request.headers.get('authorization') ?? '').slice(7));
@@ -185,6 +197,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     return json({ ok: true });
   }
   if (pathname.startsWith('/api/admin/')) return admin(request, db, pathname, eu);
+  if (pathname === '/api/voz') return handleVoz(request, db, env.voz ?? (env.GOOGLE_TTS_KEY?.trim() ? vozGoogle(env.GOOGLE_TTS_KEY.trim()) : null), eu);
+  if (pathname === '/api/pads' || pathname.startsWith('/api/pads/')) return handlePads(request, db, dropboxDe(env), pathname, eu);
   if (/^\/api\/songs\/[^/]+\/(files(\/|$)|bundle$)/.test(pathname)) return handleFiles(request, db, dropboxDe(env), pathname, eu);
   if (pathname === '/api/songs' || pathname.startsWith('/api/songs/')) return handleSongs(request, db, pathname, eu, dropboxDe(env));
   return erro(404, 'not_found');

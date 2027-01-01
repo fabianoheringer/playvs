@@ -11,6 +11,8 @@
 #include <fstream>
 #include <numeric>
 
+#include "flac_reader.h"
+#include "flac_writer.h"
 #include "mp3_reader.h"
 #include "wav_reader.h"
 
@@ -141,10 +143,15 @@ pv_result convertFile(const std::string& srcUtf8, const std::string& dstUtf8, st
     if (error != nullptr) *error = why;
     return code;
   };
-  // Origem: WAV em qualquer taxa (R18) ou MP3 (R33), lidos aos pedaços do mesmo jeito.
+  // Destino .flac: só encodeFlacFile (envio à nuvem, spec 0016); a origem é um WAV de 48 kHz.
+  if (isFlacPath(dstUtf8)) return encodeFlacFile(srcUtf8, dstUtf8, error, cancel);
+  // Origem: WAV em qualquer taxa (R18), MP3 (R33) ou FLAC baixado da nuvem (spec 0016, R3), lidos
+  // aos pedaços do mesmo jeito.
   WavReader wav;
   Mp3Reader mp3;
+  FlacReader flac;
   const bool isMp3 = isMp3Path(srcUtf8);
+  const bool isFlac = isFlacPath(srcUtf8);
   struct {
     uint32_t sample_rate, channels;
     int64_t frames;
@@ -152,14 +159,17 @@ pv_result convertFile(const std::string& srcUtf8, const std::string& dstUtf8, st
   if (isMp3) {
     if (const pv_result r = mp3.open(srcUtf8); r != PV_OK) return fail(r, mp3.error());
     info = {mp3.info().sample_rate, mp3.info().channels, mp3.info().frames};
+  } else if (isFlac) {
+    if (const pv_result r = flac.open(srcUtf8); r != PV_OK) return fail(r, flac.error());
+    info = {flac.info().sample_rate, flac.info().channels, flac.info().frames};
   } else {
     if (const pv_result r = wav.open(srcUtf8.c_str(), true); r != PV_OK) return fail(r, wav.error());
     info = {wav.info().sample_rate, wav.info().channels, wav.info().frames};
   }
   auto readChunk = [&](float* dst, uint32_t frames, uint32_t* got) {
-    return isMp3 ? mp3.read(dst, frames, got) : wav.read(dst, frames, got);
+    return isMp3 ? mp3.read(dst, frames, got) : isFlac ? flac.read(dst, frames, got) : wav.read(dst, frames, got);
   };
-  auto readError = [&]() -> const std::string& { return isMp3 ? mp3.error() : wav.error(); };
+  auto readError = [&]() -> const std::string& { return isMp3 ? mp3.error() : isFlac ? flac.error() : wav.error(); };
   const Resampler rs(info.sample_rate, kTargetRate);
   if (!rs.ok()) return fail(PV_ERR_FORMAT, srcUtf8 + ": " + rs.error());
   // Já em 48 kHz (só MP3 chega aqui assim): copia, sem passar pelo filtro.

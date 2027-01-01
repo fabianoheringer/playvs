@@ -8,7 +8,7 @@
 
   class ErroZip extends Error {}
 
-  const ehAudio = (n) => /\.(wav|mp3)$/i.test(n);
+  const ehAudio = (n) => /\.(wav|mp3|flac)$/i.test(n);
   const ultimo = (n) => n.split(/[\\/]/).filter(Boolean).pop() || '';
 
   function sugereTipo(nome) {

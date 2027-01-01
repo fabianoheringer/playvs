@@ -3,6 +3,127 @@
 Da versão mais nova para a mais antiga. Cada item é escrito para quem usa o app no palco. O app
 mostra este arquivo na janela de versão (clique no número da versão, na barra de cima).
 
+## 0.24.2 – 01/01/2027
+- Guia sintética: agora ela também faz a contagem no início da música. No compasso logo antes da primeira seção a voz conta um número por tempo do click ("Um, Dois, Três, Quatro" em 4/4; "Um, Dois, Três" em 3/4), e o nome da primeira seção é falado no compasso anterior. Se só houver um compasso antes da música, o nome toma o lugar do "Um" ("Intro, Dois, Três, Quatro"). Músicas que começam direto no compasso 1 não têm espaço para a contagem, e o app avisa. Use "Refazer" para pegar a contagem em guias já criadas.
+- Guia sintética: a contagem fala os quatro números, um por tempo, também em BPM alto (medido a 144 BPM). Os números são pedidos ao Google mais rápidos e sem exclamação, cada um começa no tempo e a cauda soa por cima do seguinte; só se nem assim couber (BPM muito alto) ela passa para meio tempo (Um no tempo 1, Dois no 3). Nada é cortado, e nomes de seção encurtados não sobem mais de tom. Use "Refazer".
+- Seção "Contagem": se a primeira seção da música se chama Contagem, os números se espalham por ela com intervalo igual (um a cada 2 tempos quando tem 2 compassos ou mais), o último caindo um intervalo antes da seção seguinte, e a música passa a tocar a partir do "Início do 1º compasso", pulando o áudio que vem antes (nada é apagado). Na Montagem, o botão "Contagem aqui" cria a seção no ponto ouvido e já recua o Início do 1º compasso, sem mexer no ponto das outras seções; "Tirar Contagem" desfaz.
+- Acordes pelo áudio: corrigido o caso de seções de mesmo nome (ex.: dois "Refrão" com compassos próprios) em que só a primeira recebia acordes e as outras ficavam vazias.
+- Acordes pelo áudio: cada volta de uma seção repetida é ouvida separadamente. Se uma volta tem acordes realmente diferentes (ex.: último refrão um tom acima), ela ganha compassos próprios ("Refrão (2)") e mantém a letra; se são iguais, continua ligada à primeira. Pequenas variações não separam a volta.
+
+## 0.24.0 – 01/01/2027
+- Guia sintética: na Montagem, o botão "Guia sintética" cria uma guia falada pelas suas seções. Uma voz animada em português do Brasil diz o nome de cada seção (Intro, Verso, Refrão...) um compasso antes dela, seguindo as mudanças de BPM, para qualquer nome que você tenha dado. A voz vem do site (precisa de internet e de conta só na hora de gerar); sem isso o app usa a voz do aparelho. A guia sintética sai 6 dB mais alta que a fala original, sem distorcer. A voz padrão é a Aoede. A guia original não é apagada: você escolhe qual das duas toca. Se mudar as seções ou o BPM, o diálogo avisa que está desatualizada e "Refazer" troca a guia. Precisa ser testada no Windows e no iPad.
+- Adicionar música: a biblioteca agora aparece em cartões compactos (com um quadro de capa no lugar da futura imagem do álbum). Música que já está na setlist fica desativada ("Na setlist"). Uma já baixada, mas fora da setlist, entra na hora sem baixar de novo.
+- Downloads em segundo plano, até 4 ao mesmo tempo: dá para adicionar várias músicas e até fechar a janela. Cada música mostra a porcentagem e uma barra fina no próprio cartão ("Baixando... 42%"). Os downloads seguem mesmo se você der play numa música.
+- Criar música: a barra de progresso agora é uma só, em porcentagem, e não volta a zero no meio.
+
+## 0.23.18 – 31/12/2026
+- Setlist: mudar o tom de uma música agora muda também o áudio. Depois de escolher o tom (de −6 a +6), o app prepara a versão no aparelho (mostra "preparando", com Cancelar) e no show toca o arquivo pronto. Voz e instrumentos mudam de tom; bateria, click, guia e pad ficam como estão. Se o tom não estiver preparado, o Palco avisa e não carrega a música: toque em "Preparar tom" na Setlist antes do show. Músicas que já estavam com tom mudado precisam ser preparadas uma vez.
+
+## 0.23.17 – 31/12/2026
+- Pad e Click: "Criar Track" não envia mais a track para a biblioteca da nuvem. Ela fica só neste aparelho, na setlist local (os pads continuam indo para a coleção de pads). Músicas de pad que já subiram antes ficam na nuvem até você apagá-las pelo site (lixeira).
+- Pads da nuvem: aparece uma janela de progresso ("Baixando pads da nuvem: 3 de 12") que pode ser fechada, e o download segue ao fundo. Um pad que ainda está baixando aparece como "baixando" na aba e na lista do botão Pad, e liga sozinho quando chega, em vez de dizer que não existe. Se a internet cair, a janela diz quantos faltam e tem "Tentar de novo".
+- Palco: dois toques seguidos no botão Pad desligam, com fade, todos os pads ligados (um toque só continua abrindo a lista, que agora abre logo abaixo do botão).
+
+## 0.23.16 – 31/12/2026
+- Pads na nuvem: os pads que você carrega na aba Pad e Click sobem para a sua conta (numa coleção própria, separada das músicas) e aparecem em outros aparelhos ao abrir o app com internet. Apagar um pad apaga na nuvem e nos aparelhos. Só a sua conta vê os seus pads. Sem internet, o app toca com os pads que já estão no aparelho.
+- Enviar pads: além de WAV, agora aceita MP3 e FLAC (arquivo ou pasta com um arquivo por tom). No MP3 o silêncio que o codificador acrescenta no começo e no fim é aparado, para o loop não ter buraco.
+
+## 0.23.15 – 31/12/2026
+- Palco: novo botão **Pad**, ao lado de Continuar. Abre a lista de pads disponíveis; ligue até 4 ao mesmo tempo, cada um com seu volume. Eles tocam no tom da música (acompanham a transposição) em loop contínuo, sem parar nem mexer na música. A escolha fica salva em cada música.
+- Pad e Click: saiu o "Adicionar na Música" (agora é o botão Pad do Palco).
+- Pad e Click: o primeiro pad da lista já vem marcado. "Tocar" funciona no primeiro toque, o botão não vira mais "Aplicar", "Parar" fica ativo enquanto houver loop e tocar de novo substitui o loop anterior (não empilha tracks).
+- Pad e Click: o pad toca bem mais alto (mais 6 dB que a versão anterior, com limite de pico em −0,5 dBFS para não estourar). Tocar de novo logo depois de Parar funciona no primeiro toque (espera o motor terminar de recarregar). Trocar de aba com o pad tocando não zera mais nada: Tocar fica travado e Parar ativo, e a aba ganha destaque (ícone e cor) enquanto o pad e click toca. Tom, BPM e pads escolhidos também ficam ao voltar. Seção "Criar track" removida: o botão Criar Track fica ao lado de Parar. Enquanto toca, ficam travados Tocar, Criar Track, BPM, compasso, click e envio/apagar de pads; só Parar fica livre. Clicar em outro tom enquanto toca troca na hora: o atual sai com fade e o novo entra com fade. Para mudar o resto: Parar, mudar e Tocar.
+- Motor: camadas de pad em memória (até 60 s cada), mixadas por cima da música.
+
+## 0.23.14 – 31/12/2026
+- Pad e Click: o app não manda mais ganho de canal de uma música que não está carregada no motor (era o aviso "Ganho de PIANO não aplicado: PV_ERR_INVALID_ARG"). Se o aviso voltar, ele agora diz de qual música veio e o que o motor tem carregado.
+
+## 0.23.13 – 31/12/2026
+- Pad e Click: depois de tocar um pad, a música escolhida volta a ser carregada no motor e a setlist não fica com o loop do pad. Corrige a música que não tocava e o aviso "Ganho de PIANO não aplicado: PV_ERR_INVALID_ARG".
+
+## 0.23.12 – 31/12/2026
+- Montagem: novo botão "Detectar acordes", ao lado de "Tocar desta seção", que ouve as stems e escreve os acordes só da seção aberta (troca os que já estavam).
+- Acordes pelo áudio: corrigido o caso de várias seções ficarem sem acordes em músicas com mudança de BPM; a análise agora segue as mudanças de BPM.
+
+## 0.23.11 – 31/12/2026
+- Palco: no Solo Click, escolher uma seção que se repete (ex.: o 3º refrão) agora vai para a repetição que você tocou, não mais para a primeira.
+- Palco: duplo toque no cartão de outra música troca de música: a atual faz fade até o fim do compasso e a escolhida entra com fade. Segurar e arrastar o cartão muda a ordem (com a música parada).
+- Pad e Click: "Criar Track" agora grava 10 minutos do loop (antes parava no fim de 8 compassos).
+- Pad e Click: sem pad automático; é preciso carregar um pad. As camadas agora são uma lista suspensa.
+
+## 0.23.10 – 31/12/2026
+- Ao abrir o app (com internet), o BPM, o compasso e as mudanças de BPM de cada música são igualados com a nuvem: vale o que foi salvo por último, em qualquer aparelho.
+
+## 0.23.9 – 31/12/2026
+- Palco: o compasso onde o BPM muda aparece marcado na linha do tempo, em amarelo, com o BPM novo (ex.: "17 · 72 BPM").
+- Palco: música sem cifra também segue as mudanças de BPM na grade de compassos.
+- Montagem: mudar o BPM, o compasso ou as mudanças de BPM agora envia isso para a nuvem na hora (antes só ficava no aparelho e os outros não recebiam).
+- Saídas: a linha "Grade da cifra" lista as mudanças de BPM (compasso e BPM) e o compasso que está tocando.
+
+## 0.23.8 – 31/12/2026
+- Saídas: linha "Grade da cifra" (BPM, compassos e duração da cifra comparados com a duração da música), para achar por que a grade da timeline anda mais lenta que o áudio no iPad.
+
+## 0.23.7 – 31/12/2026
+- Saídas: linha "Cursor atrás do motor" (quanto o cursor da timeline fica atrás da posição real do áudio, em milissegundos, medido enquanto toca no Palco), para achar por que a timeline anda atrasada no iPad.
+
+## 0.23.6 – 30/12/2026
+- iPad: o app não achava o caminho do próprio contêiner (o sistema não informa o HOME), então os caminhos guardados das músicas ficavam velhos depois de atualizar e todas pareciam sumidas. Agora ele usa a pasta temporária do contêiner para corrigir o caminho, e as músicas devem voltar a ser encontradas.
+
+## 0.23.5 – 30/12/2026
+- iPad: a linha "Contêiner (iPad)" em Saídas agora sempre aparece e mostra o HOME do app; e, se o formato do HOME não for o esperado, o app ainda assim acha o contêiner atual para corrigir caminhos antigos das músicas depois de atualizar.
+
+## 0.23.4 – 30/12/2026
+- Pad e Click: tela mais enxuta. **Enviar pads** é um botão só (você escolhe arquivos WAV ou uma pasta) e "Levar para o app" ficou com **Criar Track** e **Adicionar na Música** (lista de músicas ao lado), um embaixo do outro.
+- Pad e Click: **Tocar** não cria mais música na setlist; só o Criar Track cria. A música temporária some ao parar.
+- Pad e Click: o compasso agora é digitado como X/X (4/4, 6/8...).
+- Pad e Click: trocar o tom ou o BPM com o loop tocando não corta; o som antigo faz fade out e o novo entra com fade in.
+
+## 0.23.3 – 30/12/2026
+- Saídas: duas linhas novas de diagnóstico, "Pastas das músicas" (quantas ainda existem no aparelho) e "Contêiner (iPad)" (se a pasta interna do app mudou desde a última abertura), para descobrir por que músicas somem depois de atualizar o app no iPad.
+- iPad: se o caminho guardado de uma música ficou velho depois de atualizar, o app agora procura a pasta dela dentro da pasta de dados de agora, e a música volta a tocar sem precisar remover e adicionar de novo.
+- Saídas: linha "Velocidade da posição" (tocando, depois de 10 s): mostra se a posição do motor e a do cursor andam na mesma velocidade do tempo real, para achar o atraso da timeline no iPad.
+- Saídas: tocar no aviso da faixa de cima abre a mensagem inteira (antes ela ficava cortada).
+
+## 0.23.2 – 30/12/2026
+- Palco, **Solo**: ao tocar de novo para voltar com uma seção marcada, o botão solta na hora e fica piscando "Indo…" até a música pular para a seção; assim dá para ver que o toque valeu.
+- Palco: o botão **Fade** saiu. Agora o botão **Parar** (segure 1 s) faz o fade out e para. O botão grande de tocar e a barra de espaço continuam parando na hora.
+- Palco: a faixa dos acordes ficou mais alta.
+- Pad e Click: corrigido o erro "não consegui apagar o arquivo, em uso" ao tocar de novo depois de enviar pads. Agora cada vez que você toca o loop é gerado do zero e a música "Pad e Click" anterior sai da setlist.
+
+## 0.23.1 – 30/12/2026
+- Pad e Click mudou: agora a aba tem duas seções, **Click** e **Pad**. Os tons são 24 botões grandes (12 maiores e 12 menores), como um octapad: tocar um botão já toca e, se estiver tocando, troca o tom. Dá para escolher várias camadas de pad (cada pad vira um canal) e o click continua um só.
+- Pad e Click: **Criar track Click + Pad** põe uma música nova na setlist só com o click e os pads. **Adicionar pad na música** acrescenta os canais de pad numa música que já existe, no tom dela (o do dia, se estiver transposta) e do tamanho dela, sem mexer nos outros canais. Com a conta entrada, sobe para a nuvem. A música precisa estar parada.
+- Palco: a linha do tempo agora se arrasta e dá zoom (pinça ou botões + e −) sem parar a música; o botão "Seguir" volta para o ponto que toca. Linhas de compasso em toda a altura, onda menor e centralizada, acorde em fonte menor.
+- Palco: com o Solo ligado, a seção na linha do tempo só é escolhida com toque duplo; ela fica marcada e a música pula para lá quando o Solo é desligado.
+- iPad: se os arquivos de uma música sumirem do aparelho (aconteceu depois de atualizar o app), o aviso agora diz isso e o que fazer (tirar da setlist e adicionar de novo), em vez de "manifesto ausente ou ilegível".
+
+## 0.23.0 – 30/12/2026
+- Palco: novo botão **Solo**. Um toque e a banda e a guia saem com fade, ficando só o click (e o pad). Com o Solo ligado, escolha uma seção em "Ir p/ Seção" e toque em Solo de novo: a música pula para essa seção no próximo compasso e a banda volta com fade, sem tirar o click do tempo. Serve para quando errar: tira num ponto e volta em outro.
+- Nova aba **Pad e Click**: escolha tom, maior ou menor, BPM e compasso e toque o click com um pad no tom, em loop, para tocar sem multitrack. Os pads vêm no app. "Enviar pad" traz um WAV seu (até 60 s) e "Enviar pasta de pads" traz um conjunto com um WAV por tom (ex.: Solara Pads).
+
+## 0.22.0 – 29/12/2026
+- Músicas na nuvem bem menores: os stems agora sobem em FLAC de 24 bits, sem perda de qualidade e sem atraso entre eles (cerca de 40% a 60% do tamanho de antes).
+- Novo botão "Reduzir músicas da nuvem" na janela "Adicionar música": troca os WAV que já estão na nuvem por FLAC, conferindo cada stem antes de apagar o WAV. Pode demorar; deixe o app aberto até acabar.
+- O app e o site aceitam arquivos FLAC ao criar uma música.
+
+## 0.21.2 – 29/12/2026
+- iPad: quando aparece um aviso de erro com caminho longo, agora ele mostra o motivo (antes o texto era cortado antes dele).
+
+## 0.21.1 – 29/12/2026
+- iPad: a barra de cima do sistema (hora, bateria) não cobre mais o menu Palco, Mixer, Setlist.
+- Saídas: nova linha "Velocidade do relógio" (1,0000 é normal), para achar por que a linha do tempo fica para trás do som no iPad.
+
+## 0.21.0 – 29/12/2026
+- Palco, botões de controle da música: **Loop** agora é um toque para repetir a seção que toca, sem parar, e outro toque para sair (saíram o "Segurar" e o "Seguir").
+- **Ir para Seção** (no lugar de "Seguir"): abre a lista das seções da música; a troca vem quando a seção que está tocando termina, não no próximo compasso. O mesmo vale ao tocar num bloco da linha do tempo.
+- **Continuar** (no lugar de "Final"): ao tocar, no fim da música só o click e a guia seguem repetindo a última seção, para uma preleção ou ministração. Tocando de novo, a banda volta e entra a próxima música da lista.
+
+## 0.20.0 – 28/12/2026
+- Login ao abrir: o app pede e-mail e senha da conta do PlayTracks antes de tudo. Só o primeiro acesso precisa de internet; depois a sessão fica guardada e o app abre e toca sem rede. Sair da conta (em Adicionar música) volta para essa tela.
+- "Adicionar música" não pede mais login: usa a conta de quem entrou.
+- Montagem: saiu o botão Sincronizar. Só existe Salvar: ao salvar, a cifra (seções, acordes e letras) vai para a nuvem e vale a que foi salva por último, no app ou na web, sem perguntar. Com internet, o app traz sozinho a cifra salva depois em outro aparelho ou na web ao abrir e ao entrar no Palco ou na Montagem (nunca tocando; sem rede, nada muda). Um salvamento feito aqui sem rede e ainda não enviado não é perdido: sobe na próxima vez. Em tela estreita (iPad) os botões da barra passam para uma segunda linha.
+- Saiu o botão antigo "Enviar para a biblioteca (Dropbox)" e o login por código de acesso: a biblioteca é a do site.
+
 ## 0.19.1 – 28/12/2026
 - Palco: uma só linha do tempo, sem a faixa em miniatura de cima. Ela mostra 16 compassos com seções, onda e acordes, e rola sozinha com a música (no começo o áudio fica colado na borda esquerda, sem espaço vazio). Toque num bloco para trocar de seção no fim do compasso.
 - Palco: a setlist fica logo abaixo das abas e os controles de tocar em seguida.

@@ -36,6 +36,8 @@ class FlutterWindow : public Win32Window {
   void RequestClose(HWND hwnd);
   void CloseNow(HWND hwnd);
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
+  // Voz do sistema para a guia sintética (spec 0020, lib/platform/system_voice.dart).
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> voice_channel_;
   bool close_requested_ = false;
   bool close_allowed_ = false;
 };

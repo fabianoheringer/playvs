@@ -4,7 +4,9 @@
 // não é convertido, então o próprio original é o arquivo usado e entra.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../model/importer.dart' show kChartName, kManifestName;
@@ -44,4 +46,31 @@ List<File>? localPublishedFiles(String folder) {
     if (f.existsSync()) files.add(f);
   }
   return files;
+}
+
+const int _kHashBlock = 4 * 1024 * 1024;
+
+/// `content_hash` do Dropbox (o armazenamento do site usa o mesmo): SHA-256 da junção dos SHA-256
+/// de cada bloco de 4 MB.
+Future<String> dropboxContentHash(File f) async {
+  final parts = <int>[];
+  var block = BytesBuilder(copy: false);
+  var have = 0;
+  Future<void> flush() async {
+    parts.addAll(sha256.convert(block.takeBytes()).bytes);
+    have = 0;
+  }
+
+  await for (final chunk in f.openRead()) {
+    var off = 0;
+    while (off < chunk.length) {
+      final take = (_kHashBlock - have) < (chunk.length - off) ? _kHashBlock - have : chunk.length - off;
+      block.add(chunk.sublist(off, off + take));
+      have += take;
+      off += take;
+      if (have == _kHashBlock) await flush();
+    }
+  }
+  if (have > 0) await flush();
+  return sha256.convert(parts).toString();
 }

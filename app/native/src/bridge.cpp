@@ -32,6 +32,7 @@
 #include "playvs/engine.h"
 #include "playvs/stem_gen.h"
 #include "resampler.h"
+#include "flac_reader.h"
 #include "mp3_reader.h"
 #include "wav_reader.h"
 
@@ -626,6 +627,34 @@ char* pvb_fade_stop(uint32_t duration_ms) {
 
 char* pvb_clear_jump(void) { return transportCommand(&pv_engine_clear_jump, true); }
 
+char* pvb_pad_load(int32_t layer, const char* wav_path, uint32_t fade_ms) {
+  const std::string path = wav_path != nullptr ? wav_path : "";
+  return dup(onClientThread([=]() -> std::string {
+    State& s = st();
+    if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
+    onClient();
+    return commandResult(pv_engine_pad_load(s.engine, layer, path.c_str(), fade_ms * 48u));
+  }));
+}
+
+char* pvb_pad_set(int32_t layer, int32_t on, uint32_t fade_ms) {
+  return dup(onClientThread([=]() -> std::string {
+    State& s = st();
+    if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
+    onClient();
+    return commandResult(pv_engine_pad_set(s.engine, layer, on, fade_ms * 48u));
+  }));
+}
+
+char* pvb_pad_set_gain(int32_t layer, float gain_db) {
+  return dup(onClientThread([=]() -> std::string {
+    State& s = st();
+    if (s.engine == nullptr) return errJson(PV_ERR_STATE, "aparelho fechado");
+    onClient();
+    return commandResult(pv_engine_pad_set_gain(s.engine, layer, gain_db));
+  }));
+}
+
 char* pvb_keep_awake(int32_t on) {
   return dup(onClientThread([on]() -> std::string {
     setKeepAwake(on != 0);
@@ -697,7 +726,7 @@ char* pvb_scan_folder(const char* folder) {
     if (!it->is_regular_file(ec)) continue;
     std::string ext = toUtf8(it->path().extension());
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (ext == ".wav" || ext == ".mp3") wavs.push_back(it->path());
+    if (ext == ".wav" || ext == ".mp3" || ext == ".flac") wavs.push_back(it->path());
   }
   if (ec) return dup(errJson(PV_ERR_IO, "não consegui ler a pasta: " + ec.message()));
   std::sort(wavs.begin(), wavs.end());
@@ -719,6 +748,23 @@ char* pvb_scan_folder(const char* folder) {
                ",\"sampleRate\":" + std::to_string(mp3.info().sample_rate) +
                ",\"frames\":" + std::to_string(mp3.info().frames) +
                ",\"error\":" + jsonString(rs.ok() ? path + ": MP3, vira WAV de 48 kHz na importação" : path + ": " + rs.error()) +
+               "}";
+      continue;
+    }
+    if (playvs::convert::isFlacPath(path)) {
+      // FLAC (stems da nuvem): sempre decodificado para WAV a 48 kHz na importação (spec 0016, R3).
+      playvs::convert::FlacReader flac;
+      if (flac.open(path) != PV_OK) {
+        files += ",\"ok\":false,\"convertible\":false,\"channels\":0,\"sampleRate\":0,\"frames\":0,\"error\":" +
+                 jsonString(flac.error()) + "}";
+        continue;
+      }
+      const playvs::convert::Resampler rs(flac.info().sample_rate, playvs::convert::kTargetRate);
+      files += ",\"ok\":false,\"convertible\":" + std::string(rs.ok() ? "true" : "false") +
+               ",\"channels\":" + std::to_string(flac.info().channels) +
+               ",\"sampleRate\":" + std::to_string(flac.info().sample_rate) +
+               ",\"frames\":" + std::to_string(flac.info().frames) +
+               ",\"error\":" + jsonString(rs.ok() ? path + ": FLAC, vira WAV de 48 kHz na importação" : path + ": " + rs.error()) +
                "}";
       continue;
     }

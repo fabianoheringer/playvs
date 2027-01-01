@@ -2,6 +2,7 @@
 // usuário entra na conta, escolhe uma música da biblioteca (baixada para o disco como cache, para tocar
 // sem internet, já convertida para 48 kHz e sem o original) ou envia pastas do computador (convertidas,
 // enviadas à nuvem e só então na setlist). Nunca com a música tocando (R17).
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +23,9 @@ class SiteDeps {
         session = session ?? SiteSession(SiteTokenStore(dataDir ?? defaultDataDir()));
   final SiteSession session;
   final String dataDir;
+
+  /// Downloads em segundo plano: continuam com a janela fechada.
+  final SiteDownloads downloads = SiteDownloads();
 
   static SiteDeps instance = SiteDeps();
 }
@@ -62,6 +66,9 @@ String normalizeTitle(String v) {
 String libraryCacheRoot(String dataDir) => p.join(dataDir, 'biblioteca');
 String uploadedRoot(String dataDir) => p.join(libraryCacheRoot(dataDir), '_enviadas');
 
+/// Parte da barra que vale o download; o resto é a preparação da música.
+const kDownloadShare = 0.7;
+
 Future<void> showSiteDialog(BuildContext context, ShowController c) =>
     showDialog<void>(context: context, barrierDismissible: false, builder: (_) => _SiteDialog(c));
 
@@ -74,29 +81,32 @@ class _SiteDialog extends StatefulWidget {
 
 class _SiteDialogState extends State<_SiteDialog> {
   final deps = SiteDeps.instance;
-  final _email = TextEditingController();
-  final _pass = TextEditingController();
   final _search = TextEditingController();
   List<LibrarySong>? _songs;
   bool _busy = false;
   double? _progress;
+  String? _reducingId; // música sendo reduzida (a barra aparece no cartão dela)
   String? _message;
   bool _error = false;
   CancelToken? _cancel; // enquanto baixa ou envia
   bool _canCancel = false;
 
-  CloudStorage get _storage => CloudStorage(deps.session);
+  CloudStorage get _storage => CloudStorage(deps.session, engine: widget.c.engine);
 
   @override
   void initState() {
     super.initState();
+    deps.downloads.addListener(_refresh);
     if (deps.session.signedIn && !widget.c.isPlaying) _load();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _email.dispose();
-    _pass.dispose();
+    deps.downloads.removeListener(_refresh);
     _search.dispose();
     super.dispose();
   }
@@ -108,6 +118,7 @@ class _SiteDialogState extends State<_SiteDialog> {
       _error = error;
       _busy = false;
       _progress = null;
+      _reducingId = null;
       _cancel = null;
       _canCancel = false;
     });
@@ -134,28 +145,10 @@ class _SiteDialogState extends State<_SiteDialog> {
     }
   }
 
-  Future<void> _signIn() async {
-    if (_email.text.trim().isEmpty || _pass.text.isEmpty) return;
-    setState(() => _busy = true);
-    try {
-      await deps.session.signIn(_email.text, _pass.text);
-      _pass.clear();
-      await _load();
-    } on SiteException catch (e) {
-      _say(e.message, error: true);
-    } catch (e) {
-      _say('Não consegui entrar: $e', error: true);
-    }
-  }
-
   Future<void> _signOut() async {
+    // A tela de entrada aparece por baixo; o que já foi baixado continua no disco.
     await deps.session.signOut();
-    if (!mounted) return;
-    setState(() {
-      _songs = null;
-      _message = 'Saiu da conta. O que já foi baixado continua no disco.';
-      _error = false;
-    });
+    if (mounted) Navigator.pop(context);
   }
 
   void _cancelNow() {
@@ -186,51 +179,92 @@ class _SiteDialogState extends State<_SiteDialog> {
       _say('Já existe "${like.title}" no app (mesmo título e artista). Não adicionei de novo.', error: true);
       return;
     }
-    final cancel = CancelToken();
+    if (deps.downloads.full) {
+      _say('Já há ${SiteDownloads.maxParallel} downloads em andamento. Espere um terminar.');
+      return;
+    }
     setState(() {
-      _cancel = cancel;
-      _canCancel = true;
-      _busy = true;
-      _progress = 0;
-      _message = 'Baixando "${s.info.title}"...';
+      _message = null;
       _error = false;
     });
-    try {
-      final changed = await _storage.sync(s.info.id, dest, cancel: cancel, onProgress: (done, total) {
-        if (mounted) setState(() => _progress = total == 0 ? 1 : done / total);
-      });
-      if (mounted) setState(() => _canCancel = false); // a conversão não para no meio
-      final existing = widget.c.songInFolder(dest);
-      if (!changed && existing != null) {
-        widget.c.reloadChart(existing);
-        widget.c.addToSetlist(existing);
-        _say(_chartNote(_storage.lastChart, 'Pronto: "${s.info.title}" está na setlist.'));
-        return;
-      }
-      if (mounted) setState(() => _message = 'Convertendo para 48 kHz e descartando o original...');
-      final problems = await widget.c.addFolders([dest], discardOriginals: true);
-      final added = widget.c.songInFolder(dest);
-      if (added != null) {
-        _storage.markImported(dest);
-        widget.c.reloadChart(added);
-      }
-      _say(problems.isEmpty ? _chartNote(_storage.lastChart, 'Pronto: "${s.info.title}" está na setlist.') : 'Na setlist, mas: ${problems.join('; ')}', error: problems.isNotEmpty);
-    } on SiteCancelled {
-      _say('Download cancelado. O que já veio fica guardado para continuar depois.');
-    } on SiteException catch (e) {
-      _say('${e.message} O que já veio não é baixado de novo.', error: true);
-    } catch (e) {
-      _say('O download parou: $e. O que já veio não é baixado de novo.', error: true);
-    }
+    final r = await deps.downloads.start(s, widget.c, _storage, dest);
+    if (r != null && mounted) _say(r.text, error: r.error);
   }
 
-  String _chartNote(ChartSync r, String ok) => r == ChartSync.conflict
-      ? '$ok Atenção: a cifra mudou na nuvem e aqui; ficou a daqui. Resolva em Montagem > Sincronizar.'
-      : r == ChartSync.pulled
-          ? '$ok Seções, cifra e letras vieram da nuvem.'
-          : ok;
-
   String _norm(String v) => normalizeTitle(v);
+
+  /// "Reduzir músicas da nuvem" (spec 0016, R6): troca os stems WAV por FLAC de 24 bits, sem perda,
+  /// conferindo cada um antes de apagar o WAV.
+  Future<void> _reduce() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reduzir músicas da nuvem'),
+        content: const Text(
+          'Cada stem em WAV vira FLAC de 24 bits (sem perda de qualidade). O WAV só é apagado depois de o FLAC ser conferido. '
+          'Pode demorar e usa a internet; deixe o PlayTracks aberto até acabar.',
+        ),
+        actions: [
+          TextButton(key: const Key('reduce-no'), onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(key: const Key('reduce-yes'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Reduzir')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final songs = [
+      for (final s in _songs ?? const <LibrarySong>[])
+        if (s.bytes > 0) s,
+    ];
+    final cancel = CancelToken();
+    setState(() {
+      _busy = true;
+      _cancel = cancel;
+      _canCancel = true;
+      _progress = null;
+      _error = false;
+      _message = 'Reduzindo...';
+    });
+    final total = ReduceResult();
+    try {
+      for (var i = 0; i < songs.length; i++) {
+        cancel.check();
+        final s = songs[i];
+        if (mounted) {
+          setState(() {
+            _reducingId = s.info.id;
+            _progress = 0;
+            _message = 'Reduzindo ${i + 1} de ${songs.length}...';
+          });
+        }
+        final r = await _storage.reduceSong(
+          s.info.id,
+          p.join(libraryCacheRoot(deps.dataDir), '_reduzir'),
+          cancel: cancel,
+          onProgress: (d, t) {
+            if (mounted) setState(() => _progress = t == 0 ? null : d / t);
+          },
+        );
+        total.converted += r.converted;
+        total.bytesBefore += r.bytesBefore;
+        total.bytesAfter += r.bytesAfter;
+        total.problems.addAll([for (final x in r.problems) '${s.info.title}: $x']);
+      }
+    } on SiteCancelled {
+      await _load();
+      _say('Cancelado. O que já foi reduzido ficou (${total.converted} stems).');
+      return;
+    } on SiteException catch (e) {
+      await _load();
+      _say('${e.message} (${total.converted} stems reduzidos antes).', error: true);
+      return;
+    }
+    await _load();
+    _say(
+      'Pronto: ${total.converted} stems em FLAC, de ${_size(total.bytesBefore)} para ${_size(total.bytesAfter)}.'
+      '${total.problems.isEmpty ? '' : ' Ficaram como estavam: ${total.problems.join('; ')}'}',
+      error: total.problems.isNotEmpty,
+    );
+  }
 
   /// "Criar nova música" (spec 0013): janela com os dados e os stems (arquivos, pasta ou .zip).
   Future<void> _create() async {
@@ -246,6 +280,8 @@ class _SiteDialogState extends State<_SiteDialog> {
     if (title != null) _say('Criada e na setlist: "$title".');
   }
 
+  /// Já está na setlist aberta: o cartão fica desativado. Música baixada antes, mas fora da setlist,
+  /// continua ativa e entra na hora, sem baixar de novo.
   bool _inSetlist(LibrarySong s) {
     final have = widget.c.songWithCloudId(s.info.id);
     return have != null && widget.c.isInSetlist(have);
@@ -261,6 +297,69 @@ class _SiteDialogState extends State<_SiteDialog> {
     ];
   }
 
+  Widget _card(LibrarySong s) {
+    final done = _inSetlist(s);
+    final dl = deps.downloads.active[s.info.id];
+    final reducing = _reducingId == s.info.id;
+    final off = done || s.bytes == 0 || dl != null;
+    final p = dl?.progress ?? (reducing ? _progress : null);
+    final sub = dl != null
+        ? 'Baixando... ${(dl.progress * 100).floor()}%'
+        : reducing
+            ? 'Reduzindo...${p == null ? '' : ' ${(p * 100).floor()}%'}'
+            : done
+                ? 'Na setlist'
+                : s.bytes == 0
+                    ? 'Sem stems prontos no site'
+                    : [
+                        if (s.info.bpm != null) '${s.info.bpm!.round()} BPM',
+                        if (s.info.originalKey.isNotEmpty) s.info.originalKey,
+                        if (s.info.bpm == null && s.info.originalKey.isEmpty && s.info.artist.isNotEmpty) s.info.artist,
+                      ].join(' · ');
+    return Opacity(
+      opacity: off && dl == null && !reducing ? 0.5 : 1,
+      child: SizedBox(
+        width: 310,
+        height: 64,
+        child: Card(
+          key: Key('site-song-${s.info.id}'),
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: Key('site-add-${s.info.id}'),
+            onTap: _busy || off || deps.downloads.full ? null : () => _add(s),
+            child: Stack(children: [
+              Row(children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  color: const Color(0x22888888),
+                  alignment: Alignment.center,
+                  child: Icon(done ? Icons.check_circle : Icons.album, key: done ? const Key('site-done') : null, size: 32),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.info.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+              ]),
+              if (dl != null || reducing)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LinearProgressIndicator(key: Key('site-progress-${s.info.id}'), value: p, minHeight: 3),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
   String _size(int b) => b >= 1e9 ? '${(b / 1e9).toStringAsFixed(2)} GB' : '${(b / 1e6).toStringAsFixed(1)} MB';
 
   @override
@@ -270,24 +369,13 @@ class _SiteDialogState extends State<_SiteDialog> {
     return AlertDialog(
       title: const Text('Adicionar música'),
       content: SizedBox(
-        width: 520,
+        width: 660,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (playing)
               const Text('Pare a música antes: o PlayTracks não usa a rede com a música tocando.', key: Key('site-playing')),
-            if (!playing && !signedIn) ...[
-              const Text('Entre com a conta do PlayTracks (a biblioteca fica na nuvem). Quem cria as contas é o administrador.'),
-              TextField(key: const Key('site-email'), controller: _email, decoration: const InputDecoration(labelText: 'E-mail')),
-              TextField(
-                key: const Key('site-pass'),
-                controller: _pass,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Senha'),
-                onSubmitted: (_) => _signIn(),
-              ),
-              const SizedBox(height: 8),
-              FilledButton(key: const Key('site-login'), onPressed: _busy ? null : _signIn, child: const Text('Entrar')),
-            ],
+            if (!playing && !signedIn)
+              const Text('A sessão acabou. Feche esta janela e entre de novo na tela de entrada.', key: Key('site-expired')),
             if (!playing && signedIn) ...[
               Text('Conta: ${deps.session.email ?? ''}'),
               const SizedBox(height: 8),
@@ -308,35 +396,9 @@ class _SiteDialogState extends State<_SiteDialog> {
                   label: const Text('Criar nova música'),
                 ),
               ]),
-              for (final s in _filtered())
-                ListTile(
-                  key: Key('site-song-${s.info.id}'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(s.info.title),
-                  subtitle: Text([
-                    if (s.info.artist.isNotEmpty) s.info.artist,
-                    if (s.info.originalKey.isNotEmpty) 'Tom ${s.info.originalKey}',
-                    if (s.info.bpm != null) '${s.info.bpm!.round()} BPM',
-                    s.bytes == 0 ? 'sem stems prontos no site (envie pelo navegador)' : _size(s.bytes),
-                  ].join(' · ')),
-                  trailing: OutlinedButton(
-                    key: Key('site-add-${s.info.id}'),
-                    onPressed: _busy || s.bytes == 0 || _inSetlist(s) ? null : () => _add(s),
-                    child: Text(_inSetlist(s) ? 'Na setlist' : 'Adicionar'),
-                  ),
-                ),
-              if (_progress != null) LinearProgressIndicator(key: const Key('site-progress'), value: _progress),
-              if (_busy && _cancel != null)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    key: const Key('site-cancel'),
-                    onPressed: _canCancel ? _cancelNow : null,
-                    icon: const Icon(Icons.close),
-                    label: const Text('Cancelar'),
-                  ),
-                ),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [for (final s in _filtered()) _card(s)]),
+              const SizedBox(height: 8),
             ],
             if (_message != null) ...[
               const SizedBox(height: 8),
@@ -346,10 +408,103 @@ class _SiteDialogState extends State<_SiteDialog> {
         ),
       ),
       actions: [
+        if (_busy && _cancel != null)
+          TextButton(key: const Key('site-cancel'), onPressed: _canCancel ? _cancelNow : null, child: const Text('Cancelar')),
+        if (signedIn && !_busy && !playing)
+          TextButton(key: const Key('site-reduce'), onPressed: _reduce, child: const Text('Reduzir músicas da nuvem')),
         if (signedIn && !_busy) TextButton(key: const Key('site-refresh'), onPressed: playing ? null : _load, child: const Text('Atualizar lista')),
         if (signedIn && !_busy) TextButton(key: const Key('site-logout'), onPressed: _signOut, child: const Text('Sair da conta')),
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Fechar')),
       ],
     );
+  }
+}
+
+/// Downloads da biblioteca em segundo plano (até [maxParallel] ao mesmo tempo). O download roda em
+/// paralelo; a preparação (conversão para 48 kHz) entra na setlist uma música por vez. Downloads já
+/// iniciados seguem mesmo se uma música começar a tocar (decisão do Fabiano, 01/01/2027).
+class SiteDownload {
+  SiteDownload(this.title) : cancel = CancelToken();
+  final String title;
+  final CancelToken cancel;
+  double progress = 0;
+  bool canCancel = true;
+}
+
+String chartNote(ChartSync r, String ok) => r == ChartSync.conflict
+    ? '$ok Atenção: a cifra mudou na nuvem e aqui; ficou a daqui; ao salvar na Montagem ela vai para a nuvem.'
+    : r == ChartSync.pulled
+        ? '$ok Seções, cifra e letras vieram da nuvem.'
+        : ok;
+
+class SiteDownloads extends ChangeNotifier {
+  static const maxParallel = 4;
+  final Map<String, SiteDownload> active = {};
+  Future<void> _prepare = Future.value();
+
+  bool get full => active.length >= maxParallel;
+
+  /// Baixa e põe na setlist. Devolve a mensagem final (ou null se já estava em andamento).
+  Future<({String text, bool error})?> start(LibrarySong s, ShowController c, CloudStorage storage, String dest) async {
+    final id = s.info.id;
+    if (active.containsKey(id) || full) return null;
+    final d = SiteDownload(s.info.title);
+    active[id] = d;
+    notifyListeners();
+    final title = s.info.title;
+    try {
+      final changed = await storage.sync(id, dest, cancel: d.cancel, onProgress: (done, total) {
+        d.progress = (total == 0 ? 1 : done / total) * kDownloadShare;
+        notifyListeners();
+      });
+      d.canCancel = false; // a conversão não para no meio
+      d.progress = kDownloadShare;
+      notifyListeners();
+      final chart = storage.lastChart;
+      final existing = c.songInFolder(dest);
+      if (!changed && existing != null) {
+        c.reloadChart(existing);
+        c.addToSetlist(existing);
+        return (text: chartNote(chart, 'Pronto: "$title" está na setlist.'), error: false);
+      }
+      // Uma preparação por vez (o motor e a setlist são compartilhados).
+      final turn = _prepare;
+      final done = Completer<void>();
+      _prepare = done.future;
+      await turn;
+      try {
+        void onImport() {
+          d.progress = kDownloadShare + (1 - kDownloadShare) * c.importProgress;
+          notifyListeners();
+        }
+
+        c.addListener(onImport);
+        final List<String> problems;
+        try {
+          problems = await c.addFolders([dest], discardOriginals: true);
+        } finally {
+          c.removeListener(onImport);
+        }
+        final added = c.songInFolder(dest);
+        if (added != null) {
+          storage.markImported(dest);
+          c.reloadChart(added);
+        }
+        return problems.isEmpty
+            ? (text: chartNote(chart, 'Pronto: "$title" está na setlist.'), error: false)
+            : (text: 'Na setlist, mas: ${problems.join('; ')}', error: true);
+      } finally {
+        done.complete();
+      }
+    } on SiteCancelled {
+      return (text: 'Download de "$title" cancelado. O que já veio fica guardado para continuar depois.', error: false);
+    } on SiteException catch (e) {
+      return (text: '"$title": ${e.message} O que já veio não é baixado de novo.', error: true);
+    } catch (e) {
+      return (text: 'O download de "$title" parou: $e. O que já veio não é baixado de novo.', error: true);
+    } finally {
+      active.remove(id);
+      notifyListeners();
+    }
   }
 }

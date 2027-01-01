@@ -1,11 +1,12 @@
 // Tela Saídas (spec 0003, tela 4; spec 0004): aparelho, driver, buffer, canais de click e banda,
 // teste de retorno, contadores e log.
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../controller/show_controller.dart';
 import '../engine/engine.dart';
+import '../model/container_path.dart';
 import 'theme.dart';
 
 class OutputsScreen extends StatefulWidget {
@@ -203,6 +204,14 @@ class _OutputsScreenState extends State<OutputsScreen> {
                 const Divider(),
                 _kv('CPU do callback', 'p99 ${(s.cpuP99 * 100).toStringAsFixed(1)}%, pico ${(s.cpuPeakTotal * 100).toStringAsFixed(1)}%'),
                 _kv('Memória', '${(s.privateBytes / (1024 * 1024)).toStringAsFixed(1)} MB'),
+                _kv('Pastas das músicas', _folders()),
+                _kv('Velocidade da posição', c.posRatioEngine == null
+                    ? 'toque uma música por 10 s'
+                    : 'motor ${c.posRatioEngine!.toStringAsFixed(4)}, tela ${c.posRatioScreen!.toStringAsFixed(4)} em ${c.posSeconds.round()} s'),
+                _kv('Grade da cifra', _grade()),
+                _kv('Cursor atrás do motor', c.lagN == 0 ? 'toque no Palco' : 'agora ${(c.lagLast * 1000).round()} ms, média ${(c.lagAvg * 1000).round()} ms, pior ${(c.lagMax * 1000).round()} ms'),
+                if (Platform.isIOS) _kv('Contêiner (iPad)', containerNote ?? 'não medido (HOME ${Platform.environment['HOME']}, tmp ${Directory.systemTemp.path})'),
+                _kv('Velocidade do relógio', c.clockRatio == null ? 'medindo (10 s)...' : '${c.clockRatio!.toStringAsFixed(5)} em ${c.clockSeconds.round()} s'),
               ],
               if (c.lastLogPath != null && c.lastLogPath!.isNotEmpty) ...[
                 const Divider(),
@@ -216,6 +225,29 @@ class _OutputsScreenState extends State<OutputsScreen> {
         ),
       ]),
     );
+  }
+
+  /// Compara o tamanho da cifra (compassos x BPM) com a duração da música tocando: se a grade cobre
+  /// só metade da música, o BPM da grade está pela metade (diagnóstico da timeline lenta).
+  String _grade() {
+    final song = c.currentSong;
+    if (song == null) return 'sem música';
+    final chart = c.chartFor(song);
+    if (chart == null) return 'sem cifra';
+    final secs = chart.beatToSeconds(chart.totalBars * chart.beatsPerBar.toDouble()) - chart.startSeconds;
+    final info = c.infoOf(song);
+    return 'BPM ${chart.bpm.toStringAsFixed(1)} (dados ${info?.bpm?.toStringAsFixed(1) ?? '-'}, análise ${song.analysis?.bpm?.toStringAsFixed(1) ?? '-'}), '
+        '${chart.totalBars} compassos = ${secs.round()} s, música ${song.seconds.round()} s, '
+        'mudanças ${chart.tempoChanges.length}${chart.tempoChanges.isEmpty ? '' : ' (${[for (final ch in chart.tempoChanges) 'c${ch.bar + 1}=${ch.bpm.toStringAsFixed(1)}'].join(', ')})'}, '
+        'início ${chart.startSeconds.toStringAsFixed(1)} s (análise ${song.analysis?.startSeconds?.toStringAsFixed(1) ?? '-'}), '
+        'agora compasso ${(chart.secondsToBeat(c.positionSeconds()) / chart.beatsPerBar).floor() + 1} em ${c.positionSeconds().toStringAsFixed(1)} s';
+  }
+
+  /// Quantas músicas do app ainda têm a pasta no aparelho (diagnóstico do aviso "pasta sumiu").
+  String _folders() {
+    final songs = c.data.songs.values.toList();
+    final missing = songs.where((x) => !Directory(x.folder).existsSync()).length;
+    return missing == 0 ? 'todas as ${songs.length} existem' : '$missing de ${songs.length} sumiram';
   }
 
   Widget _kv(String k, String v) => Padding(

@@ -11,11 +11,13 @@ import 'engine/fake_engine.dart';
 import 'engine/ffi_engine.dart';
 import 'model/chord_compare.dart';
 import 'model/chord_model.dart' show kBtcLicense;
+import 'model/container_path.dart';
 import 'model/store.dart';
 import 'platform/window_close.dart';
 import 'update/platform_io.dart';
 import 'update/update_controller.dart';
 import 'ui/home.dart';
+import 'ui/site_dialog.dart' show SiteDeps;
 
 Future<void> main(List<String> args) async {
   // Medida da A10 da spec 0008, sem abrir a janela: compara os acordes do áudio com a cifra da
@@ -41,6 +43,7 @@ Future<void> main(List<String> args) async {
   }
   final store = AppStore(defaultDataDir());
   final data = store.load();
+  containerNote = noteContainerChange(store.dir);
   final controller = ShowController(engine: engine, store: store, data: data);
   // Versões e atualização pelo próprio app (spec 0005): procura 15 s depois de abrir e a cada 6 h,
   // só com a música parada.
@@ -52,7 +55,7 @@ Future<void> main(List<String> args) async {
   // Ao fechar a janela: fecha a interface de áudio e a ponte antes de sair (libera o ASIO). O
   // runner do Windows pergunta por um canal próprio (ver platform/window_close.dart).
   installWindowCloseHandler(controller.shutdown);
-  runApp(PlayvsApp(controller: controller, updates: updates));
+  runApp(PlayvsApp(controller: controller, updates: updates, session: SiteDeps.instance.session));
   // Abre a interface escolhida da última vez, sem diálogo se falhar (a faixa de estado avisa).
   if (!engine.isDemo && data.output.deviceName.isNotEmpty) {
     await controller.openDevice();

@@ -177,4 +177,31 @@ void main() {
     expect(downloads, 1);
     expect(find.byKey(const Key('chords-summary')), findsOneWidget);
   });
+
+  testWidgets('botão da seção: detecta só a seção aberta e troca os acordes que já tinha', (tester) async {
+    final r = makeRig(seconds: 41);
+    addTearDown(r.dispose);
+    ChordAudioDeps.instance = ChordAudioDeps(
+      weightsPath: () => 'pesos.bin',
+      weightsReady: (_) => true,
+      analyze: (stems, w, onProgress, cancel) async =>
+          fakeFrames([(em, 0.9), (c, 0.9), (g, 0.9), (d, 0.9), (c, 0.9), (g, 0.9), (d, 0.9), (em, 0.9)]),
+    );
+    await openArrange(tester, r);
+    await tester.tap(find.byKey(const Key('arrange-section-1'))); // Verso, que já tinha acordes
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('arrange-detect-section')));
+    await tester.pump();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const Key('chords-summary'))).data, '4 compassos, 0 incertos.');
+    expect(find.byKey(const Key('chords-replace')), findsNothing);
+    await tester.tap(find.byKey(const Key('chords-apply')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('arrange-save')));
+    await tester.pumpAndSettle();
+    final after = ChordChart.parse(File(r.c.currentSong!.chartPath!).readAsStringSync());
+    expect(after.sections[0].bars.map((b) => b.slots.single.chord), [null, null, null, null], reason: 'o Intro fica como estava');
+    expect(after.sections[1].bars.map((b) => b.slots.single.chord), ['C', 'G', 'D', 'Em']);
+  });
 }

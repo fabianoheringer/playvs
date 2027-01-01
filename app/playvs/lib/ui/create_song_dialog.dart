@@ -19,7 +19,7 @@ typedef PickDir = Future<String?> Function();
 
 Future<List<String>> _defaultPickFiles() async => [
       for (final f in await openFiles(acceptedTypeGroups: const [
-        XTypeGroup(label: 'Áudio (WAV, MP3) e ZIP', extensions: ['wav', 'mp3', 'zip'])
+        XTypeGroup(label: 'Áudio (WAV, MP3, FLAC) e ZIP', extensions: ['wav', 'mp3', 'flac', 'zip'])
       ]))
         f.path
     ];
@@ -108,7 +108,7 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
           final n = p.basename(path);
           _addStem(StemSource(name: n, size: File(path).lengthSync(), kind: suggestKind(n), file: path));
         } else {
-          notes.add('${p.basename(path)}: só WAV, MP3 e ZIP');
+          notes.add('${p.basename(path)}: só WAV, MP3, FLAC e ZIP');
         }
       } on ZipImportError catch (e) {
         notes.add(e.message);
@@ -168,7 +168,7 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
       _cancel = cancel;
       _progress = null;
       _error = false;
-      _message = 'Preparando...';
+      _message = null;
     });
     try {
       await createSong(
@@ -179,9 +179,8 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
         stems: _stems,
         existing: widget.existing,
         cancel: cancel,
-        onStatus: (s) => _say(s),
-        onProgress: (d, t) {
-          if (mounted) setState(() => _progress = t == 0 ? 1 : d / t);
+        onPercent: (v) {
+          if (mounted) setState(() => _progress = v);
         },
       );
       if (mounted) Navigator.pop(context, info.title);
@@ -250,7 +249,7 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
               ),
             ]),
             if (_stems.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nenhum stem ainda. Aceita WAV, MP3 e .zip com os stems dentro.')),
+              const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nenhum stem ainda. Aceita WAV, MP3, FLAC e .zip com os stems dentro.')),
             for (var i = 0; i < _stems.length; i++)
               Row(key: Key('create-stem-$i'), children: [
                 Expanded(child: Text(_stems[i].name, overflow: TextOverflow.ellipsis)),
@@ -273,7 +272,15 @@ class _CreateSongDialogState extends State<CreateSongDialog> {
                   icon: const Icon(Icons.close, size: 18),
                 ),
               ]),
-            if (_progress != null || _busy) Padding(padding: const EdgeInsets.only(top: 8), child: LinearProgressIndicator(key: const Key('create-progress'), value: _progress)),
+            if (_busy)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Criando a música... ${((_progress ?? 0) * 100).floor()}%', key: const Key('create-percent')),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(key: const Key('create-progress'), value: _progress ?? 0),
+                ]),
+              ),
             if (_message != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

@@ -45,6 +45,28 @@ void main() {
     expect(Directory(root).existsSync(), isFalse);
   });
 
+  test('progresso geral só cresce (não zera ao passar de copiar para enviar)', () async {
+    final rig = makeRig(songs: 0);
+    final seen = <double>[];
+    try {
+      await createSong(
+        c: rig.c,
+        cloud: cloud,
+        root: p.join(tmp.path, 'root'),
+        info: SongInfo(id: 'n2', title: 'Nova'),
+        stems: [stem('a.wav'), stem('b.wav')],
+        existing: const [],
+        onPercent: seen.add,
+      );
+    } catch (_) {
+      // sem servidor: o envio falha, o que importa é o que foi informado até aqui
+    }
+    expect(seen, isNotEmpty);
+    for (var i = 1; i < seen.length; i++) {
+      expect(seen[i], greaterThanOrEqualTo(seen[i - 1]));
+    }
+  });
+
   test('A5: música igual já no app bloqueia', () async {
     final rig = makeRig(songs: 1);
     await expectLater(

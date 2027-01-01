@@ -21,7 +21,7 @@ typedef _VoidD = void Function();
 typedef _VerC = Uint32 Function();
 typedef _VerD = int Function();
 
-const int kBridgeApiVersion = 2;
+const int kBridgeApiVersion = 3;
 
 /// Nome da biblioteca no sistema; PLAYVS_BRIDGE no ambiente troca o caminho.
 String bridgeLibraryPath() {
@@ -106,6 +106,21 @@ void _worker(List<Object> init) {
               lib,
               lib.lookupFunction<Pointer<Utf8> Function(Pointer<Utf8>, Float),
                   Pointer<Utf8> Function(Pointer<Utf8>, double)>('pvb_set_stem_gain')(s(0), a[1] as double));
+        case 'pad_load':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Int32, Pointer<Utf8>, Uint32),
+                  Pointer<Utf8> Function(int, Pointer<Utf8>, int)>('pvb_pad_load')(a[0] as int, s(1), a[2] as int));
+        case 'pad_set':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Int32, Int32, Uint32), Pointer<Utf8> Function(int, int, int)>(
+                  'pvb_pad_set')(a[0] as int, a[1] as int, a[2] as int));
+        case 'pad_set_gain':
+          return _take(
+              lib,
+              lib.lookupFunction<Pointer<Utf8> Function(Int32, Float), Pointer<Utf8> Function(int, double)>(
+                  'pvb_pad_set_gain')(a[0] as int, a[1] as double));
         case 'fade_stop':
           return _take(
               lib,
@@ -295,6 +310,12 @@ class FfiEngine implements Engine {
   Future<EngineResult> clearJump() => _call('clear_jump');
   @override
   Future<EngineResult> fadeStop(int milliseconds) => _call('fade_stop', [milliseconds]);
+  @override
+  Future<EngineResult> padLoad(int layer, String wavPath, {int fadeMs = 0}) => _call('pad_load', [layer, wavPath, fadeMs]);
+  @override
+  Future<EngineResult> padSet(int layer, bool on, {int fadeMs = 0}) => _call('pad_set', [layer, on ? 1 : 0, fadeMs]);
+  @override
+  Future<EngineResult> padSetGain(int layer, double gainDb) => _call('pad_set_gain', [layer, gainDb]);
 
   @override
   EngineStatus readStatus() => EngineStatus.parse(_take(_lib, _stats()));

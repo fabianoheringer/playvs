@@ -27,7 +27,9 @@ export async function usoDe(db: D1Database, dono: string): Promise<number> {
   const r = await db
     .prepare('SELECT COALESCE(SUM(a.tamanho), 0) AS n FROM arquivos a JOIN musicas m ON m.id = a.musica_id WHERE m.dono_id = ?')
     .bind(dono).first<{ n: number }>();
-  return r?.n ?? 0;
+  // Os pads da nuvem (spec 0018) contam na mesma cota.
+  const pads = await db.prepare('SELECT COALESCE(SUM(tamanho), 0) AS n FROM pads WHERE dono_id = ?').bind(dono).first<{ n: number }>();
+  return (r?.n ?? 0) + (pads?.n ?? 0);
 }
 
 /** Apaga do Dropbox (sem falhar o resto) todos os arquivos das músicas dadas. */
@@ -82,8 +84,9 @@ export async function handleFiles(request: Request, db: D1Database, dbx: Dropbox
     if (tamanho > MAX_ARQUIVO) return erro(413, 'arquivo_grande');
     // Reservas esquecidas (envio que não terminou) não ocupam cota nem nome.
     await db.prepare("DELETE FROM arquivos WHERE estado = 'pendente' AND criado_em < ?").bind(agora - PENDENTE_MS).run();
-    const lim = await db.prepare('SELECT quota_bytes FROM usuarios WHERE id = ?').bind(musica.dono_id).first<{ quota_bytes: number }>();
-    if ((await usoDe(db, musica.dono_id)) + tamanho > (lim?.quota_bytes ?? 0)) return erro(413, 'cota_excedida');
+    // Administrador não tem limite; os demais seguem a cota definida para cada um.
+    const lim = await db.prepare('SELECT quota_bytes, papel FROM usuarios WHERE id = ?').bind(musica.dono_id).first<{ quota_bytes: number; papel: string }>();
+    if (lim?.papel !== 'admin' && (await usoDe(db, musica.dono_id)) + tamanho > (lim?.quota_bytes ?? 0)) return erro(413, 'cota_excedida');
     const id = crypto.randomUUID();
     try {
       await db.prepare('INSERT INTO arquivos (id, musica_id, nome, tamanho, estado, tipo, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)')

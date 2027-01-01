@@ -17,10 +17,8 @@ PRECO_S = {"T4": 0.000150, "L4": 0.000206, "A10": 0.000275, "L40S": 0.000553}
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "libsndfile1")
-    # Torch com CUDA 12.4 primeiro: sem isso o pip traz torch com CUDA 13, que o
-    # driver do Modal pode não aceitar, e a separação cai em CPU (muito lenta) sem avisar.
-    .pip_install("torch==2.5.1", "torchaudio==2.5.1", index_url="https://download.pytorch.org/whl/cu124")
-    .pip_install("audio-separator[gpu]==0.47.0", "numpy<2.3", "soundfile")
+    .pip_install("audio-separator[gpu]==0.47.0", "soundfile")
+    .env({"PYTHONUNBUFFERED": "1"})
 )
 app = modal.App("playvs-stems-bench", image=image)
 
@@ -40,6 +38,8 @@ def _sintetico(seconds: int, path: str) -> None:
 
 
 def _rodar(seconds: int, perfil: str) -> dict:
+    # nome real da GPU que o Modal entregou (para o custo)
+    nome_gpu = ""
     import os
     import tempfile
 
@@ -47,10 +47,14 @@ def _rodar(seconds: int, perfil: str) -> dict:
     from audio_separator.separator import Separator
 
     # Falha logo se não houver GPU, em vez de rodar horas em CPU.
+    import subprocess
+
+    print(subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True).stdout, flush=True)
     print(f"[bench] cuda={torch.cuda.is_available()} torch={torch.__version__}", flush=True)
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA indisponível no contêiner: a separação cairia em CPU")
-    print(f"[bench] gpu={torch.cuda.get_device_name(0)}; perfil={perfil}", flush=True)
+    nome_gpu = torch.cuda.get_device_name(0)
+    print(f"[bench] gpu={nome_gpu}; perfil={perfil}", flush=True)
     d = tempfile.mkdtemp()
     entrada = os.path.join(d, "entrada.wav")
     _sintetico(seconds, entrada)
@@ -62,6 +66,7 @@ def _rodar(seconds: int, perfil: str) -> dict:
     saidas = sep.separate(entrada)
     t2 = time.perf_counter()
     return {
+        "gpu_real": nome_gpu,
         "perfil": perfil,
         "audio_s": seconds,
         "carregar_modelo_s": round(t1 - t0, 1),
@@ -85,11 +90,17 @@ def a10(seconds: int, perfil: str) -> dict:
     return _rodar(seconds, perfil)
 
 
-FUNCOES = {"L4": l4, "T4": t4, "A10": a10}
+# Fallback: o Modal tenta cada GPU da lista, na ordem, quando falta capacidade.
+@app.function(gpu=["L4", "A10", "T4", "L40S"], timeout=600)
+def qualquer(seconds: int, perfil: str) -> dict:
+    return _rodar(seconds, perfil)
+
+
+FUNCOES = {"L4": l4, "T4": t4, "A10": a10, "qualquer": qualquer}
 
 
 @app.local_entrypoint()
-def main(gpu: str = "L4", seconds: int = 240):
+def main(gpu: str = "qualquer", seconds: int = 240):
     f = FUNCOES[gpu]
     linhas = []
     for perfil in ("rapido", "completo"):
@@ -99,8 +110,9 @@ def main(gpu: str = "L4", seconds: int = 240):
             r["execucao"] = execucao
             r["gpu"] = gpu
             r["total_s"] = round(time.perf_counter() - t0, 1)
-            r["custo_usd_estimado"] = round(
-                (r["carregar_modelo_s"] + r["separar_s"]) * PRECO_S[gpu], 4
+            preco = next((v for k, v in PRECO_S.items() if k in r["gpu_real"]), None)
+            r["custo_usd_estimado"] = (
+                round((r["carregar_modelo_s"] + r["separar_s"]) * preco, 4) if preco else None
             )
             linhas.append(r)
             print(json.dumps(r, ensure_ascii=False), flush=True)

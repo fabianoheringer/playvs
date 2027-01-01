@@ -31,6 +31,24 @@
 
 namespace playvs {
 
+// Copia [text] para o campo detail (tamanho fixo). Se não cabe, guarda o FIM, com "..." na frente:
+// nas mensagens "caminho: motivo" o motivo fica no fim, e o caminho longo do iPad o escondia.
+template <std::size_t N>
+inline void copyDetailTail(char (&dst)[N], const std::string& text) {
+  std::size_t from = 0;
+  std::size_t n = text.size();
+  std::size_t prefix = 0;
+  if (n > N - 1) {
+    prefix = 3;
+    from = n - (N - 1 - prefix);
+    while (from < n && (static_cast<unsigned char>(text[from]) & 0xC0) == 0x80) ++from;  // não corta UTF-8 no meio
+    n = n - from;
+    dst[0] = dst[1] = dst[2] = '.';
+  }
+  for (std::size_t i = 0; i < n; ++i) dst[prefix + i] = text[from + i];
+  dst[prefix + n] = '\0';
+}
+
 inline constexpr int64_t kLoadNextBeforeEndFrames = 10 * 48000;  // R2: 10 s antes do fim
 inline constexpr std::size_t kDiskEventQueueSize = 256;
 
